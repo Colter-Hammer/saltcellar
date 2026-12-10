@@ -39,12 +39,13 @@ const CASH_WITHDRAWALS: &[&str] = &["WITHDRAWAL", "WITHDRAW", "WDL"];
 /// Domain endings a bank tacks on after a merchant's name.
 const DOMAIN_SUFFIXES: &[&str] = &["COM", "NET", "ORG"];
 
-/// US state and district codes, for the trailing "CITY ST" a bank appends.
+/// US state and district codes, for the trailing "CITY ST" a bank appends. CO (Colorado) is left
+/// out: a trailing CO is far more often a business suffix ("DEMO POWER CO") (agent).
 const STATES: &[&str] = &[
-    "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "DC", "FL", "GA", "HI", "ID", "IL", "IN", "IA",
-    "KS", "KY", "LA", "ME", "MD", "MA", "MI", "MN", "MS", "MO", "MT", "NE", "NV", "NH", "NJ", "NM",
-    "NY", "NC", "ND", "OH", "OK", "OR", "PA", "RI", "SC", "SD", "TN", "TX", "UT", "VT", "VA", "WA",
-    "WV", "WI", "WY",
+    "AL", "AK", "AZ", "AR", "CA", "CT", "DE", "DC", "FL", "GA", "HI", "ID", "IL", "IN", "IA", "KS",
+    "KY", "LA", "ME", "MD", "MA", "MI", "MN", "MS", "MO", "MT", "NE", "NV", "NH", "NJ", "NM", "NY",
+    "NC", "ND", "OH", "OK", "OR", "PA", "RI", "SC", "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV",
+    "WI", "WY",
 ];
 
 /// The starter always-review merchants (`categories::ALWAYS_REVIEW_PAYEES`) and the bank
@@ -304,13 +305,24 @@ mod tests {
             ("FAKE CAFE SPRINGFIELD IL", "Fake Cafe"),
             ("SQ *FAKE CAFE #12 SPRINGFIELD IL", "Fake Cafe"),
             (
-                "POS DEBIT FAKE HARDWARE STORE 55 DENVER CO",
+                "POS DEBIT FAKE HARDWARE STORE 55 RENO NV",
                 "Fake Hardware Store",
             ),
             ("FAKE GROCER      SPRINGFIELD IL", "Fake Grocer"),
             ("ZZZMART SPRINGFIELD IL", "Zzzmart"),
             // Fewer than three words: a state code is left as part of the name.
             ("FAKE IL", "Fake Il"),
+        ]);
+    }
+
+    #[test]
+    fn keeps_business_suffixes() {
+        check_all(&[
+            ("DEMO POWER CO", "Demo Power Co"),
+            ("FAKE GAS & ELECTRIC CO", "Fake Gas & Electric Co"),
+            ("FAKE WIDGET INC", "Fake Widget Inc"),
+            ("DEMO SUPPLY LLC", "Demo Supply Llc"),
+            ("FAKE WIDGET CO SPRINGFIELD IL", "Fake Widget Co"),
         ]);
     }
 

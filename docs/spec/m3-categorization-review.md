@@ -20,7 +20,7 @@ Runs for each new transaction from bank sync and file import, and once over rows
 
 ### 1. Normalize
 
-Fold the bank's text into a payee spelling: strip processor prefixes (`SQ *`, `TST*`, `PAYPAL *` and similar), store numbers, city/state, long digit runs and ids; collapse case and punctuation; title-case. The bank feed often already supplies a cleaned payee name; when it does, normalize that and keep the raw description as a rule and classifier input.
+Fold the bank's text into a payee spelling: strip processor prefixes (`SQ *`, `TST*`, `PAYPAL *` and similar), store numbers, city/state, long digit runs and ids; collapse case and punctuation; title-case. A trailing `CO` is kept as a business suffix, not read as Colorado *(agent)*. The bank feed often already supplies a cleaned payee name; when it does, normalize that and keep the raw description as a rule and classifier input.
 
 - A known spelling (a `payee_aliases` hit) → its payee.
 - An unknown spelling → a new payee is created automatically.
