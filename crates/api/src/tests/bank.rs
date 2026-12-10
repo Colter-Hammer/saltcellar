@@ -165,14 +165,16 @@ async fn without_a_secret_key_claiming_is_refused_with_a_clear_message() {
     assert_eq!(count(&app, "connections").await, 0);
 }
 
-/// The app started again on the same database with `config`.
+/// The app started again on the same database with `config`, by the same clock.
 async fn restart(app: &App, config: BankConfig) -> Router {
+    let clock = std::sync::Arc::clone(&app.now);
     let state = crate::AppState::load(app.pool.clone(), app.dir.path())
         .await
         .unwrap()
         .with_bank(config)
         .await
-        .unwrap();
+        .unwrap()
+        .with_clock(move || *clock.lock().unwrap());
     crate::router(state)
 }
 

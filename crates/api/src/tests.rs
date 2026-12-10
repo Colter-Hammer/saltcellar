@@ -412,9 +412,11 @@ async fn after_setup_the_code_and_the_wizard_stop_working() {
         .unwrap();
     assert_eq!(users, 1);
 
+    let clock = Arc::clone(&app.now);
     let restarted = crate::AppState::load(app.pool.clone(), app.dir.path())
         .await
-        .unwrap();
+        .unwrap()
+        .with_clock(move || *clock.lock().unwrap());
     assert!(restarted.setup_code().is_none());
     let (status, _) = send(
         crate::router(restarted),
