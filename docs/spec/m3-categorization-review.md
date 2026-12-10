@@ -68,6 +68,7 @@ Over the payee's whole history (no window), among rows with a category:
 - Below 90% → Review, with the history pick as the first suggestion and reason "mixed history".
 - **Splits:** split lines don't vote for the payee; a split row counts as one "mixed" vote. A payee split about **1 in 4** times or more goes to Review automatically (from its 4th appearance *(agent)*).
 - Corrections count immediately: history is computed from the current rows, so a fix in Review changes the next vote *(agent: computed on demand, no separate history table)*.
+- *(agent)* Uncategorized past rows don't vote and don't count as appearances. A tie for the top pick goes to the category with more votes set by a person, then to the one seen more recently. A payee whose only votes are split rows has nothing to apply: Review, "mixed history", even when set to never review. An often-split payee under **auto** gets the reason "often split: 2 of 7"; under **never review** its top pick still applies. A mixed-history reason names at most three categories, then the split count ("mixed history: 6 Groceries, 3 Household, 2 Dining, 1 split"). The logic is `domain::history_vote`.
 
 ### 6. Classifier (suggestions only)
 
