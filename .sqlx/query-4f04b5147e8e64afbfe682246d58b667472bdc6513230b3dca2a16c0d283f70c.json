@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO transactions\n             (account_id, date, amount_minor, status, payee_id, raw_description, bank_category,\n              memo, source, dedupe_key, review_quiet)\n           VALUES (?, ?, ?, 'posted', ?, ?, ?, ?, 'import', ?, ?)\n           RETURNING id AS \"id!: i64\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "4f04b5147e8e64afbfe682246d58b667472bdc6513230b3dca2a16c0d283f70c"
+}

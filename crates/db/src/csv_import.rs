@@ -421,15 +421,17 @@ async fn new_row(
 ) -> Result<(), Error> {
     let (date, amount) = (row.date.to_string(), row.amount.minor());
     let dedupe = dedupe_key(account_id, row.date, row.amount, &row.description);
+    let payee = crate::payee_for_new_row(&mut *tx, &row.description, None).await?;
     let id = sqlx::query_scalar!(
         r#"INSERT INTO transactions
-             (account_id, date, amount_minor, status, raw_description, bank_category, memo,
-              source, dedupe_key, review_quiet)
-           VALUES (?, ?, ?, 'posted', ?, ?, ?, 'import', ?, ?)
+             (account_id, date, amount_minor, status, payee_id, raw_description, bank_category,
+              memo, source, dedupe_key, review_quiet)
+           VALUES (?, ?, ?, 'posted', ?, ?, ?, ?, 'import', ?, ?)
            RETURNING id AS "id!: i64""#,
         account_id,
         date,
         amount,
+        payee,
         row.description,
         row.category,
         row.memo,

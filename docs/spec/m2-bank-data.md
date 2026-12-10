@@ -179,7 +179,7 @@ Details *(agent)*: **Delete** is in the transaction's detail panel for rows from
 
 ### Payees for synced rows *(agent)*
 
-Until milestone 3's normalizer, a synced row's payee comes from the feed's `payee` field (else `description`) the same way the Actual import does it: an existing payee alias, else a payee by exact name, created if new, with the minimal normalization as its alias. Milestone 3 re-runs the normalizer over rows whose payee the household didn't set.
+A synced row's payee comes from the normalizer (milestone 3, [normalize](m3-categorization-review.md#1-normalize)), the same call a file import's new rows make *(agent)*: the feed's `payee` (else `description`) normalized, then an existing payee alias, else a payee by exact name, created if new, with the alias added. Milestone 3 re-runs the normalizer over rows whose payee the household didn't set.
 
 ## The dedupe key
 

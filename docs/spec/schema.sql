@@ -320,6 +320,13 @@ CREATE TABLE payee_aliases (                -- M1. Normalized bank text → paye
   payee_id        INTEGER NOT NULL REFERENCES payees(id) ON DELETE CASCADE
 ) STRICT;
 
+CREATE TABLE payee_look_alikes (            -- M3. Payees the normalizer found resembling a new payee; feeds the "Same as <payee>? Merge" prompt.
+  payee_id       INTEGER NOT NULL REFERENCES payees(id) ON DELETE CASCADE,
+  look_alike_id  INTEGER NOT NULL REFERENCES payees(id) ON DELETE CASCADE,
+  PRIMARY KEY (payee_id, look_alike_id),
+  CHECK (payee_id <> look_alike_id)
+) STRICT;
+
 CREATE TABLE tags (                         -- M1
   id   INTEGER PRIMARY KEY,
   name TEXT NOT NULL UNIQUE
