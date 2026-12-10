@@ -12,6 +12,7 @@ pub mod csv_import;
 mod currency;
 mod date;
 pub mod feed;
+pub mod history_vote;
 pub mod import;
 pub mod login;
 pub mod manual;
