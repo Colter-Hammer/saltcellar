@@ -308,7 +308,7 @@ async fn insert(
     let status = if row.pending { "pending" } else { "posted" };
     let key = domain::import::dedupe_key(account_id, row.date, row.amount, &row.raw_description);
     let (flag, duplicate_of) = flag.unzip();
-    let payee = payee(tx, &row.payee_text).await?;
+    let payee = crate::payee_for_new_row(tx, &row.raw_description, Some(&row.payee_text)).await?;
     let id = sqlx::query_scalar!(
         r#"INSERT INTO transactions
            (account_id, date, amount_minor, status, payee_id, raw_description, source,
@@ -487,49 +487,6 @@ pub async fn delete_bank_row(
     remove(&mut tx, id).await?;
     tx.commit().await?;
     Ok(())
-}
-
-/// The payee for a new synced row from `text`: the one an alias of its normalized text points
-/// at, else the payee named exactly `text` (made if new) with that alias added. None when the
-/// text normalizes to nothing.
-async fn payee(
-    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
-    text: &str,
-) -> Result<Option<i64>, sqlx::Error> {
-    let alias = domain::import::normalize(text);
-    if alias.is_empty() {
-        return Ok(None);
-    }
-    let known = sqlx::query_scalar!(
-        r#"SELECT payee_id AS "id!: i64" FROM payee_aliases WHERE normalized_text = ?"#,
-        alias
-    )
-    .fetch_optional(&mut **tx)
-    .await?;
-    if let Some(id) = known {
-        return Ok(Some(id));
-    }
-    sqlx::query!(
-        "INSERT INTO payees (name) VALUES (?) ON CONFLICT (name) DO NOTHING",
-        text
-    )
-    .execute(&mut **tx)
-    .await?;
-    let id = sqlx::query_scalar!(
-        r#"SELECT id AS "id!: i64" FROM payees WHERE name = ?"#,
-        text
-    )
-    .fetch_one(&mut **tx)
-    .await?;
-    sqlx::query!(
-        "INSERT INTO payee_aliases (normalized_text, payee_id) VALUES (?, ?)
-         ON CONFLICT (normalized_text) DO NOTHING",
-        alias,
-        id
-    )
-    .execute(&mut **tx)
-    .await?;
-    Ok(Some(id))
 }
 
 #[cfg(test)]

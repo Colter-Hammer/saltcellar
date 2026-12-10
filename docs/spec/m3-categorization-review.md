@@ -25,6 +25,7 @@ Fold the bank's text into a payee spelling: strip processor prefixes (`SQ *`, `T
 - A known spelling (a `payee_aliases` hit) → its payee.
 - An unknown spelling → a new payee is created automatically.
 - A look-alike of an existing payee (same leading word(s) after normalization, or a small edit distance *(agent)*) → the review card shows "Same as <payee>? Merge". Never merged automatically. Merging repoints the aliases, so the spelling becomes an alias of the kept payee.
+- New rows from sync and file imports go through one `db` call, `payee_for_new_row`, so later pipeline steps join in one place. A payee it creates gets its look-alikes recorded in `payee_look_alikes` (payee, look-alike) for the merge prompt *(agent)*; a payee of exactly the same name that already exists is reused, never replaced.
 - Spellings that should land on the starter always-review payees (numbered checks → Check, ATM and teller withdrawals → Cash Withdrawal, and the listed merchants' common bank spellings) are built-in normalizer patterns *(agent)*.
 
 ### 2. Transfer detection

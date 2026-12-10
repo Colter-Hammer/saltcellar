@@ -11,6 +11,7 @@ mod dropped;
 mod household;
 mod imports;
 mod manual;
+mod new_row_payees;
 mod profile;
 mod reset;
 mod sync;
@@ -67,6 +68,7 @@ pub use manual::{
     Author, ManualError, Payee, add_manual_transaction, delete_manual_transaction, payees,
     update_manual_transaction,
 };
+pub use new_row_payees::payee_for_new_row;
 pub use profile::{
     Profile, ProfileChange, end_all_sessions, password_hash, profile, set_palette, set_password,
     update_profile,
@@ -251,6 +253,7 @@ mod tests {
                 "login_failures",
                 "password_resets",
                 "payee_aliases",
+                "payee_look_alikes",
                 "payees",
                 "sessions",
                 "settings",

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO payee_look_alikes (payee_id, look_alike_id) VALUES (?, ?)\n             ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "1027c6c0217c4bacbd6b2c2cba4c70aa64efe3a29180d26cc0b399468283991d"
+}
