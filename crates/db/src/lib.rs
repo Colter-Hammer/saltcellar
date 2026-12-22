@@ -4,6 +4,7 @@ mod accounts;
 mod auth;
 mod balances;
 mod categories;
+mod categorize;
 mod connection;
 mod connection_accounts;
 mod csv_import;
@@ -45,6 +46,7 @@ pub use categories::{
     Category, CategoryError, Group, add_category, add_group, category_groups, delete_category,
     delete_group, set_order, update_category, update_group, use_starter_categories,
 };
+pub use categorize::{CategorizeError, Decision, set_category};
 pub use connection::{
     Connection, ConnectionStatus, connection, connection_secret, disconnect, save_connection,
     set_connection_status,
@@ -95,9 +97,7 @@ pub use transactions::{
     BatchRef, Filter, SplitLine, Tag, TransactionDetail, TransactionPage, TransactionRow,
     set_excluded, tags, transaction, transactions,
 };
-pub use undecided::{
-    DecideError, Decision, UndecidedGroup, decide_group, decide_row, undecided_groups,
-};
+pub use undecided::{DecideError, UndecidedGroup, decide_group, undecided_groups};
 
 /// The database file's name inside `BUDGET_DATA_DIR`.
 pub const FILE_NAME: &str = "budget.sqlite";
@@ -240,6 +240,7 @@ mod tests {
                 "balance_adjustments",
                 "balance_snapshots",
                 "categories",
+                "categorization_feedback",
                 "category_groups",
                 "connection_accounts",
                 "connections",

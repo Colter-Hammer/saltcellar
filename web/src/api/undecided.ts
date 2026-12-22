@@ -46,11 +46,10 @@ export function useUndecidedRows(
 }
 
 /**
- * Setting a category on undecided rows: one row, or every row of an Actual category. Either way
- * the lists and details reload afterwards, whether it worked or not, and a refusal throws an
- * ApiError.
+ * Setting a category on every undecided row of an Actual category. The lists and details reload
+ * afterwards, whether it worked or not, and a refusal throws an ApiError.
  */
-export function useDecide() {
+export function useMoveUndecided() {
   const queryClient = useQueryClient()
   async function reload() {
     await Promise.all([
@@ -58,17 +57,7 @@ export function useDecide() {
       queryClient.invalidateQueries({ queryKey: ['transactions'] }),
     ])
   }
-  const one = useMutation({
-    mutationFn: ({ id, categoryId }: { id: number; categoryId: number }) =>
-      call(
-        client.PUT('/api/v1/transactions/{id}/category', {
-          params: { path: { id } },
-          body: { category_id: categoryId },
-        }),
-      ),
-    onSettled: reload,
-  })
-  const group = useMutation({
+  return useMutation({
     mutationFn: ({ actualCategory, categoryId }: { actualCategory: string; categoryId: number }) =>
       call(
         client.POST('/api/v1/undecided/move', {
@@ -77,5 +66,4 @@ export function useDecide() {
       ),
     onSettled: reload,
   })
-  return { one, group }
 }

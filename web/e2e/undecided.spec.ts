@@ -27,8 +27,9 @@ test('the import leaves rows to decide, one is set and the groups are moved', as
   await expect(page).toHaveURL(/\/undecided\/\d+$/)
   const detail = page.getByRole('complementary')
   await detail.getByLabel('Category', { exact: true }).selectOption({ index: 1 })
-  await detail.getByRole('button', { name: 'Set category' }).click()
+  await detail.getByRole('button', { name: 'Save' }).click()
   await expect(detail.getByText(/^Set by /)).toBeVisible()
+  const decided = new URL(page.url()).pathname.replace('/undecided/', '/transactions/')
 
   // It left its group: one fewer row there, or the whole group if it was the only one.
   if (inFirst === 1) await expect(groups).toHaveCount(before - 1)
@@ -43,6 +44,20 @@ test('the import leaves rows to decide, one is set and the groups are moved', as
     await expect(groups).toHaveCount(count - 1)
   }
   await expect(page.getByText('Nothing left to decide.')).toBeVisible()
+
+  // Any row's category can be changed, and it stays. This one is the household's already, so the
+  // specs after this see no other row as edited.
+  await page.goto(decided)
+  const picker = detail.getByLabel('Category', { exact: true })
+  const save = detail.getByRole('button', { name: 'Save' })
+  await expect(picker).not.toHaveValue('')
+  await expect(save).toBeDisabled()
+  const other = await picker.locator('option').nth(2).getAttribute('value')
+  await picker.selectOption(other ?? '')
+  await save.click()
+  await expect(save).toBeDisabled()
+  await page.reload()
+  await expect(picker).toHaveValue(other ?? '')
 
   // The entry goes with the last of them.
   await page.goto('/more')

@@ -1,6 +1,7 @@
 //! From Actual, undecided (docs/spec/m1-ledger-import.md#from-actual-undecided): the imported rows
 //! whose Actual category was left on "Decide later", grouped by that category, and the category
-//! they're given here, one row or a whole group at a time. The only edit milestone 1 allows.
+//! a whole group is given here. One row gets its category like any other
+//! (`crate::transactions::set_category`).
 
 use std::collections::BTreeMap;
 
@@ -10,9 +11,8 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use crate::error::{Body, ErrorEnvelope, Id};
+use crate::error::{Body, ErrorEnvelope};
 use crate::session::Current;
-use crate::transactions::Transaction;
 use crate::{ApiError, AppState};
 
 /// The undecided rows that came in under one Actual category.
@@ -57,13 +57,6 @@ pub async fn list(State(state): State<AppState>) -> Result<Json<UndecidedList>, 
     }))
 }
 
-/// Where to put a group's rows, or one row.
-#[derive(Deserialize, ToSchema)]
-pub struct Decide {
-    /// An app category's id.
-    category_id: i64,
-}
-
 /// Where to put every undecided row of one Actual category.
 #[derive(Deserialize, ToSchema)]
 pub struct MoveGroup {
@@ -79,15 +72,19 @@ pub struct Moved {
     moved: u32,
 }
 
+pub(crate) fn no_such_category() -> ApiError {
+    ApiError::validation(
+        "That category doesn't exist.",
+        BTreeMap::from([(
+            "category_id".to_owned(),
+            "There's no such category.".to_owned(),
+        )]),
+    )
+}
+
 fn refused(error: db::DecideError) -> ApiError {
     match error {
-        db::DecideError::NoSuchCategory => ApiError::validation(
-            "That category doesn't exist.",
-            BTreeMap::from([(
-                "category_id".to_owned(),
-                "There's no such category.".to_owned(),
-            )]),
-        ),
+        db::DecideError::NoSuchCategory => no_such_category(),
         db::DecideError::NotUndecided => ApiError::new(
             StatusCode::NOT_FOUND,
             "not_found",
@@ -129,39 +126,4 @@ pub async fn move_group(
     Ok(Json(Moved {
         moved: u32::try_from(moved).unwrap_or(u32::MAX),
     }))
-}
-
-/// `PUT /api/v1/transactions/{id}/category`: gives one undecided row its category, as above.
-#[utoipa::path(
-    put,
-    path = "/api/v1/transactions/{id}/category",
-    operation_id = "setTransactionCategory",
-    params(("id" = i64, Path, description = "The transaction.")),
-    request_body = Decide,
-    responses(
-        (status = 200, description = "The transaction, with its category.", body = Transaction),
-        (status = 401, description = "`login_required`: no live session.", body = ErrorEnvelope),
-        (status = 404, description = "`not_found`: there's no such transaction, or it isn't an undecided row.", body = ErrorEnvelope),
-        (status = 422, description = "`validation_failed`: there's no such category.", body = ErrorEnvelope),
-    ),
-)]
-pub async fn set_category(
-    State(state): State<AppState>,
-    Extension(current): Extension<Current>,
-    Id(id): Id,
-    Body(body): Body<Decide>,
-) -> Result<Json<Transaction>, ApiError> {
-    let decision = db::Decision {
-        category_id: body.category_id,
-        user_id: current.login.user_id,
-        display_name: &current.login.display_name,
-        at: state.now(),
-    };
-    db::decide_row(&state.pool, id, &decision)
-        .await
-        .map_err(refused)?;
-    let detail = db::transaction(&state.pool, id)
-        .await?
-        .ok_or_else(|| ApiError::internal(&"a transaction vanished while it was categorized"))?;
-    Ok(Json(detail.into()))
 }

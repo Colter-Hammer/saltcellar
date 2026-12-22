@@ -121,13 +121,13 @@ async fn undoing_after_a_row_was_moved_asks_first_and_cancelling_changes_nothing
     let app = set_up().await;
     let (category, _) = imported(&app).await;
     let batch = batch_id(&app).await;
-    let before = row_counts(&app).await;
     let id = listed(&app, "undecided=true").await[0];
     let uri = format!("/api/v1/transactions/{id}/category");
     let body = json!({ "category_id": category });
     let (status, _) = send(app.router.clone(), with(&app.cookie, put(&uri, &body))).await;
     assert_eq!(status, StatusCode::OK);
     let edited = category_of(&app, id).await;
+    let before = row_counts(&app).await;
 
     for body in [json!({}), json!({ "confirm": false })] {
         let (status, error) = undo(&app, batch, &body).await;

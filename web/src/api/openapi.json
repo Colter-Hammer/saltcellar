@@ -3421,9 +3421,9 @@
     "/api/v1/transactions/{id}/category": {
       "put": {
         "tags": [
-          "undecided"
+          "transactions"
         ],
-        "summary": "`PUT /api/v1/transactions/{id}/category`: gives one undecided row its category, as above.",
+        "summary": "`PUT /api/v1/transactions/{id}/category`: sets or changes a transaction's category. It records\n`categorized_by = 'user'`, the reason \"Set by <display name>\" and a feedback row; the category\nit already has changes nothing.",
         "operationId": "setTransactionCategory",
         "parameters": [
           {
@@ -3441,7 +3441,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Decide"
+                "$ref": "#/components/schemas/CategoryChange"
               }
             }
           },
@@ -3469,7 +3469,17 @@
             }
           },
           "404": {
-            "description": "`not_found`: there's no such transaction, or it isn't an undecided row.",
+            "description": "`not_found`: there's no such transaction.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`split_transaction`: its categories are its split lines'. `transfer_leg`: a transfer has no category.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5648,20 +5658,6 @@
           }
         }
       },
-      "Decide": {
-        "type": "object",
-        "description": "Where to put a group's rows, or one row.",
-        "required": [
-          "category_id"
-        ],
-        "properties": {
-          "category_id": {
-            "type": "integer",
-            "format": "int64",
-            "description": "An app category's id."
-          }
-        }
-      },
       "DriftFlag": {
         "type": "object",
         "description": "Drift that held at the same non-zero value for two snapshots in a row.",
@@ -6990,7 +6986,7 @@
               },
               "undecided": {
                 "type": "boolean",
-                "description": "One of the rows waiting in **From Actual, undecided**: it can be given a category with\n`PUT /api/v1/transactions/{id}/category`."
+                "description": "One of the rows waiting in **From Actual, undecided**."
               }
             }
           }

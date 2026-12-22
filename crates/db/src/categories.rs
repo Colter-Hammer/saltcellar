@@ -306,6 +306,17 @@ pub async fn delete_category(pool: &SqlitePool, id: i64) -> Result<(), CategoryE
     if in_use {
         return Err(CategoryError::InUse);
     }
+    // Feedback alone doesn't keep a category: its references to it are emptied *(agent)*.
+    sqlx::query!(
+        "UPDATE categorization_feedback
+         SET previous_category_id = nullif(previous_category_id, ?1),
+             final_category_id = nullif(final_category_id, ?1),
+             top_suggestion_id = nullif(top_suggestion_id, ?1)
+         WHERE ?1 IN (previous_category_id, final_category_id, top_suggestion_id)",
+        id
+    )
+    .execute(&mut *tx)
+    .await?;
     let deleted = sqlx::query!("DELETE FROM categories WHERE id = ?", id)
         .execute(&mut *tx)
         .await?;

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO categorization_feedback (transaction_id, previous_category_id,\n                 previous_by, final_category_id, user_id, created_at)\n             VALUES (?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "746876862b61a1f41dac7c63da028233bba993400b0776a8f537b68181d765d0"
+}

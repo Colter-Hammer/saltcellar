@@ -976,7 +976,11 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** `PUT /api/v1/transactions/{id}/category`: gives one undecided row its category, as above. */
+        /**
+         * `PUT /api/v1/transactions/{id}/category`: sets or changes a transaction's category. It records
+         *     `categorized_by = 'user'`, the reason "Set by <display name>" and a feedback row; the category
+         *     it already has changes nothing.
+         */
         put: operations["setTransactionCategory"];
         post?: never;
         delete?: never;
@@ -1807,14 +1811,6 @@ export interface components {
             date: string;
             description: string;
         };
-        /** @description Where to put a group's rows, or one row. */
-        Decide: {
-            /**
-             * Format: int64
-             * @description An app category's id.
-             */
-            category_id: number;
-        };
         /** @description Drift that held at the same non-zero value for two snapshots in a row. */
         DriftFlag: {
             /**
@@ -2339,10 +2335,7 @@ export interface components {
             source: components["schemas"]["TransactionSource"];
             /** @description Empty unless it's split. */
             splits: components["schemas"]["SplitLine"][];
-            /**
-             * @description One of the rows waiting in **From Actual, undecided**: it can be given a category with
-             *     `PUT /api/v1/transactions/{id}/category`.
-             */
+            /** @description One of the rows waiting in **From Actual, undecided**. */
             undecided: boolean;
         };
         /** @description A page of transactions, newest first. */
@@ -5335,7 +5328,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Decide"];
+                "application/json": components["schemas"]["CategoryChange"];
             };
         };
         responses: {
@@ -5357,8 +5350,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description `not_found`: there's no such transaction, or it isn't an undecided row. */
+            /** @description `not_found`: there's no such transaction. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `split_transaction`: its categories are its split lines'. `transfer_leg`: a transfer has no category. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

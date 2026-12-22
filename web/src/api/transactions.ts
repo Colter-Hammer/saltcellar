@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/vue-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, type MaybeRefOrGetter, toValue } from 'vue'
 import { call, client } from './client'
 import type { TransactionFilter } from '@/lib/transactions'
@@ -59,6 +59,29 @@ export function useTransaction(id: MaybeRefOrGetter<number>) {
     queryFn: () =>
       call(client.GET('/api/v1/transactions/{id}', { params: { path: { id: toValue(id) } } })),
     retry: false,
+  })
+}
+
+/**
+ * `PUT /api/v1/transactions/{id}/category`: sets or changes its category. The lists, details and
+ * undecided groups reload afterwards, whether it worked or not; a refusal throws an ApiError.
+ */
+export function useSetCategory() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, categoryId }: { id: number; categoryId: number }) =>
+      call(
+        client.PUT('/api/v1/transactions/{id}/category', {
+          params: { path: { id } },
+          body: { category_id: categoryId },
+        }),
+      ),
+    onSettled: () =>
+      Promise.all(
+        ['transactions', 'undecided'].map((key) =>
+          queryClient.invalidateQueries({ queryKey: [key] }),
+        ),
+      ),
   })
 }
 

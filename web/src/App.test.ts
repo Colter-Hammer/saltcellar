@@ -2328,14 +2328,45 @@ describe('From Actual, undecided', () => {
     expect(wrapper.get('main').text()).toContain('Nothing left to decide.')
   })
 
-  it("offers the picker in a row's detail only while it is undecided", async () => {
+  it("offers the category in any row's detail, saving only a change", async () => {
     server.transactions = [
-      row(3, 'Pet Shop', -2000),
-      { ...row(2, 'Bakery', -500), undecided: false },
+      { ...row(2, 'Bakery', -500), undecided: false, category_id: 12, category: 'Secret' },
     ]
-    const { wrapper } = await open('/transactions/3')
-    expect(wrapper.find('aside form').exists()).toBe(true)
-    const done = await open('/transactions/2')
-    expect(done.wrapper.find('aside form').exists()).toBe(false)
+    const { wrapper } = await open('/transactions/2')
+    const form = wrapper.get('aside form')
+    const save = () => form.get<HTMLButtonElement>('button[type=submit]').element
+    // The hidden category it's in shows as picked, and isn't a change.
+    expect(form.get<HTMLSelectElement>('select').element.value).toBe('12')
+    expect(form.findAll('option').map((o) => o.text())).toContain('Secret (hidden)')
+    expect(save().disabled).toBe(true)
+    await form.get('select').setValue('11')
+    expect(save().disabled).toBe(false)
+    await form.trigger('submit')
+    await flushPromises()
+    expect(server.decided).toEqual([{ id: 2, category_id: 11 }])
+    expect(wrapper.get('aside dl').text()).toContain('Set by Sam')
+    expect(save().disabled).toBe(true)
+  })
+
+  it('offers no category on a split row or a transfer leg', async () => {
+    server.transactions = [
+      { ...row(3, 'Pet Shop', -2000), split: true },
+      { ...row(2, 'Bakery', -500), transfer_account: 'Card', transfer_account_id: 2 },
+    ]
+    for (const path of ['/transactions/3', '/transactions/2']) {
+      const { wrapper } = await open(path)
+      expect(wrapper.find('aside dl').exists()).toBe(true)
+      expect(wrapper.find('aside form').exists()).toBe(false)
+    }
+  })
+
+  it('says why a category was refused', async () => {
+    server.transactions = [row(2, 'Bakery', -500)]
+    const { wrapper } = await open('/transactions/2')
+    server.transactions = []
+    await wrapper.get('aside select').setValue('11')
+    await wrapper.get('aside form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('aside [role=alert]').text()).not.toBe('')
   })
 })

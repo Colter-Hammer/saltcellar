@@ -93,7 +93,7 @@ pub use simplefin::{ClaimPolicy, SecretKey};
         sync_flags::restore,
         undecided::list,
         undecided::move_group,
-        undecided::set_category,
+        transactions::set_category,
         categories::list,
         categories::use_starter,
         categories::order,
@@ -323,12 +323,8 @@ pub fn router(state: AppState) -> Router {
                 .put(manual::change)
                 .delete(manual::delete),
         )
-        .route("/transactions/{id}/category", put(undecided::set_category))
+        .merge(transactions::edit_routes())
         .merge(sync_flags::routes())
-        .route(
-            "/transactions/{id}/excluded",
-            put(transactions::set_excluded),
-        )
         .route("/undecided", get(undecided::list))
         .route("/undecided/move", post(undecided::move_group))
         .route("/tags", get(transactions::tags))

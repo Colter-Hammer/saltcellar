@@ -118,7 +118,7 @@ The **Review inbox** is every uncategorized transaction on a budgeted account th
 
 ## Transactions: editing arrives
 
-Transactions become editable: category (or split), payee (rename or pick another), memo, tags, exclude from budget. Every category change by a person sets `categorized_by = 'user'` and records a `categorization_feedback` row. New filters: **Auto-categorized**, **Imported, uncategorized**.
+Transactions become editable: category (or split), payee (rename or pick another), memo, tags, exclude from budget. Every category change by a person sets `categorized_by = 'user'` and records a `categorization_feedback` row. *(agent)* The category is set in the transaction's detail, on any row that isn't split or a transfer leg, manual rows included; it can be changed but not cleared. Picking the category a row already has changes nothing and records nothing. Moving a From Actual, undecided group and editing a manual row record feedback too. Deleting a category that only feedback still names empties those references. New filters: **Auto-categorized**, **Imported, uncategorized**.
 
 ## Transfers screen
 
