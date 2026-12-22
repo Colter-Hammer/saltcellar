@@ -15,6 +15,7 @@ mod import;
 mod manual;
 mod middleware;
 mod ofx_import;
+mod payees;
 mod profile;
 mod reset;
 mod schedule;
@@ -86,7 +87,8 @@ pub use simplefin::{ClaimPolicy, SecretKey};
         manual::create,
         manual::change,
         manual::delete,
-        manual::payees,
+        payees::list,
+        payees::set_review_mode,
         sync_flags::resolve,
         sync_flags::set_splits,
         sync_flags::dropped,
@@ -332,7 +334,7 @@ pub fn router(state: AppState) -> Router {
         .route("/undecided", get(undecided::list))
         .route("/undecided/move", post(undecided::move_group))
         .route("/tags", get(transactions::tags))
-        .route("/payees", get(manual::payees))
+        .merge(payees::routes())
         .route(
             "/categories",
             get(categories::list).post(categories::add_category),

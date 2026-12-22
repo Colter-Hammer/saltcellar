@@ -75,6 +75,7 @@ test.describe('phone', () => {
       ['/settings', 'Settings'],
       ['/settings/profile', 'Profile'],
       ['/settings/imports', 'Imports'],
+      ['/settings/rules', 'Rules & payees'],
     ] as const) {
       await page.goto(path)
       await expect(heading(page)).toHaveText(title)

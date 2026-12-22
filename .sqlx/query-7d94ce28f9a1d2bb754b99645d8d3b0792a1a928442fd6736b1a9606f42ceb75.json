@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!: i64\", name FROM payees ORDER BY name COLLATE NOCASE, id",
+  "query": "SELECT id AS \"id!: i64\", name, review_mode FROM payees ORDER BY name COLLATE NOCASE, id",
   "describe": {
     "columns": [
       {
@@ -24,6 +24,17 @@
             "name": "name"
           }
         }
+      },
+      {
+        "name": "review_mode",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payees",
+            "name": "review_mode"
+          }
+        }
       }
     ],
     "parameters": {
@@ -31,8 +42,9 @@
     },
     "nullable": [
       false,
+      false,
       false
     ]
   },
-  "hash": "a3b455dca840e713d0e9d093b5230765c188148013911e6e10d5afaa83d3fdf3"
+  "hash": "7d94ce28f9a1d2bb754b99645d8d3b0792a1a928442fd6736b1a9606f42ceb75"
 }
