@@ -3,6 +3,7 @@ import {
   ArrowDownToLine,
   FileUp,
   FolderTree,
+  Inbox,
   Landmark,
   List,
   ListChecks,
@@ -11,7 +12,7 @@ import {
 } from '@lucide/vue'
 import type { Component } from 'vue'
 
-export type Tab = 'transactions' | 'accounts' | 'more'
+export type Tab = 'transactions' | 'review' | 'accounts' | 'more'
 
 export interface NavItem {
   to: string
@@ -22,6 +23,7 @@ export interface NavItem {
 /** The phone tab bar. */
 export const tabs: readonly (NavItem & { tab: Tab })[] = [
   { tab: 'transactions', to: '/transactions', label: 'Transactions', icon: List },
+  { tab: 'review', to: '/review', label: 'Review', icon: Inbox },
   { tab: 'accounts', to: '/accounts', label: 'Accounts', icon: Landmark },
   { tab: 'more', to: '/more', label: 'More', icon: Menu },
 ]
@@ -39,5 +41,5 @@ export function moreItems(undecided: boolean): readonly NavItem[] {
 }
 
 export function sidebarItems(undecided: boolean): readonly NavItem[] {
-  return [...tabs.slice(0, 2), ...moreItems(undecided)]
+  return [...tabs.filter(({ tab }) => tab !== 'more'), ...moreItems(undecided)]
 }

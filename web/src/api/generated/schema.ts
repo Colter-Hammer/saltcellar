@@ -861,6 +861,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /api/v1/review`: a page of the transactions waiting for a category, oldest first. */
+        get: operations["getReview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/review/count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /api/v1/review/count`: how many transactions wait in Review, for the badge. */
+        get: operations["getReviewCount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/session": {
         parameters: {
             query?: never;
@@ -2248,8 +2282,44 @@ export interface components {
         Resolve: {
             action: components["schemas"]["FlagAction"];
         };
+        /** @description How many transactions wait in Review. */
+        ReviewCount: {
+            /** Format: int32 */
+            count: number;
+        };
+        /** @description A transaction waiting in Review. */
+        ReviewItem: {
+            /**
+             * Format: int64
+             * @description Null when it has no payee.
+             */
+            payee_id: number | null;
+            /** @description Why it's here, like "new payee"; null for one from before the app categorized. */
+            reason: string | null;
+            review_mode: components["schemas"]["PayeeReviewMode"] | null;
+            /** @description At most three, best first; empty when there's nothing to go on. */
+            suggestions: components["schemas"]["ReviewSuggestion"][];
+            transaction: components["schemas"]["TransactionRow"];
+        };
         ReviewModeChange: {
             review_mode: components["schemas"]["PayeeReviewMode"];
+        };
+        /** @description A page of the Review inbox, oldest first. */
+        ReviewPage: {
+            items: components["schemas"]["ReviewItem"][];
+            /** @description Pass it back as `after` for the next page; null on the last. */
+            next_cursor: string | null;
+        };
+        /** @description A category to suggest for a waiting transaction. */
+        ReviewSuggestion: {
+            category: string;
+            /** Format: int64 */
+            category_id: number;
+            /**
+             * Format: int32
+             * @description How sure it is, 0 to 100: the share of the payee's past transactions in it.
+             */
+            confidence: number;
         };
         /**
          * @description What a sync run did to a row.
@@ -5074,6 +5144,78 @@ export interface operations {
             };
             /** @description `too_many_attempts`: too many wrong passwords for this login; wait. */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getReview: {
+        parameters: {
+            query?: {
+                /** @description The `next_cursor` of the page before; leave it out for the oldest rows. */
+                after?: string;
+                /** @description How many rows, 1 to 100; 20 if left out. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewPage"];
+                };
+            };
+            /** @description `invalid_page`: `after` isn't a cursor or `limit` is out of range. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `login_required`: no live session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getReviewCount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The count. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewCount"];
+                };
+            };
+            /** @description `login_required`: no live session. */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

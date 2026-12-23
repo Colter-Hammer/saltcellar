@@ -284,6 +284,7 @@ CREATE TABLE import_batch_rows (            -- M1
   PRIMARY KEY (batch_id, transaction_id)
 ) STRICT;
 CREATE INDEX idx_import_ref ON import_batch_rows(import_ref);
+CREATE INDEX idx_import_rows_txn ON import_batch_rows(transaction_id); -- M3 (agent): v_review_inbox
 
 -- ───────────────────────── Categories, payees, tags ─────────────────────────
 

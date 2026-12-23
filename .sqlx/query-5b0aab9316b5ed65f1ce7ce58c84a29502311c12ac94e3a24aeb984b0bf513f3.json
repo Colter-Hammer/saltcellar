@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.name FROM categories c JOIN category_groups g ON g.id = c.group_id\n             WHERE c.id = ? AND NOT c.hidden AND NOT g.hidden",
+  "describe": {
+    "columns": [
+      {
+        "name": "name",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "categories",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5b0aab9316b5ed65f1ce7ce58c84a29502311c12ac94e3a24aeb984b0bf513f3"
+}

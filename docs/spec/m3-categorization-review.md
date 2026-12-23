@@ -120,7 +120,7 @@ A suggestion shows as a **Make a rule?** card right after the action that trigge
 
 ## Review
 
-The **Review inbox** is every uncategorized transaction on a budgeted account that isn't a transfer leg or Transfer candidate, isn't waiting for a transfer partner, isn't quiet, and isn't an Actual "Decide later" row (the `v_review_inbox` view). Tracking-account rows never enter Review *(agent: their activity never counts toward budgets)*. Oldest first. The Review tab shows the count as a badge.
+The **Review inbox** is every uncategorized transaction on a budgeted account that isn't a transfer leg or Transfer candidate, isn't waiting for a transfer partner, isn't quiet, and isn't an Actual "Decide later" row (the `v_review_inbox` view). Tracking-account rows never enter Review *(agent: their activity never counts toward budgets)*. Oldest first. The Review tab shows the count as a badge. *(agent)* The badge reads "99+" past 99 and goes at zero; the sidebar's Review item carries it too. `GET /api/v1/review` pages the inbox, each row with its reason, its payee's review setting and at most three suggestions, worked out when asked for: the payee's history categories by votes, hidden ones left out, with their share of the votes as the confidence. `GET /api/v1/review/count` is the badge's.
 
 **Layout: one transaction at a time**, same on phone and desktop (desktop centres the card *(agent)*):
 

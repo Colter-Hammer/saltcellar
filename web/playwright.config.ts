@@ -83,6 +83,7 @@ export default defineConfig({
         'transaction-edit.spec.ts',
         'split-sheet.spec.ts',
         'auto-categorized.spec.ts',
+        'review.spec.ts',
         'smoke/**',
       ],
       dependencies: ['categories'],
@@ -114,6 +115,7 @@ export default defineConfig({
         'transaction-edit.spec.ts',
         'split-sheet.spec.ts',
         'auto-categorized.spec.ts',
+        'review.spec.ts',
         'smoke/**',
       ],
       dependencies: ['categories'],
@@ -257,6 +259,13 @@ export default defineConfig({
       name: 'auto-categorized',
       testMatch: 'auto-categorized.spec.ts',
       dependencies: ['split-sheet'],
+      use: { ...devices['Desktop Chrome'], storageState: STORAGE_STATE },
+    },
+    // Then the Review inbox and its badge, on an account of its own.
+    {
+      name: 'review',
+      testMatch: 'review.spec.ts',
+      dependencies: ['auto-categorized'],
       use: { ...devices['Desktop Chrome'], storageState: STORAGE_STATE },
     },
     // Then splitting transactions, on rows of its own, on both widths in turn.

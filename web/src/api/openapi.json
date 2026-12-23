@@ -2981,6 +2981,100 @@
         }
       }
     },
+    "/api/v1/review": {
+      "get": {
+        "tags": [
+          "review"
+        ],
+        "summary": "`GET /api/v1/review`: a page of the transactions waiting for a category, oldest first.",
+        "operationId": "getReview",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The `next_cursor` of the page before; leave it out for the oldest rows.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "How many rows, 1 to 100; 20 if left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_page`: `after` isn't a cursor or `limit` is out of range.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/review/count": {
+      "get": {
+        "tags": [
+          "review"
+        ],
+        "summary": "`GET /api/v1/review/count`: how many transactions wait in Review, for the badge.",
+        "operationId": "getReviewCount",
+        "responses": {
+          "200": {
+            "description": "The count.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewCount"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/session": {
       "get": {
         "tags": [
@@ -6991,6 +7085,69 @@
           }
         }
       },
+      "ReviewCount": {
+        "type": "object",
+        "description": "How many transactions wait in Review.",
+        "required": [
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "ReviewItem": {
+        "type": "object",
+        "description": "A transaction waiting in Review.",
+        "required": [
+          "transaction",
+          "payee_id",
+          "review_mode",
+          "reason",
+          "suggestions"
+        ],
+        "properties": {
+          "payee_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Null when it has no payee."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it's here, like \"new payee\"; null for one from before the app categorized."
+          },
+          "review_mode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PayeeReviewMode",
+                "description": "The payee's review setting; null when it has no payee."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewSuggestion"
+            },
+            "description": "At most three, best first; empty when there's nothing to go on."
+          },
+          "transaction": {
+            "$ref": "#/components/schemas/TransactionRow"
+          }
+        }
+      },
       "ReviewModeChange": {
         "type": "object",
         "required": [
@@ -6999,6 +7156,53 @@
         "properties": {
           "review_mode": {
             "$ref": "#/components/schemas/PayeeReviewMode"
+          }
+        }
+      },
+      "ReviewPage": {
+        "type": "object",
+        "description": "A page of the Review inbox, oldest first.",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewItem"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass it back as `after` for the next page; null on the last."
+          }
+        }
+      },
+      "ReviewSuggestion": {
+        "type": "object",
+        "description": "A category to suggest for a waiting transaction.",
+        "required": [
+          "category_id",
+          "category",
+          "confidence"
+        ],
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "category_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "confidence": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How sure it is, 0 to 100: the share of the payee's past transactions in it.",
+            "minimum": 0
           }
         }
       },

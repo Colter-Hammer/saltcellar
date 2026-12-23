@@ -19,6 +19,7 @@ mod payees;
 mod pipeline;
 mod profile;
 mod reset;
+mod review;
 mod sync;
 mod sync_flags;
 mod sync_health;
@@ -86,6 +87,7 @@ pub use profile::{
     update_profile,
 };
 pub use reset::{UseReset, issue_password_reset, password_reset, use_password_reset};
+pub use review::{ReviewItem, ReviewPage, Suggestion, review_count, review_inbox};
 pub use sqlx::SqlitePool;
 pub use sync::{
     AccountResult, FeedLink, RunEnd, SyncRun, SyncTrigger, finish_sync_run, latest_sync_run,

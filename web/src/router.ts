@@ -16,6 +16,7 @@ import NotFoundView from '@/views/NotFoundView.vue'
 import ProfileView from '@/views/ProfileView.vue'
 import ResetPasswordView from '@/views/ResetPasswordView.vue'
 import RulesPayeesView from '@/views/RulesPayeesView.vue'
+import ReviewView from '@/views/ReviewView.vue'
 import SettingsView from '@/views/SettingsView.vue'
 import SetupView from '@/views/SetupView.vue'
 import TransactionsView from '@/views/TransactionsView.vue'
@@ -43,6 +44,7 @@ export function createAppRouter(history: RouterHistory): Router {
         component: TransactionsView,
         meta: { title: 'Transactions', tab: 'transactions' },
       },
+      { path: '/review', component: ReviewView, meta: { title: 'Review', tab: 'review' } },
       { path: '/accounts', component: AccountsView, meta: { title: 'Accounts', tab: 'accounts' } },
       {
         path: '/accounts/:id(\\d+)',

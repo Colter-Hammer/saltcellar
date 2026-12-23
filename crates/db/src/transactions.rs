@@ -250,7 +250,7 @@ pub async fn set_excluded(
 /// The sets the filters look in (payees, tags, split lines, undecided import rows) are read once
 /// each with `IN (SELECT …)`, not per row, so a filter costs one pass over the transactions.
 #[allow(clippy::too_many_lines)] // One query and its binds.
-async fn rows(
+pub(crate) async fn rows(
     pool: &SqlitePool,
     only: Option<i64>,
     filter: &Filter,
