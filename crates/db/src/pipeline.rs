@@ -76,10 +76,7 @@ pub(crate) async fn categorize_new_row(tx: &mut SqliteConnection, id: i64) -> Re
     let Some(found) = found else {
         return Ok(());
     };
-    let mode = found.review_mode.parse().map_err(|_| Error::Unreadable {
-        what: "a review mode",
-        value: found.review_mode.clone(),
-    })?;
+    let mode = review_mode(&found.review_mode)?;
     let row = NewRow {
         id,
         payee_id: found.payee_id,
@@ -147,28 +144,7 @@ fn review_setting(row: &NewRow) -> Flow {
 /// The payee history vote over every other row of the payee, as they are now. A payee with no
 /// categorized row passes on. Hidden categories keep their votes but are never applied.
 async fn history(tx: &mut SqliteConnection, row: &NewRow) -> Result<Flow, Error> {
-    let past: Vec<Past<i64>> = sqlx::query!(
-        r#"SELECT category_id, categorized_by,
-             EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)
-               AS "split!: bool"
-           FROM transactions t WHERE payee_id = ? AND id <> ?
-           ORDER BY date, id"#,
-        row.payee_id,
-        row.id
-    )
-    .fetch_all(&mut *tx)
-    .await?
-    .into_iter()
-    .map(|past| match past.category_id {
-        _ if past.split => Past::Split,
-        Some(category) => Past::Categorized {
-            category,
-            by_user: past.categorized_by.as_deref() == Some("user"),
-        },
-        None => Past::Uncategorized,
-    })
-    .collect();
-
+    let past = past(tx, row.payee_id, row.id).await?;
     let decision = history_vote::decide(row.mode, &past);
     let mut categories = HashMap::new();
     for &id in decision.suggestions() {
@@ -201,6 +177,43 @@ async fn history(tx: &mut SqliteConnection, row: &NewRow) -> Result<Flow, Error>
             ControlFlow::Continue(Some(reason))
         }
         history_vote::Decision::Review { .. } => ControlFlow::Break(Outcome::Review { reason }),
+    })
+}
+
+/// Every row of payee `payee_id` but `except`, as it is now, oldest first.
+pub(crate) async fn past(
+    tx: &mut SqliteConnection,
+    payee_id: i64,
+    except: i64,
+) -> Result<Vec<Past<i64>>, Error> {
+    Ok(sqlx::query!(
+        r#"SELECT category_id, categorized_by,
+             EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)
+               AS "split!: bool"
+           FROM transactions t WHERE payee_id = ? AND id <> ?
+           ORDER BY date, id"#,
+        payee_id,
+        except
+    )
+    .fetch_all(&mut *tx)
+    .await?
+    .into_iter()
+    .map(|past| match past.category_id {
+        _ if past.split => Past::Split,
+        Some(category) => Past::Categorized {
+            category,
+            by_user: past.categorized_by.as_deref() == Some("user"),
+        },
+        None => Past::Uncategorized,
+    })
+    .collect())
+}
+
+/// A payee's stored review setting.
+pub(crate) fn review_mode(stored: &str) -> Result<ReviewMode, Error> {
+    stored.parse().map_err(|_| Error::Unreadable {
+        what: "a review mode",
+        value: stored.to_owned(),
     })
 }
 

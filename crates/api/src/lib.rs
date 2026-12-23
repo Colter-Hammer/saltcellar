@@ -18,6 +18,7 @@ mod ofx_import;
 mod payees;
 mod profile;
 mod reset;
+mod review;
 mod schedule;
 mod session;
 mod setup;
@@ -97,6 +98,8 @@ pub use simplefin::{ClaimPolicy, SecretKey};
         sync_flags::set_splits,
         sync_flags::dropped,
         sync_flags::restore,
+        review::inbox,
+        review::count,
         undecided::list,
         undecided::move_group,
         transactions::set_category,
@@ -332,6 +335,7 @@ pub fn router(state: AppState) -> Router {
         )
         .merge(transactions::edit_routes())
         .merge(sync_flags::routes())
+        .merge(review::routes())
         .route("/undecided", get(undecided::list))
         .route("/undecided/move", post(undecided::move_group))
         .route("/tags", get(transactions::tags))

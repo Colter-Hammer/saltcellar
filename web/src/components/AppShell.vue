@@ -2,8 +2,10 @@
 // Phone: header + bottom tab bar. From `lg`: sidebar (docs/spec/foundations.md#frontend).
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
+import { useReviewCount } from '@/api/review'
 import { useUndecided } from '@/api/undecided'
 import AppLogo from '@/components/AppLogo.vue'
+import CountBadge from '@/components/CountBadge.vue'
 import LogOutButton from '@/components/LogOutButton.vue'
 import PausedBanner from '@/components/PausedBanner.vue'
 import ServerBanner from '@/components/ServerBanner.vue'
@@ -15,6 +17,7 @@ import { useAppearance } from '@/theme/appearance'
 const route = useRoute()
 const title = computed(() => route.meta.title)
 const undecided = useUndecided()
+const waiting = useReviewCount()
 // The login's palette and mode, once its profile loads.
 useAppearance()
 const sidebar = computed(() => sidebarItems((undecided.data.value?.length ?? 0) > 0))
@@ -47,6 +50,11 @@ const sidebar = computed(() => sidebarItems((undecided.data.value?.length ?? 0) 
         >
           <component :is="item.icon" class="size-4" aria-hidden="true" />
           {{ item.label }}
+          <CountBadge
+            v-if="item.to === '/review'"
+            :count="waiting.data.value ?? 0"
+            class="ml-auto"
+          />
         </a>
       </RouterLink>
       <!-- The sync status sits above Log out, which sits at the foot: the sidebar has no More *(agent)*. -->
@@ -74,7 +82,7 @@ const sidebar = computed(() => sidebarItems((undecided.data.value?.length ?? 0) 
 
       <nav
         aria-label="Tabs"
-        class="fixed inset-x-0 bottom-0 z-40 grid h-16 grid-cols-3 border-t bg-background pb-[env(safe-area-inset-bottom)] lg:hidden"
+        class="fixed inset-x-0 bottom-0 z-40 grid h-16 grid-cols-4 border-t bg-background pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
         <RouterLink
           v-for="item in tabs"
@@ -94,7 +102,14 @@ const sidebar = computed(() => sidebarItems((undecided.data.value?.length ?? 0) 
             "
             @click="navigate"
           >
-            <component :is="item.icon" class="size-5" aria-hidden="true" />
+            <span class="relative">
+              <component :is="item.icon" class="size-5" aria-hidden="true" />
+              <CountBadge
+                v-if="item.tab === 'review'"
+                :count="waiting.data.value ?? 0"
+                class="absolute -top-1.5 left-3"
+              />
+            </span>
             {{ item.label }}
           </a>
         </RouterLink>

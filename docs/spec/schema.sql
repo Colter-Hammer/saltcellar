@@ -284,6 +284,7 @@ CREATE TABLE import_batch_rows (            -- M1
   PRIMARY KEY (batch_id, transaction_id)
 ) STRICT;
 CREATE INDEX idx_import_ref ON import_batch_rows(import_ref);
+CREATE INDEX idx_import_rows_txn ON import_batch_rows(transaction_id); -- M3 (agent): v_review_inbox
 
 -- ───────────────────────── Categories, payees, tags ─────────────────────────
 
@@ -420,6 +421,7 @@ CREATE TABLE transaction_splits (           -- M1. Enforce in code: lines sum to
   amount_minor   INTEGER NOT NULL,
   memo           TEXT
 ) STRICT;
+CREATE INDEX idx_splits_txn ON transaction_splits(transaction_id); -- M3 (agent): v_review_inbox
 
 CREATE TABLE transaction_tags (             -- M1
   transaction_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,

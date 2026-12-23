@@ -68,6 +68,7 @@ test.describe('phone', () => {
   test('every tappable row and button is at least 44px tall', async ({ page }) => {
     for (const [path, title] of [
       ['/transactions', 'Transactions'],
+      ['/review', 'Review'],
       ['/accounts', 'Accounts'],
       ['/more', 'More'],
       ['/categories', 'Categories'],
@@ -93,6 +94,7 @@ test.describe('desktop', () => {
     const sidebar = page.getByRole('navigation', { name: 'Sidebar' })
 
     for (const screen of [
+      'Review',
       'Accounts',
       'Categories',
       'Import from Actual',

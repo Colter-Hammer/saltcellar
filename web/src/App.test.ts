@@ -43,6 +43,8 @@ interface FakeServer {
   listedWith?: Record<string, string>
   /** The undecided rows by their Actual category: the transactions' ids. */
   undecided: { actual_category: string; ids: number[] }[]
+  /** The transactions waiting in Review: their ids. */
+  reviewing: number[]
   /** The category each `POST /api/v1/undecided/move` and `PUT …/category` was sent. */
   decided: { actual_category?: string; id?: number; category_id: number }[]
   /** What each `PATCH /api/v1/transactions/{id}` was sent. */
@@ -114,6 +116,7 @@ async function answer(request: Request): Promise<Response> {
   }
   if (path === '/api/v1/payees') return Response.json({ payees: [] })
   if (path.startsWith('/api/v1/transactions')) return transactions(request, path)
+  if (path.startsWith('/api/v1/review')) return review(path)
   if (path === '/api/v1/tags') {
     return Response.json({
       tags: [
@@ -236,6 +239,24 @@ async function imports(request: Request, path: string): Promise<Response> {
   }
   batch.state = 'undone'
   return Response.json({ rows_deleted: 3, accounts_deleted: 1 })
+}
+
+/** Review holds `server.reviewing`'s ids. */
+function review(path: string): Response {
+  if (!server.loggedIn) return error(401, 'login_required', 'Log in to continue.')
+  if (path.endsWith('/count')) return Response.json({ count: server.reviewing.length })
+  return Response.json({
+    items: server.transactions
+      .filter(({ id }) => server.reviewing.includes(id))
+      .map((transaction) => ({
+        transaction,
+        payee_id: null,
+        review_mode: null,
+        reason: 'new payee',
+        suggestions: [],
+      })),
+    next_cursor: null,
+  })
 }
 
 async function undecided(request: Request, path: string): Promise<Response> {
@@ -501,6 +522,7 @@ beforeEach(() => {
     accounts: [],
     transactions: [],
     undecided: [],
+    reviewing: [],
     decided: [],
     edits: [],
     batches: [],
@@ -550,25 +572,37 @@ describe('the app shell', () => {
     expect(wrapper.get('h1').text()).toBe('Transactions')
   })
 
-  it('has the milestone 1 tabs on phones', async () => {
+  it('has its tabs on phones', async () => {
     const { wrapper } = await open('/')
     expect(links(wrapper, 'Tabs').map((a) => a.text())).toEqual([
       'Transactions',
+      'Review',
       'Accounts',
       'More',
     ])
   })
 
-  it('lists every milestone 1 screen in the desktop sidebar', async () => {
+  it('lists every screen in the desktop sidebar', async () => {
     const { wrapper } = await open('/')
     expect(links(wrapper, 'Sidebar').map((a) => a.text())).toEqual([
       'Transactions',
+      'Review',
       'Accounts',
       'Categories',
       'Import from Actual',
       'Import a file',
       'Settings',
     ])
+  })
+
+  it('counts what waits in Review on its tab, past 99 for a screen reader only', async () => {
+    server.reviewing = Array.from({ length: 120 }, (_, id) => id + 1)
+    const { wrapper } = await open('/')
+    for (const nav of ['Tabs', 'Sidebar']) {
+      const review = links(wrapper, nav).find((a) => a.text().includes('Review'))
+      expect(review?.text(), nav).toContain('99+')
+      expect(review?.text(), nav).toContain('120 waiting')
+    }
   })
 
   it('lists the rest under More', async () => {
@@ -2270,6 +2304,18 @@ describe('From Actual, undecided', () => {
       .get('main')
       .findAll('a')
       .map((a) => a.text())
+
+  it('lists what waits in Review and why, or says nothing does', async () => {
+    const { wrapper } = await open('/review')
+    expect(wrapper.get('main').text()).toContain('Nothing to review.')
+    wrapper.unmount()
+    server.transactions = [row(2, 'Bakery', -725)]
+    server.reviewing = [2]
+    const again = await open('/review')
+    const [item] = again.wrapper.get('main').findAll('li')
+    expect(item?.text()).toContain('new payee')
+    expect(item?.get('a').attributes('href')).toBe('/transactions/2')
+  })
 
   it('is listed under More and in the sidebar while rows wait, and not after', async () => {
     const { wrapper } = await open('/more')
