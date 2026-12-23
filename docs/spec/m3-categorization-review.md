@@ -63,6 +63,9 @@ A **rule** is user-approved: when a transaction matches **all** its conditions, 
 - **Conditions:** payee is; raw description contains / matches (case-insensitive regex); amount is / between / in or out; account is; bank category is / contains.
 - **Actions:** set category, rename payee, send to Review, add tag, mark as transfer to account X. No split actions in v1.
 - **Order:** automatic, by specificity (more conditions and narrower ones first; e.g. payee + amount before payee alone) *(agent: specificity score = number of conditions, then exact before range before contains)*; `priority` breaks ties. No manual ordering.
+- *(agent)* Matching: only the **first** matching rule in that order applies; rules don't stack. Score ties go from condition count to the number of exact conditions, then of range ones (payee is, account is, amount is, bank category is are exact; amount between and in/out are ranges; the contains and regex ones are contains). The lower `priority` number goes first, then the older rule.
+- *(agent)* Text matching ignores case. Amounts are signed, as stored (money out is negative); **between** includes both ends, in either order; zero is neither in nor out. A rule with no conditions, or an empty contains, matches nothing.
+- *(agent)* A regex runs on a linear-time engine (no backreferences or look-around), is 1 to 200 characters, and is refused if it compiles too large (over 1 MiB). The logic is `domain::rules`.
 - Rules are **never created by the app on its own**. It suggests them (below).
 - A new or edited rule offers **Apply to N past transactions?**, touching only uncategorized and auto-applied rows.
 
