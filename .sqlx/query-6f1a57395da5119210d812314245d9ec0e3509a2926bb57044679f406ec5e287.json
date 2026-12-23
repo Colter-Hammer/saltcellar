@@ -1,38 +1,38 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT category_id, categorized_by, categorization_reason, memo, payee_id,\n                 EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)\n                   AS \"split!: bool\",\n                 (source = 'manual' OR updated_by IS NOT NULL) AS \"households!: bool\"\n               FROM transactions t WHERE t.id = ?",
+  "query": "SELECT account_id, date, amount_minor, memo, payee_id,\n             exclude_from_budget AS \"excluded!: bool\",\n             (source = 'manual' AND external_id IS NULL) AS \"manual!: bool\"\n           FROM transactions WHERE id = ?",
   "describe": {
     "columns": [
       {
-        "name": "category_id",
+        "name": "account_id",
         "ordinal": 0,
         "type_info": "Integer",
         "origin": {
           "Table": {
             "table": "transactions",
-            "name": "category_id"
+            "name": "account_id"
           }
         }
       },
       {
-        "name": "categorized_by",
+        "name": "date",
         "ordinal": 1,
         "type_info": "Text",
         "origin": {
           "Table": {
             "table": "transactions",
-            "name": "categorized_by"
+            "name": "date"
           }
         }
       },
       {
-        "name": "categorization_reason",
+        "name": "amount_minor",
         "ordinal": 2,
-        "type_info": "Text",
+        "type_info": "Integer",
         "origin": {
           "Table": {
             "table": "transactions",
-            "name": "categorization_reason"
+            "name": "amount_minor"
           }
         }
       },
@@ -59,13 +59,18 @@
         }
       },
       {
-        "name": "split!: bool",
+        "name": "excluded!: bool",
         "ordinal": 5,
         "type_info": "Integer",
-        "origin": "Expression"
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "exclude_from_budget"
+          }
+        }
       },
       {
-        "name": "households!: bool",
+        "name": "manual!: bool",
         "ordinal": 6,
         "type_info": "Integer",
         "origin": "Expression"
@@ -75,14 +80,14 @@
       "Right": 1
     },
     "nullable": [
-      true,
-      true,
-      true,
+      false,
+      false,
+      false,
       true,
       true,
       false,
       false
     ]
   },
-  "hash": "ef7403670acb68b320d815d71db62d88c8d3de9f04193ffb147e2a97da9ca8b3"
+  "hash": "6f1a57395da5119210d812314245d9ec0e3509a2926bb57044679f406ec5e287"
 }

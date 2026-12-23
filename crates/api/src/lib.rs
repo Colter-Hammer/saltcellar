@@ -100,6 +100,7 @@ pub use simplefin::{ClaimPolicy, SecretKey};
         undecided::list,
         undecided::move_group,
         transactions::set_category,
+        transactions::edit,
         categories::list,
         categories::use_starter,
         categories::order,

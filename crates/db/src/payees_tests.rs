@@ -29,7 +29,7 @@ async fn ledger(pool: &SqlitePool) {
          INSERT INTO import_batches (id, account_id, format, file_name, added, matched, skipped)
            VALUES (1, 1, 'csv', 'demo.csv', 0, 1, 0);
          INSERT INTO import_batch_rows (batch_id, transaction_id, outcome, import_ref, prior_fields)
-           VALUES (1, 1, 'matched', 'r1', '{\"payee_id\":2,\"memo\":\"m\"}');",
+           VALUES (1, 1, 'matched', 'r1', '{\"payee_id\":2,\"filled_payee_id\":2,\"memo\":\"m\"}');",
     )
     .await;
 }
@@ -56,10 +56,11 @@ async fn a_merge_repoints_rows_aliases_and_stored_ids_and_removes_the_payee() {
     assert_eq!(
         ids(
             &pool,
-            "SELECT prior_fields ->> 'payee_id' FROM import_batch_rows"
+            "SELECT prior_fields ->> 'payee_id' FROM import_batch_rows
+             UNION ALL SELECT prior_fields ->> 'filled_payee_id' FROM import_batch_rows"
         )
         .await,
-        [1]
+        [1, 1]
     );
     let kept = &payees(&pool).await.unwrap()[0];
     assert_eq!(kept.review_mode, ReviewMode::Never);

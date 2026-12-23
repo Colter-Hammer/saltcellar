@@ -80,7 +80,8 @@ pub async fn add_manual_transaction(
     )
     .fetch_one(&mut *tx)
     .await?;
-    write_links(&mut tx, id, entry, author).await?;
+    crate::edit::set_tags(&mut tx, id, &entry.tags).await?;
+    write_transfer(&mut tx, id, entry, author).await?;
     tx.commit().await?;
     Ok(id)
 }
@@ -101,12 +102,15 @@ pub async fn update_manual_transaction(
     check_references(&mut tx, entry).await?;
     let fields = Fields::of(&mut tx, entry, author).await?;
     let had = Had::read(&mut tx, id).await?;
+    // Each edited flag is set when its value changes here, and never cleared.
     sqlx::query!(
         r#"UPDATE transactions
-           SET account_id = ?, date = ?, amount_minor = ?, payee_id = ?, raw_description = ?,
-               memo = ?, category_id = ?, categorized_by = 'user', categorization_reason = ?,
-               dedupe_key = ?, updated_at = ?, updated_by = ?
-           WHERE id = ?"#,
+           SET account_id = ?1, date = ?2, amount_minor = ?3, payee_id = ?4, raw_description = ?5,
+               memo = ?6, category_id = ?7, categorized_by = 'user', categorization_reason = ?8,
+               dedupe_key = ?9, updated_at = ?10, updated_by = ?11,
+               payee_edited = max(payee_edited, payee_id IS NOT ?4),
+               memo_edited = max(memo_edited, coalesce(memo, '') <> coalesce(?6, ''))
+           WHERE id = ?12"#,
         entry.account_id,
         fields.date,
         fields.amount,
@@ -124,18 +128,20 @@ pub async fn update_manual_transaction(
     .await?;
     had.record(&mut tx, id, fields.category_id, author.user_id, &fields.at)
         .await?;
-    // Its tags and transfer are written afresh. A manual row's transfer has only this leg until
-    // the other account syncs, which milestone 2's later work fills in *(agent)*.
-    sqlx::query!("DELETE FROM transaction_tags WHERE transaction_id = ?", id)
-        .execute(&mut *tx)
-        .await?;
+    if crate::edit::set_tags(&mut tx, id, &entry.tags).await? {
+        sqlx::query!("UPDATE transactions SET tags_edited = 1 WHERE id = ?", id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    // Its transfer is written afresh. A manual row's transfer has only this leg until the other
+    // account syncs, which milestone 2's later work fills in *(agent)*.
     sqlx::query!(
         "DELETE FROM transfers WHERE from_txn_id = ?1 OR to_txn_id = ?1",
         id
     )
     .execute(&mut *tx)
     .await?;
-    write_links(&mut tx, id, entry, author).await?;
+    write_transfer(&mut tx, id, entry, author).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -255,42 +261,29 @@ impl Fields {
 
 /// The payee called `name`, or the one a payee of that name was merged into; added if there's
 /// neither.
-async fn payee_id(tx: &mut sqlx::SqliteConnection, name: &str) -> Result<i64, ManualError> {
+pub(crate) async fn payee_id(
+    tx: &mut sqlx::SqliteConnection,
+    name: &str,
+) -> Result<i64, sqlx::Error> {
     if let Some(id) = crate::payees::payee_by_name(tx, name).await? {
         return Ok(id);
     }
-    Ok(sqlx::query_scalar!(
+    sqlx::query_scalar!(
         r#"INSERT INTO payees (name) VALUES (?) RETURNING id AS "id!: i64""#,
         name
     )
     .fetch_one(&mut *tx)
-    .await?)
+    .await
 }
 
-/// Row `id`'s tags and, for a transfer, its one-leg transfer: money out goes from its account to
-/// the other, money in comes from the other.
-async fn write_links(
+/// For a transfer, row `id`'s one-leg transfer: money out goes from its account to the other,
+/// money in comes from the other.
+async fn write_transfer(
     tx: &mut sqlx::SqliteConnection,
     id: i64,
     entry: &Entry,
     author: &Author<'_>,
 ) -> Result<(), ManualError> {
-    for name in &entry.tags {
-        sqlx::query!(
-            "INSERT INTO tags (name) VALUES (?) ON CONFLICT (name) DO NOTHING",
-            name
-        )
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query!(
-            "INSERT INTO transaction_tags (transaction_id, tag_id)
-             SELECT ?, id FROM tags WHERE name = ?",
-            id,
-            name
-        )
-        .execute(&mut *tx)
-        .await?;
-    }
     if let Lands::TransferWith(other) = entry.lands {
         let out = entry.amount.minor() < 0;
         let (from_account, to_account) = if out {

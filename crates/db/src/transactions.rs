@@ -48,6 +48,7 @@ pub struct TransactionPage {
 
 /// Which transactions the list shows: every one when it's the default. Each filter set narrows it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)] // Each is a filter chip of its own.
 pub struct Filter {
     /// Payee, raw description or memo containing the text (ignoring ASCII case), or the amount
     /// either way round.
@@ -66,6 +67,11 @@ pub struct Filter {
     pub actual_category: Option<String>,
     /// Only rows with a sync flag: **Needs a look**.
     pub needs_a_look: bool,
+    /// Only rows a rule or the payee's history categorized: **Auto-categorized**.
+    pub auto_categorized: bool,
+    /// Only old imported rows left uncategorized, which Review doesn't take: **Imported,
+    /// uncategorized**.
+    pub imported_uncategorized: bool,
 }
 
 /// Up to `limit` of the transactions `filter` lets through, newest first by date then id, starting
@@ -243,6 +249,7 @@ pub async fn set_excluded(
 ///
 /// The sets the filters look in (payees, tags, split lines, undecided import rows) are read once
 /// each with `IN (SELECT …)`, not per row, so a filter costs one pass over the transactions.
+#[allow(clippy::too_many_lines)] // One query and its binds.
 async fn rows(
     pool: &SqlitePool,
     only: Option<i64>,
@@ -320,6 +327,12 @@ async fn rows(
                             WHERE b.undone_at IS NULL AND ib.source_disposition = 'undecided'
                               AND (?14 IS NULL OR coalesce(ib.source_category, '') = ?14))))
              AND (NOT ?15 OR t.sync_flag IS NOT NULL)
+             AND (NOT ?16 OR t.categorized_by IN ('rule', 'history'))
+             AND (NOT ?17 OR (t.review_quiet = 1 AND t.category_id IS NULL
+               AND t.id NOT IN (SELECT transaction_id FROM transaction_splits)
+               AND t.id NOT IN (SELECT from_txn_id FROM transfers WHERE from_txn_id IS NOT NULL
+                                UNION ALL
+                                SELECT to_txn_id FROM transfers WHERE to_txn_id IS NOT NULL)))
            ORDER BY t.date DESC, t.id DESC
            LIMIT ?4"#,
         only,
@@ -336,7 +349,9 @@ async fn rows(
         filter.tag_id,
         filter.undecided,
         filter.actual_category,
-        filter.needs_a_look
+        filter.needs_a_look,
+        filter.auto_categorized,
+        filter.imported_uncategorized
     )
     .fetch_all(pool)
     .await?;
@@ -729,6 +744,8 @@ mod tests {
             undecided: false,
             actual_category: None,
             needs_a_look: false,
+            auto_categorized: false,
+            imported_uncategorized: false,
         };
         assert_eq!(ids(&pool, everything).await, [3]);
         let none = Filter {
@@ -752,6 +769,42 @@ mod tests {
             .collect();
         assert_eq!(seen, [2, 1, 5]);
         assert_eq!(rest.next, None);
+    }
+
+    #[tokio::test]
+    async fn auto_categorized_and_imported_uncategorized_list_their_rows() {
+        let (_dir, pool) = ledger().await;
+        let auto = || Filter {
+            auto_categorized: true,
+            ..Filter::default()
+        };
+        let quiet = || Filter {
+            imported_uncategorized: true,
+            ..Filter::default()
+        };
+        assert_eq!(ids(&pool, auto()).await, Vec::<i64>::new());
+        assert_eq!(ids(&pool, quiet()).await, Vec::<i64>::new());
+        sqlx::query(
+            "UPDATE transactions SET categorized_by = 'history' WHERE id = 1;
+             UPDATE transactions SET categorized_by = 'user' WHERE id = 3;
+             UPDATE transactions SET review_quiet = 1;",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert_eq!(ids(&pool, auto()).await, [1]);
+        // Quiet rows that since got a category, a split or a transfer aren't listed.
+        let listed = ids(&pool, quiet()).await;
+        let uncategorized = ids(
+            &pool,
+            Filter {
+                category: Some(CategoryFilter::Uncategorized),
+                ..Filter::default()
+            },
+        )
+        .await;
+        assert_eq!(listed, uncategorized);
+        assert_ne!(listed, Vec::<i64>::new());
     }
 
     #[tokio::test]
@@ -935,6 +988,8 @@ mod tests {
                     undecided: true,
                     actual_category: None,
                     needs_a_look: true,
+                    auto_categorized: false,
+                    imported_uncategorized: false,
                 },
             ),
         ];

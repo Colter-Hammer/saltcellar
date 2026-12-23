@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM transaction_splits WHERE transaction_id IN (\n           SELECT transaction_id FROM import_batch_rows\n           WHERE batch_id = ? AND outcome = 'matched'\n             AND json_extract(prior_fields, '$.split_added') = 1)\n           AND transaction_id NOT IN (SELECT id FROM transactions WHERE categorized_by = 'user')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "00582f8e8bb67095af8acca49617c91f3fe6ac197921428da89c70e7919f9f26"
+}

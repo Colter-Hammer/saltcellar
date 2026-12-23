@@ -131,7 +131,8 @@ pub async fn restore_dropped(
     let restored = sqlx::query_scalar!(
         r#"INSERT INTO transactions
              (id, account_id, date, amount_minor, status, payee_id, raw_description, bank_category,
-              memo, category_id, exclude_from_budget, categorized_by, categorization_reason,
+              memo, category_id, exclude_from_budget, payee_edited, memo_edited, tags_edited,
+              categorized_by, categorization_reason,
               source, external_id, dedupe_key, last_seen_at, kept_by_household, created_at,
               updated_at, updated_by)
            SELECT
@@ -141,7 +142,9 @@ pub async fn restore_dropped(
              (SELECT p.id FROM payees p WHERE p.id = s.t ->> '$.payee_id'),
              s.t ->> '$.raw_description', s.t ->> '$.bank_category', s.t ->> '$.memo',
              (SELECT c.id FROM categories c WHERE c.id = s.t ->> '$.category_id'),
-             s.t ->> '$.exclude_from_budget', s.t ->> '$.categorized_by',
+             s.t ->> '$.exclude_from_budget', coalesce(s.t ->> '$.payee_edited', 0),
+             coalesce(s.t ->> '$.memo_edited', 0),
+             coalesce(s.t ->> '$.tags_edited', 0), s.t ->> '$.categorized_by',
              s.t ->> '$.categorization_reason', s.t ->> '$.source', s.t ->> '$.external_id',
              s.t ->> '$.dedupe_key', s.t ->> '$.last_seen_at', 1, s.t ->> '$.created_at', ?, ?
            FROM (SELECT account_id, snapshot -> '$.transaction' AS t

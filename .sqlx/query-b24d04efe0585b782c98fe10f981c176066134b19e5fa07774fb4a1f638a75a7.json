@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM transaction_tags WHERE EXISTS (\n           SELECT 1 FROM import_batch_rows ib, json_each(ib.prior_fields, '$.tags_added') added\n           WHERE ib.batch_id = ? AND ib.outcome = 'matched' AND ib.prior_fields IS NOT NULL\n             AND ib.transaction_id = transaction_tags.transaction_id\n             AND added.value = transaction_tags.tag_id)\n           AND transaction_id NOT IN (SELECT id FROM transactions WHERE tags_edited)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "b24d04efe0585b782c98fe10f981c176066134b19e5fa07774fb4a1f638a75a7"
+}

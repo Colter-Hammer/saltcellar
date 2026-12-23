@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE transactions\n         SET payee_id = CASE WHEN payee_edited = ?9 THEN coalesce(?1, payee_id)\n               WHEN ?9 THEN ?1 ELSE payee_id END,\n             memo = CASE WHEN memo_edited = ?7 THEN coalesce(?2, memo)\n               WHEN ?7 THEN ?2 ELSE memo END,\n             exclude_from_budget = max(exclude_from_budget, ?3),\n             payee_edited = max(payee_edited, ?9), memo_edited = max(memo_edited, ?7),\n             tags_edited = max(tags_edited, ?8),\n             possible_duplicate_of = NULL,\n             sync_flag = CASE\n               WHEN EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = ?6)\n                AND (SELECT sum(s.amount_minor) FROM transaction_splits s\n                      WHERE s.transaction_id = ?6) <> amount_minor\n               THEN 'amount_changed_split' END,\n             updated_at = ?4, updated_by = ?5\n         WHERE id = ?6",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": []
+  },
+  "hash": "d87a29e20af841b23f192abdc5ee7f0ee5de11ccff629f110fc941088ff54241"
+}

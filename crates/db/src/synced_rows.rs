@@ -382,6 +382,7 @@ async fn drop_row(
                  'raw_description', t.raw_description, 'bank_category', t.bank_category,
                  'memo', t.memo, 'category_id', t.category_id,
                  'exclude_from_budget', t.exclude_from_budget,
+                 'payee_edited', t.payee_edited, 'memo_edited', t.memo_edited, 'tags_edited', t.tags_edited,
                  'categorized_by', t.categorized_by,
                  'categorization_reason', t.categorization_reason, 'source', t.source,
                  'external_id', t.external_id, 'dedupe_key', t.dedupe_key,

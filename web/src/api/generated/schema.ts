@@ -1022,7 +1022,11 @@ export interface paths {
         delete: operations["deleteTransaction"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * `PATCH /api/v1/transactions/{id}`: changes any transaction's payee, memo, tags or exclusion
+         *     from budgets. What's set stays through syncs and re-imports.
+         */
+        patch: operations["editTransaction"];
         trace?: never;
     };
     "/api/v1/transactions/{id}/category": {
@@ -2434,6 +2438,20 @@ export interface components {
             splits: components["schemas"]["SplitLine"][];
             /** @description One of the rows waiting in **From Actual, undecided**. */
             undecided: boolean;
+        };
+        /** @description Changes to a transaction's details; a field left out stays as it is. */
+        TransactionChange: {
+            /** @description True: left out of budgets. */
+            excluded?: boolean | null;
+            /** @description Empty for none. */
+            memo?: string | null;
+            /**
+             * @description This row's payee, by name: an existing payee's exactly or a merged one's, or a new one, added. No payee is
+             *     renamed, and no other row changes. Empty for none.
+             */
+            payee?: string | null;
+            /** @description All its tags, with or without `#`: letters, digits, `-` and `_`. */
+            tags?: string[] | null;
         };
         /** @description A page of transactions, newest first. */
         TransactionPage: {
@@ -5442,6 +5460,10 @@ export interface operations {
                 actual_category?: string;
                 /** @description `true` for only the rows with a sync flag: **Needs a look**. */
                 needs_a_look?: boolean;
+                /** @description `true` for only the rows a rule or payee history categorized: **Auto-categorized**. */
+                auto_categorized?: boolean;
+                /** @description `true` for only the old imported rows left uncategorized: **Imported, uncategorized**. */
+                imported_uncategorized?: boolean;
             };
             header?: never;
             path?: never;
@@ -5458,7 +5480,7 @@ export interface operations {
                     "application/json": components["schemas"]["TransactionPage"];
                 };
             };
-            /** @description `invalid_page`: `after` isn't a cursor this API wrote, or `limit` is out of range. `invalid_filter`: `account`, `category`, `from`, `to`, `tag`, `undecided`, `actual_category` or `needs_a_look` can't be read. */
+            /** @description `invalid_page`: `after` isn't a cursor this API wrote, or `limit` is out of range. `invalid_filter`: `account`, `category`, `from`, `to`, `tag`, `undecided`, `actual_category`, `needs_a_look`, `auto_categorized` or `imported_uncategorized` can't be read. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -5663,6 +5685,60 @@ export interface operations {
             };
             /** @description `not_manual`: it came from a file and has no bank id. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    editTransaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The transaction. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransactionChange"];
+            };
+        };
+        responses: {
+            /** @description The transaction, changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Transaction"];
+                };
+            };
+            /** @description `login_required`: no live session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `not_found`: there's no such transaction. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `validation_failed`: a bad tag, or a payee or memo too long, named in `fields`. */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

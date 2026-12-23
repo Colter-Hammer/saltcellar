@@ -200,6 +200,15 @@ pub async fn merge_payees(pool: &SqlitePool, from: i64, into: i64) -> Result<u64
     )
     .execute(&mut *tx)
     .await?;
+    sqlx::query!(
+        "UPDATE import_batch_rows
+         SET prior_fields = json_set(prior_fields, '$.filled_payee_id', ?1)
+         WHERE prior_fields ->> '$.filled_payee_id' = ?2",
+        into,
+        from
+    )
+    .execute(&mut *tx)
+    .await?;
 
     sqlx::query!(
         "UPDATE payee_aliases SET payee_id = ? WHERE payee_id = ?",

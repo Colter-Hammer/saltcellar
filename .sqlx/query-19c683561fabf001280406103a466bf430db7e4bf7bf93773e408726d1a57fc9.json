@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM transaction_tags WHERE transaction_id = ?1 AND ?2\n           AND NOT (SELECT tags_edited FROM transactions WHERE id = ?1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "19c683561fabf001280406103a466bf430db7e4bf7bf93773e408726d1a57fc9"
+}
