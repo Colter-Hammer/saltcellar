@@ -9,9 +9,10 @@ export type DroppedRow = components['schemas']['DroppedRow']
 const DROPPED = ['dropped']
 
 /**
- * Answering a row's sync flag (docs/spec/m2-bank-data.md#sync-health-in-the-ui), and restoring a row the bank dropped. Each reloads the transactions, the dropped rows and the
- * accounts afterwards, whether it worked or not, and throws an ApiError when it didn't. Each
- * resolves to the transaction to show after.
+ * Answering a row's sync flag (docs/spec/m2-bank-data.md#sync-health-in-the-ui), and restoring a
+ * row the bank dropped. Each reloads the transactions, the dropped rows and the accounts
+ * afterwards, whether it worked or not, and throws an ApiError when it didn't. Each resolves to
+ * the transaction to show after.
  */
 export function useFlagActions() {
   const queryClient = useQueryClient()

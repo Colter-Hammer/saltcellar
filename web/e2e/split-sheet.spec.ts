@@ -61,6 +61,7 @@ test('a transaction is split three ways on a phone and on a desktop', async ({ p
     await expect(lines).toHaveCount(3)
     await expect(lines.last()).toContainText('3.34')
     await expect(changes.getByText('Split · 3 categories')).toBeVisible()
+    await expect(changes.getByRole('button', { name: 'Edit split' })).toBeFocused()
 
     // Kept on reload, and editable: a line removed, its amount given to another.
     await page.reload()

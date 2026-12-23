@@ -82,6 +82,9 @@ describe('the split sheet', () => {
     expect(readSplit([{ category: '1', amount: 'x', memo: '' }], -100, usd)).toBe(
       'Type an amount for every line.',
     )
+    expect(readSplit([{ category: '1', amount: '0', memo: '' }], -100, usd)).toBe(
+      'Give every line an amount other than zero.',
+    )
     expect(readSplit([], -100, usd)).toBe('Add a line.')
   })
 

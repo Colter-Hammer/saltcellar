@@ -133,7 +133,11 @@ async function undo() {
   problem.value = ''
   try {
     const row = await manual.create(gone.entry)
-    if (gone.lines.length > 0) await setSplits.mutateAsync({ id: row.id, lines: gone.lines })
+    if (gone.lines.length === 0) return
+    // It's back by now, whatever happens to its split.
+    await setSplits.mutateAsync({ id: row.id, lines: gone.lines }).catch(() => {
+      problem.value = "The transaction is back, but its split isn't. Split it again."
+    })
   } catch (error) {
     problem.value = error instanceof ApiError ? error.message : "Couldn't undo."
   }

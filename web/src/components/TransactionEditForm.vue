@@ -107,25 +107,21 @@ async function save() {
 
 <template>
   <form aria-label="Changes" class="flex flex-col items-start gap-2" @submit.prevent="save">
-    <div v-if="editable" class="flex w-full flex-col gap-1">
-      <span class="text-muted-foreground" aria-hidden="true">Category</span>
+    <!-- One sheet for both, so its button is still there to take focus back once a row is split. -->
+    <div v-if="editable || transaction.split" class="flex w-full flex-col gap-1">
+      <span class="text-muted-foreground" :aria-hidden="editable">Category</span>
       <div class="flex items-center gap-2">
         <CategoryPicker
+          v-if="editable"
           v-model="fields.category"
           label="Category"
           placeholder="Choose a category…"
         />
+        <span v-else>{{ categoryLabel(transaction) }}</span>
         <SplitSheet :transaction="transaction">
-          <button type="button" class="rounded-md border px-3 py-1">Split</button>
-        </SplitSheet>
-      </div>
-    </div>
-    <div v-else-if="transaction.split" class="flex w-full flex-col gap-1">
-      <span class="text-muted-foreground">Category</span>
-      <div class="flex items-center gap-2">
-        <span>{{ categoryLabel(transaction) }}</span>
-        <SplitSheet :transaction="transaction">
-          <button type="button" class="rounded-md border px-3 py-1">Edit split</button>
+          <button type="button" class="rounded-md border px-3 py-1">
+            {{ transaction.split ? 'Edit split' : 'Split' }}
+          </button>
         </SplitSheet>
       </div>
     </div>

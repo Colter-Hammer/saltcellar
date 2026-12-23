@@ -93,6 +93,7 @@ export function readSplit(
     const amount = lineMinor(line, total, formatting)
     if (line.category === '') return 'Choose a category for every line.'
     if (amount === null) return 'Type an amount for every line.'
+    if (amount === 0) return 'Give every line an amount other than zero.'
     const memo = line.memo.trim()
     read.push({
       category_id: Number(line.category),
