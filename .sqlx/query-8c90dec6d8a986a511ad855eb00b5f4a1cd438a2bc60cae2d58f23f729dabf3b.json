@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE dropped_transactions\n         SET snapshot = json_set(snapshot, '$.transaction.payee_id', ?1)\n         WHERE snapshot ->> '$.transaction.payee_id' = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "8c90dec6d8a986a511ad855eb00b5f4a1cd438a2bc60cae2d58f23f729dabf3b"
+}

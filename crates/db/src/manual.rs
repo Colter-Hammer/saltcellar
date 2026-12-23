@@ -253,16 +253,13 @@ impl Fields {
     }
 }
 
-/// The payee called exactly `name`, added if there's none.
+/// The payee called `name`, or with its spelling as an alias; added if there's neither.
 async fn payee_id(tx: &mut sqlx::SqliteConnection, name: &str) -> Result<i64, ManualError> {
-    sqlx::query!(
-        "INSERT INTO payees (name) VALUES (?) ON CONFLICT (name) DO NOTHING",
-        name
-    )
-    .execute(&mut *tx)
-    .await?;
+    if let Some(id) = crate::payees::payee_by_name(tx, name).await? {
+        return Ok(id);
+    }
     Ok(sqlx::query_scalar!(
-        r#"SELECT id AS "id!: i64" FROM payees WHERE name = ?"#,
+        r#"INSERT INTO payees (name) VALUES (?) RETURNING id AS "id!: i64""#,
         name
     )
     .fetch_one(&mut *tx)

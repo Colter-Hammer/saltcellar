@@ -2,12 +2,26 @@ import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent } from 'vue'
-import { useSetReviewMode } from './payees'
+import { usePayeeEdits, useSetReviewMode } from './payees'
 import { usePayees } from './transactions'
 
 afterEach(() => {
   vi.unstubAllGlobals()
 })
+
+/** What `use` returns when a component's setup calls it. */
+function inSetup<T>(use: () => T, queryClient: QueryClient): T {
+  let used: T | undefined
+  const Host = defineComponent({
+    setup() {
+      used = use()
+      return () => null
+    },
+  })
+  mount(Host, { global: { plugins: [[VueQueryPlugin, { queryClient }]] } })
+  if (used === undefined) throw new Error('the host never ran its setup')
+  return used
+}
 
 async function setUp(status: number) {
   const sent: string[] = []
@@ -23,18 +37,9 @@ async function setUp(status: number) {
       return Response.json({ error: { code: 'not_found', message: 'Gone.' } }, { status })
     }),
   )
-  let used:
-    { payees: ReturnType<typeof usePayees>; set: ReturnType<typeof useSetReviewMode> } | undefined
-  const Host = defineComponent({
-    setup() {
-      used = { payees: usePayees(), set: useSetReviewMode() }
-      return () => null
-    },
-  })
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  mount(Host, { global: { plugins: [[VueQueryPlugin, { queryClient }]] } })
+  const used = inSetup(() => ({ payees: usePayees(), set: useSetReviewMode() }), queryClient)
   await flushPromises()
-  if (used === undefined) throw new Error('the host never ran its setup')
   return { ...used, sent }
 }
 
@@ -62,5 +67,34 @@ describe('useSetReviewMode', () => {
     await expect(set.mutateAsync({ id: 1, mode: 'never' })).rejects.toThrow()
     await flushPromises()
     expect(payees.data.value?.[0]?.review_mode).toBe('auto')
+  })
+})
+
+describe('usePayeeEdits', () => {
+  it('merges, adds and removes, reloading the payees each time', async () => {
+    const sent: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (request: Request) => {
+        const { pathname, search } = new URL(request.url)
+        sent.push(`${request.method} ${pathname}${search} ${await request.text()}`)
+        if (pathname.endsWith('/merge')) return Response.json({ transactions: 2 })
+        return new Response(null, { status: 204 })
+      }),
+    )
+    const queryClient = new QueryClient()
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+    const edits = inSetup(usePayeeEdits, queryClient)
+
+    expect(await edits.merge(2, 1)).toEqual({ transactions: 2 })
+    await edits.addAlias(1, 'demo stall')
+    await edits.removeAlias(1, 'demo stall')
+    expect(sent).toEqual([
+      'POST /api/v1/payees/2/merge {"into":1}',
+      'POST /api/v1/payees/1/aliases {"spelling":"demo stall"}',
+      'DELETE /api/v1/payees/1/aliases?spelling=demo%20stall ',
+    ])
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['transactions'] })
+    expect(invalidate).toHaveBeenCalledTimes(9)
   })
 })

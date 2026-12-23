@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO payee_aliases (normalized_text, payee_id) VALUES (?, ?)\n             ON CONFLICT (normalized_text) DO UPDATE SET payee_id = excluded.payee_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "bff9caa09354621c50556528ce50a1ba40837b6daa5082a0863282792ef39c23"
+}

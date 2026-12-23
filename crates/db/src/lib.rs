@@ -72,7 +72,10 @@ pub use manual::{
     update_manual_transaction,
 };
 pub use new_row_payees::payee_for_new_row;
-pub use payees::{Payee, payees, set_review_mode};
+pub use payees::{
+    Payee, PayeeError, add_payee_alias, merge_payees, payee_aliases, payees, remove_payee_alias,
+    set_review_mode,
+};
 pub use profile::{
     Profile, ProfileChange, end_all_sessions, password_hash, profile, set_palette, set_password,
     update_profile,

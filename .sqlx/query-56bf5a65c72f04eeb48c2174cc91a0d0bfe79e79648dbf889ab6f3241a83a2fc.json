@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO payee_look_alikes (payee_id, look_alike_id)\n         SELECT payee_id, ?1 FROM payee_look_alikes WHERE look_alike_id = ?2 AND payee_id <> ?1\n         ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "56bf5a65c72f04eeb48c2174cc91a0d0bfe79e79648dbf889ab6f3241a83a2fc"
+}

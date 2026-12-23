@@ -138,6 +138,14 @@ Under Money (desktop sidebar) and More (phone). Sections: **Transfer candidates*
 
 The page is at `/settings/rules`; the search matches any part of a payee's name, ignoring case, and a setting saves as soon as it's picked *(agent)*.
 
+**Merging and aliases** *(agent)*:
+
+- A payee's name opens its aliases ("Spellings") and **Merge into**. A payee with a look-alike also shows "Same as <payee>? Merge" under its name. Every merge asks first and can't be undone.
+- The kept payee keeps its name and review setting. The merged one's transactions, aliases, dropped rows and import undo records move to it, its name becomes an alias, and it's removed. A newer payee that looked like the merged one now looks like the kept one; the merged one's own suggestions go.
+- A name typed by hand, or in an Actual import, that no payee has exactly but that is an alias resolves to that payee.
+- An added alias is stored as a new row would spell that bank text. One that another payee has is refused.
+- `GET /api/v1/payees` lists each payee's `look_alikes`, closest first (most leading words shared, then oldest), for this page and the Review card.
+
 ## History re-check
 
 Proposes fixes for past categories that disagree with a payee's strong majority. Runs after the Actual import and from a **Re-check history** button under More. **Nothing changes without approval.**

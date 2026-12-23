@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO payee_aliases (normalized_text, payee_id) VALUES (?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "ee4c551c332d492d5823bcce9f2fe5b5444cc2f4e48af2d0aeb145c10524ba01"
+}

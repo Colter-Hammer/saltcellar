@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT normalized_text AS \"text!\" FROM payee_aliases WHERE payee_id = ?\n           ORDER BY normalized_text",
+  "describe": {
+    "columns": [
+      {
+        "name": "text!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payee_aliases",
+            "name": "normalized_text"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c47a6422784685c25bf31389329fec2eb5977c94a7775dd6ea81453f06be129f"
+}

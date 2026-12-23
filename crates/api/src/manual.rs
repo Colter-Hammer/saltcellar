@@ -25,7 +25,8 @@ pub struct ManualEntry {
     date: String,
     /// In minor units, not zero: negative is money out, positive money in.
     amount_minor: i64,
-    /// The payee's name: an existing payee's exactly, or a new one, added. Blank or null for none.
+    /// The payee's name: an existing payee's exactly or one of its aliases, or a new one, added.
+    /// Blank or null for none.
     #[serde(default)]
     payee: Option<String>,
     /// Its category. Required unless `transfer_account_id` is given; never with it.

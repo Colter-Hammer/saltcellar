@@ -745,6 +745,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/payees/{id}/aliases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /api/v1/payees/{id}/aliases`: a payee's aliases. */
+        get: operations["getPayeeAliases"];
+        put?: never;
+        /** `POST /api/v1/payees/{id}/aliases`: makes a spelling land on this payee. */
+        post: operations["addPayeeAlias"];
+        /** `DELETE /api/v1/payees/{id}/aliases?spelling=…`: stops a spelling landing on this payee. */
+        delete: operations["removePayeeAlias"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payees/{id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * `POST /api/v1/payees/{id}/merge`: merges this payee into another, which keeps its name and
+         *     review setting. This one's transactions and aliases move over, its name becomes an alias of
+         *     the kept one, and it's removed. It can't be undone.
+         */
+        post: operations["mergePayee"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/payees/{id}/review-mode": {
         parameters: {
             query?: never;
@@ -2037,7 +2077,10 @@ export interface components {
             /** @description `YYYY-MM-DD`. */
             date: string;
             memo?: string | null;
-            /** @description The payee's name: an existing payee's exactly, or a new one, added. Blank or null for none. */
+            /**
+             * @description The payee's name: an existing payee's exactly or one of its aliases, or a new one, added.
+             *     Blank or null for none.
+             */
             payee?: string | null;
             /** @description Tag names, with or without `#`: letters, digits, `-` and `_`. New ones are added. */
             tags?: string[];
@@ -2090,6 +2133,10 @@ export interface components {
             kind: components["schemas"]["CategoryGroupKind"];
             name: string;
         };
+        NewPayeeAlias: {
+            /** @description Bank text; it's cleaned up the way a new transaction's is. */
+            spelling: string;
+        };
         /** @description A file to import, with the household's decisions. */
         OfxCommitRequest: {
             /** Format: int64 */
@@ -2129,13 +2176,38 @@ export interface components {
         Payee: {
             /** Format: int64 */
             id: number;
+            /**
+             * @description The older payees this one looks like, to offer "Same as …? Merge". Nothing is merged
+             *     until the household does it.
+             */
+            look_alikes: number[];
             name: string;
             review_mode: components["schemas"]["PayeeReviewMode"];
+        };
+        /** @description A payee's aliases: the spellings of bank text that land on it. */
+        PayeeAliases: {
+            /** @description Lower case without punctuation, as they're matched; in order. */
+            aliases: string[];
         };
         /** @description Every payee the household has. */
         PayeeList: {
             /** @description By name, ignoring case. */
             payees: components["schemas"]["Payee"][];
+        };
+        PayeeMerge: {
+            /**
+             * Format: int64
+             * @description The payee to keep.
+             */
+            into: number;
+        };
+        /** @description What a merge moved. */
+        PayeeMerged: {
+            /**
+             * Format: int64
+             * @description Transactions now under the kept payee.
+             */
+            transactions: number;
         };
         /**
          * @description How a payee's new transactions are categorized: the normal way, always to Review, or never.
@@ -4527,6 +4599,213 @@ export interface operations {
             };
             /** @description `login_required`: no live session. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getPayeeAliases: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The payee. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Its aliases. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayeeAliases"];
+                };
+            };
+            /** @description `login_required`: no live session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `not_found`: no such payee. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    addPayeeAlias: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The payee. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPayeeAlias"];
+            };
+        };
+        responses: {
+            /** @description The payee has the alias. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_body`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `login_required`: no live session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `not_found`: no such payee. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `validation_failed`: `spelling` is blank or another payee's. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    removePayeeAlias: {
+        parameters: {
+            query: {
+                /** @description The alias, as it's listed. */
+                spelling: string;
+            };
+            header?: never;
+            path: {
+                /** @description The payee. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The payee no longer has the alias. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `login_required`: no live session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `not_found`: the payee has no such alias. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    mergePayee: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The payee to remove. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayeeMerge"];
+            };
+        };
+        responses: {
+            /** @description Merged. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayeeMerged"];
+                };
+            };
+            /** @description `invalid_body`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `login_required`: no live session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `not_found`: no such payee. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `validation_failed`: `into`. */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

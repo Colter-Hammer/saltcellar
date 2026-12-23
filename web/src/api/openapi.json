@@ -2427,6 +2427,269 @@
         }
       }
     },
+    "/api/v1/payees/{id}/aliases": {
+      "get": {
+        "tags": [
+          "payees"
+        ],
+        "summary": "`GET /api/v1/payees/{id}/aliases`: a payee's aliases.",
+        "operationId": "getPayeeAliases",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The payee.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its aliases.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayeeAliases"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such payee.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "payees"
+        ],
+        "summary": "`POST /api/v1/payees/{id}/aliases`: makes a spelling land on this payee.",
+        "operationId": "addPayeeAlias",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The payee.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPayeeAlias"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The payee has the alias."
+          },
+          "400": {
+            "description": "`invalid_body`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such payee.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: `spelling` is blank or another payee's.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "payees"
+        ],
+        "summary": "`DELETE /api/v1/payees/{id}/aliases?spelling=…`: stops a spelling landing on this payee.",
+        "operationId": "removePayeeAlias",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The payee.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "spelling",
+            "in": "query",
+            "description": "The alias, as it's listed.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The payee no longer has the alias."
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: the payee has no such alias.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payees/{id}/merge": {
+      "post": {
+        "tags": [
+          "payees"
+        ],
+        "summary": "`POST /api/v1/payees/{id}/merge`: merges this payee into another, which keeps its name and\nreview setting. This one's transactions and aliases move over, its name becomes an alias of\nthe kept one, and it's removed. It can't be undone.",
+        "operationId": "mergePayee",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The payee to remove.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayeeMerge"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Merged.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayeeMerged"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such payee.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: `into`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/payees/{id}/review-mode": {
       "put": {
         "tags": [
@@ -6221,7 +6484,7 @@
               "string",
               "null"
             ],
-            "description": "The payee's name: an existing payee's exactly, or a new one, added. Blank or null for none."
+            "description": "The payee's name: an existing payee's exactly or one of its aliases, or a new one, added.\nBlank or null for none."
           },
           "tags": {
             "type": "array",
@@ -6338,6 +6601,18 @@
           }
         }
       },
+      "NewPayeeAlias": {
+        "type": "object",
+        "required": [
+          "spelling"
+        ],
+        "properties": {
+          "spelling": {
+            "type": "string",
+            "description": "Bank text; it's cleaned up the way a new transaction's is."
+          }
+        }
+      },
       "OfxCommitRequest": {
         "type": "object",
         "description": "A file to import, with the household's decisions.",
@@ -6450,18 +6725,43 @@
         "required": [
           "id",
           "name",
-          "review_mode"
+          "review_mode",
+          "look_alikes"
         ],
         "properties": {
           "id": {
             "type": "integer",
             "format": "int64"
           },
+          "look_alikes": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The older payees this one looks like, to offer \"Same as …? Merge\". Nothing is merged\nuntil the household does it."
+          },
           "name": {
             "type": "string"
           },
           "review_mode": {
             "$ref": "#/components/schemas/PayeeReviewMode"
+          }
+        }
+      },
+      "PayeeAliases": {
+        "type": "object",
+        "description": "A payee's aliases: the spellings of bank text that land on it.",
+        "required": [
+          "aliases"
+        ],
+        "properties": {
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Lower case without punctuation, as they're matched; in order."
           }
         }
       },
@@ -6478,6 +6778,34 @@
               "$ref": "#/components/schemas/Payee"
             },
             "description": "By name, ignoring case."
+          }
+        }
+      },
+      "PayeeMerge": {
+        "type": "object",
+        "required": [
+          "into"
+        ],
+        "properties": {
+          "into": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The payee to keep."
+          }
+        }
+      },
+      "PayeeMerged": {
+        "type": "object",
+        "description": "What a merge moved.",
+        "required": [
+          "transactions"
+        ],
+        "properties": {
+          "transactions": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Transactions now under the kept payee.",
+            "minimum": 0
           }
         }
       },
