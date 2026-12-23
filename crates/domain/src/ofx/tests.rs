@@ -162,8 +162,18 @@ fn several_statements_come_back_one_each() {
 }
 
 #[test]
+fn stray_text_and_closing_tags_are_passed_over() {
+    let statement = one("<OFX><STMTRS></STMTTRN>
+        <STMTTRN><DTPOSTED>20260901<TRNAMT>1<FITID>A</FITID>stray</STMTTRN></STMTRS></OFX>");
+    assert_eq!(statement.read.unreadable, vec![]);
+    assert_eq!(statement.read.rows.len(), 1);
+    assert_eq!(statement.read.rows[0].import_ref, "A");
+}
+
+#[test]
 fn character_references_decode_and_unknown_ones_stay() {
     assert_eq!(decode("A &amp; B &lt;&gt; &#39;x&#x27;"), "A & B <> 'x'");
+    assert_eq!(decode("&quot;A&apos;s&quot;&nbsp;B"), "\"A's\" B");
     assert_eq!(decode("AT&T &bogus; &"), "AT&T &bogus; &");
 }
 

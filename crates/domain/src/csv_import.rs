@@ -264,15 +264,12 @@ pub fn guess_mapping(records: &[Vec<String>]) -> Mapping {
                 .any(|cell| cell.to_lowercase().contains("date"))
         })
         .unwrap_or(0);
-    let header: Vec<String> = records
-        .get(at)
-        .map(|cells| {
-            cells
-                .iter()
-                .map(|cell| cell.trim().to_lowercase())
-                .collect()
-        })
-        .unwrap_or_default();
+    let header: Vec<String> = records.get(at).map_or_default(|cells| {
+        cells
+            .iter()
+            .map(|cell| cell.trim().to_lowercase())
+            .collect()
+    });
     let mut taken: BTreeSet<usize> = BTreeSet::new();
     let mut find = |wanted: &dyn Fn(&str) -> bool| {
         let at = header

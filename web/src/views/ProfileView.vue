@@ -197,8 +197,8 @@ async function leaveEverywhere() {
         </div>
         <p data-testid="format-example" class="text-sm text-muted-foreground">
           Amounts look like <Money :minor="-123456" class="text-foreground" /> and dates like
-          <span class="text-foreground">{{ example.date }}</span
-          >; weeks start on {{ example.weekStart }}.
+          <span class="text-foreground">{{ example.date }}</span>; weeks start on
+          {{ example.weekStart }}.
         </p>
         <p v-if="profileErrors.form" role="alert" class="text-sm text-destructive">
           {{ profileErrors.form }}

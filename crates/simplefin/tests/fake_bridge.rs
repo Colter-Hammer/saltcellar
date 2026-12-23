@@ -56,8 +56,7 @@ fn rows<'a>(body: &'a Value, account: &str) -> Vec<&'a Value> {
         .unwrap()
         .iter()
         .find(|a| a["id"] == account)
-        .map(|a| a["transactions"].as_array().unwrap().iter().collect())
-        .unwrap_or_default()
+        .map_or_default(|a| a["transactions"].as_array().unwrap().iter().collect())
 }
 
 fn ids(rows: &[&Value]) -> Vec<String> {
