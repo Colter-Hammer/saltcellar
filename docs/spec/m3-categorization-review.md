@@ -83,6 +83,13 @@ Over the payee's whole history (no window), among rows with a category:
 
 For payees with no usable history: a character n-gram TF-IDF + logistic regression model over the normalized payee, raw description and amount band, written in Rust. It **never auto-applies** in v1 (on the owner's history it was right only 42% of the time top-1, 70% within the top 3, and no confidence level reached 98% precision). Review shows its top 3 when history has nothing. Retrains nightly and after each Review session. A pluggable LLM layer is a possible later addition ([below](#possible-later-an-llm-categorizer-not-v1)).
 
+*(agent)* The model is `domain::classifier`:
+
+- **Features:** 3- to 5-character pieces of each word (word edges included, case and punctuation dropped, digit runs of 4 or more read as one id mark), kept apart for payee and description; the amount's direction and its power-of-two size band. A feature needs 2 rows to count, and the 20,000 most common are kept, which caps a stored model at about 3 MB for 36 categories.
+- **Learns from** single-category rows only: no splits, transfers or uncategorized rows, and no hidden categories. Fewer than two categories give no model.
+- **Confidence** is calibrated on payees held out of training (1 in 5), since those it's asked about are new. A row with nothing familiar in it falls back to how common each category is.
+- **Stored** as versioned bytes. A model from another version, or a damaged one, is refused and needs a retrain. The same rows in the same order with the same seed give the same bytes.
+
 ### 7. Decide
 
 - A rule's set category, or a history vote ≥ 90%, auto-applies: `categorized_by = 'rule'` or `'history'`, with a reason ("rule: <name>", "9 of 10 → Groceries"). Auto-applied rows skip Review; Transactions gets an **Auto-categorized** filter for spot-checks.
