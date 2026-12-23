@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO transaction_splits (transaction_id, category_id, amount_minor, memo)\n             VALUES (?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "39570d25cbcda1b709ce771b53a58643e20ccef1d5d7e99e2462abf1e9dd336e"
+}

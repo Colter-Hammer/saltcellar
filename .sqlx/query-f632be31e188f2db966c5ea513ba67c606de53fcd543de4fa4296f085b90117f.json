@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE transactions SET sync_flag = NULL\n         WHERE id = ? AND sync_flag = 'amount_changed_split'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "f632be31e188f2db966c5ea513ba67c606de53fcd543de4fa4296f085b90117f"
+}

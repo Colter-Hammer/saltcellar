@@ -86,7 +86,8 @@ pub async fn add_manual_transaction(
     Ok(id)
 }
 
-/// Rewrites manual row `id` as `entry`: every field, its tags and its transfer.
+/// Rewrites manual row `id` as `entry`: every field, its tags and its transfer. `entry` puts it all
+/// in one category or transfer, so split lines go, with an `amount_changed_split` flag *(agent)*.
 ///
 /// # Errors
 /// [`ManualError::NotFound`], [`ManualError::NotManual`] for a row that isn't manual or that a
@@ -133,6 +134,19 @@ pub async fn update_manual_transaction(
             .execute(&mut *tx)
             .await?;
     }
+    sqlx::query!(
+        "DELETE FROM transaction_splits WHERE transaction_id = ?",
+        id
+    )
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query!(
+        "UPDATE transactions SET sync_flag = NULL
+         WHERE id = ? AND sync_flag = 'amount_changed_split'",
+        id
+    )
+    .execute(&mut *tx)
+    .await?;
     // Its transfer is written afresh. A manual row's transfer has only this leg until the other
     // account syncs, which milestone 2's later work fills in *(agent)*.
     sqlx::query!(

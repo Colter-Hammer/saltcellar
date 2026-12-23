@@ -10,7 +10,12 @@
 // A row with a sync flag shows it first, with its action (docs/spec/m2-bank-data.md#sync-health-in-the-ui).
 import { computed, ref, watch } from 'vue'
 import { ApiError } from '@/api/client'
-import { type ManualEntry, useManualEdits, useTransaction } from '@/api/transactions'
+import {
+  type ManualEntry,
+  type SplitLineEntry,
+  useManualEdits,
+  useTransaction,
+} from '@/api/transactions'
 import GroupMark from '@/components/GroupMark.vue'
 import ManualEntryForm from '@/components/ManualEntryForm.vue'
 import Money from '@/components/Money.vue'
@@ -18,14 +23,15 @@ import SyncFlagPanel from '@/components/SyncFlagPanel.vue'
 import TransactionEditForm from '@/components/TransactionEditForm.vue'
 import { formatDate, useFormatting } from '@/lib/format'
 import { type EntryErrors, entryOf, fieldsOf } from '@/lib/manual'
+import { splitEntriesOf } from '@/lib/split'
 import { flagBadge } from '@/lib/syncFlags'
 import { categoryLabel, payeeLabel, sourceLabel, statusLabel } from '@/lib/transactions'
 
 const props = defineProps<{ id: number }>()
 const emit = defineEmits<{
   close: []
-  /** It was deleted; `entry` enters it again. */
-  deleted: [entry: ManualEntry]
+  /** It was deleted; `entry` enters it again, split into `lines` if there are any. */
+  deleted: [entry: ManualEntry, lines: SplitLineEntry[]]
 }>()
 
 const query = useTransaction(() => props.id)
@@ -95,7 +101,7 @@ async function remove() {
   failure.value = ''
   try {
     await manual.remove(props.id)
-    emit('deleted', entryOf(shown))
+    emit('deleted', entryOf(shown), splitEntriesOf(shown))
   } catch (error) {
     failure.value = error instanceof ApiError ? error.message : 'Something went wrong.'
   }
@@ -139,6 +145,7 @@ const batch = computed(() => {
       :formatting="formatting"
       :refused="refused"
       :saving="saving"
+      :split="transaction.split"
       @save="save"
       @cancel="editing = false"
     />

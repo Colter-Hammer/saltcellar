@@ -4,16 +4,15 @@ import { call, client } from './client'
 import type { components } from './generated/schema'
 
 export type FlagAction = components['schemas']['FlagAction']
-export type SplitLineEntry = components['schemas']['SplitLineEntry']
 export type DroppedRow = components['schemas']['DroppedRow']
 
 const DROPPED = ['dropped']
 
 /**
- * Answering a row's sync flag and fixing a split (docs/spec/m2-bank-data.md#sync-health-in-the-ui),
- * and restoring a row the bank dropped. Each reloads the transactions, the dropped rows and the
- * accounts afterwards, whether it worked or not, and throws an ApiError when it didn't. Each
- * resolves to the transaction to show after.
+ * Answering a row's sync flag (docs/spec/m2-bank-data.md#sync-health-in-the-ui), and restoring a
+ * row the bank dropped. Each reloads the transactions, the dropped rows and the accounts
+ * afterwards, whether it worked or not, and throws an ApiError when it didn't. Each resolves to
+ * the transaction to show after.
  */
 export function useFlagActions() {
   const queryClient = useQueryClient()
@@ -36,16 +35,6 @@ export function useFlagActions() {
           client.POST('/api/v1/transactions/{id}/resolve', {
             params: { path: { id } },
             body: { action },
-          }),
-        ),
-      ),
-    /** `PUT /api/v1/transactions/{id}/splits`: new lines adding up to the amount. */
-    fixSplit: (id: number, lines: SplitLineEntry[]) =>
-      edit(
-        call(
-          client.PUT('/api/v1/transactions/{id}/splits', {
-            params: { path: { id } },
-            body: { lines },
           }),
         ),
       ),

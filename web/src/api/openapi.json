@@ -4060,13 +4060,13 @@
         "tags": [
           "sync_flags"
         ],
-        "summary": "`PUT /api/v1/transactions/{id}/splits`: replaces a split transaction's lines, as fixing an\n`amount_changed_split` flag does; the flag goes. Review takes this over in milestone 3.",
+        "summary": "`PUT /api/v1/transactions/{id}/splits`: splits a transaction, or replaces its split's lines; an\n`amount_changed_split` flag goes.",
         "operationId": "setTransactionSplits",
         "parameters": [
           {
             "name": "id",
             "in": "path",
-            "description": "The split transaction.",
+            "description": "The transaction.",
             "required": true,
             "schema": {
               "type": "integer",
@@ -4086,7 +4086,7 @@
         },
         "responses": {
           "200": {
-            "description": "The transaction, its split fixed.",
+            "description": "The transaction, split.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4116,7 +4116,7 @@
             }
           },
           "409": {
-            "description": "`not_split`: it isn't split.",
+            "description": "`transfer_leg`: a transfer has no category.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7145,7 +7145,7 @@
       },
       "SplitLineEntry": {
         "type": "object",
-        "description": "A split line as the household fixes it.",
+        "description": "A split line as the household sets it.",
         "required": [
           "category_id",
           "amount_minor"

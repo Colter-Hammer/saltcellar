@@ -1,13 +1,13 @@
 <script setup lang="ts">
 // A row's sync flag and its action (docs/spec/m2-bank-data.md#sync-health-in-the-ui), at the top of
 // its detail: Merge / Keep both a possible duplicate, Yes / No a possible manual match, Delete /
-// Keep a row not seen at the bank, and Fix the split whose amount the bank changed (Review takes
-// that over in milestone 3). Each action clears the flag *(agent: the words)*.
+// Keep a row not seen at the bank, and Fix the split whose amount the bank changed, in the
+// split sheet. Each action clears the flag *(agent: the words)*.
 import { computed, ref, watch } from 'vue'
 import { ApiError } from '@/api/client'
 import { type FlagAction, useFlagActions } from '@/api/syncFlags'
 import { type Transaction, useManualEdits } from '@/api/transactions'
-import SplitFixForm from '@/components/SplitFixForm.vue'
+import SplitSheet from '@/components/SplitSheet.vue'
 import { formatDate, formatMoney, useFormatting } from '@/lib/format'
 import { payeeLabel } from '@/lib/transactions'
 
@@ -19,11 +19,9 @@ const actions = useFlagActions()
 const edits = useManualEdits()
 const busy = ref(false)
 const failure = ref('')
-const fixing = ref(false)
 watch(
   () => props.transaction.id,
   () => {
-    fixing.value = false
     failure.value = ''
   },
 )
@@ -155,21 +153,14 @@ const remove = () =>
         Amount changed from {{ money(splitTotal) }} to {{ money(transaction.amount_minor) }}, fix
         the split
       </h3>
-      <SplitFixForm
-        v-if="fixing"
-        :transaction="transaction"
-        @done="fixing = false"
-        @cancel="fixing = false"
-      />
-      <div v-else>
+      <SplitSheet :transaction="transaction">
         <button
           type="button"
-          class="rounded-md bg-primary px-3 py-1 text-primary-foreground"
-          @click="fixing = true"
+          class="self-start rounded-md bg-primary px-3 py-1 text-primary-foreground"
         >
           Fix the split
         </button>
-      </div>
+      </SplitSheet>
     </template>
     <p v-if="failure" role="alert" class="text-destructive">{{ failure }}</p>
   </section>

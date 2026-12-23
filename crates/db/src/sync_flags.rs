@@ -23,7 +23,8 @@ use domain::matching::similar_description;
 use domain::transactions::{SyncFlag, lines_add_up};
 use jiff::Timestamp;
 
-use crate::categorize::Had;
+use crate::categorize::{Decision, Had, assign, category_exists};
+use crate::manual::Author;
 use crate::{Error, SqlitePool, stamp};
 
 /// The household's answer to a row's sync flag.
@@ -375,9 +376,9 @@ pub struct NewSplitLine {
 pub enum SplitError {
     #[error("there's no such transaction")]
     NotFound,
-    /// It has no split lines to fix.
-    #[error("the transaction isn't split")]
-    NotSplit,
+    /// It's a transfer leg, which has no category.
+    #[error("the transaction is a transfer leg")]
+    TransferLeg,
     #[error("the lines don't add up to the amount")]
     DontAddUp,
     #[error("there's no such category")]
@@ -392,34 +393,32 @@ impl From<sqlx::Error> for SplitError {
     }
 }
 
-/// Replaces split row `id`'s lines with `lines`, which add up to its amount, for login `user_id`
-/// at `now`; an `amount_changed_split` flag goes. A single line makes it a plain row in that
-/// line's category *(agent)*.
+/// Splits row `id` into `lines`, which add up to its amount, for `author`, in place of any lines or
+/// category it had; an `amount_changed_split` flag goes. A single line makes it a plain row in that
+/// line's category *(agent)*, as [`crate::set_category`] would.
 ///
 /// # Errors
-/// [`SplitError::NotFound`], [`SplitError::NotSplit`], [`SplitError::DontAddUp`],
+/// [`SplitError::NotFound`], [`SplitError::TransferLeg`], [`SplitError::DontAddUp`],
 /// [`SplitError::NoSuchCategory`], or if the database fails; nothing is written then.
 pub async fn set_splits(
     pool: &SqlitePool,
     id: i64,
     lines: &[NewSplitLine],
-    user_id: i64,
-    now: Timestamp,
+    author: &Author<'_>,
 ) -> Result<(), SplitError> {
-    let at = stamp(now);
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let found = sqlx::query!(
         r#"SELECT amount_minor,
-             EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)
-               AS "split!: bool"
+             EXISTS (SELECT 1 FROM transfers tr WHERE tr.from_txn_id = t.id OR tr.to_txn_id = t.id)
+               AS "transfer!: bool"
            FROM transactions t WHERE id = ?"#,
         id
     )
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(SplitError::NotFound)?;
-    if !found.split {
-        return Err(SplitError::NotSplit);
+    if found.transfer {
+        return Err(SplitError::TransferLeg);
     }
     if !lines_add_up(
         Money::from_minor(found.amount_minor),
@@ -428,13 +427,7 @@ pub async fn set_splits(
         return Err(SplitError::DontAddUp);
     }
     for line in lines {
-        let known = sqlx::query_scalar!(
-            r#"SELECT EXISTS (SELECT 1 FROM categories WHERE id = ?) AS "known!: bool""#,
-            line.category_id
-        )
-        .fetch_one(&mut *tx)
-        .await?;
-        if !known {
+        if !category_exists(&mut tx, line.category_id).await? {
             return Err(SplitError::NoSuchCategory);
         }
     }
@@ -444,42 +437,64 @@ pub async fn set_splits(
     )
     .execute(&mut *tx)
     .await?;
-    let single = match lines {
-        [only] => Some(only.category_id),
-        _ => None,
-    };
-    if single.is_none() {
-        for line in lines {
-            let amount = line.amount.minor();
-            sqlx::query!(
-                "INSERT INTO transaction_splits (transaction_id, category_id, amount_minor, memo)
-                 VALUES (?, ?, ?, ?)",
-                id,
-                line.category_id,
-                amount,
-                line.memo
-            )
-            .execute(&mut *tx)
-            .await?;
-        }
-    }
-    let had = Had::read(&mut tx, id).await?;
     sqlx::query!(
-        "UPDATE transactions
-         SET category_id = ?, categorized_by = 'user',
-             sync_flag = CASE WHEN sync_flag = 'amount_changed_split' THEN NULL ELSE sync_flag END,
-             updated_at = ?, updated_by = ?
-         WHERE id = ?",
-        single,
-        at,
-        user_id,
+        "UPDATE transactions SET sync_flag = NULL
+         WHERE id = ? AND sync_flag = 'amount_changed_split'",
         id
     )
     .execute(&mut *tx)
     .await?;
-    had.record(&mut tx, id, single, user_id, &at).await?;
+    if let [only] = lines {
+        let decision = Decision {
+            category_id: only.category_id,
+            user_id: author.user_id,
+            display_name: author.display_name,
+            at: author.at,
+        };
+        assign(&mut tx, id, &decision).await?;
+    } else {
+        write_lines(&mut tx, id, lines, author).await?;
+    }
     tx.commit().await?;
     Ok(())
+}
+
+/// Row `id`'s new split `lines`, and the row split by `author`.
+async fn write_lines(
+    tx: &mut sqlx::SqliteConnection,
+    id: i64,
+    lines: &[NewSplitLine],
+    author: &Author<'_>,
+) -> Result<(), sqlx::Error> {
+    for line in lines {
+        let amount = line.amount.minor();
+        sqlx::query!(
+            "INSERT INTO transaction_splits (transaction_id, category_id, amount_minor, memo)
+             VALUES (?, ?, ?, ?)",
+            id,
+            line.category_id,
+            amount,
+            line.memo
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+    let had = Had::read(tx, id).await?;
+    let reason = format!("Set by {}", author.display_name);
+    let at = stamp(author.at);
+    sqlx::query!(
+        "UPDATE transactions
+         SET category_id = NULL, categorized_by = 'user', categorization_reason = ?,
+             updated_at = ?, updated_by = ?
+         WHERE id = ?",
+        reason,
+        at,
+        author.user_id,
+        id
+    )
+    .execute(&mut *tx)
+    .await?;
+    had.record(tx, id, None, author.user_id, &at).await
 }
 
 #[cfg(test)]

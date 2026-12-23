@@ -81,6 +81,7 @@ export default defineConfig({
         'import-overlap.spec.ts',
         'payee-merge.spec.ts',
         'transaction-edit.spec.ts',
+        'split-sheet.spec.ts',
         'smoke/**',
       ],
       dependencies: ['categories'],
@@ -110,6 +111,7 @@ export default defineConfig({
         'import-overlap.spec.ts',
         'payee-merge.spec.ts',
         'transaction-edit.spec.ts',
+        'split-sheet.spec.ts',
         'smoke/**',
       ],
       dependencies: ['categories'],
@@ -241,11 +243,18 @@ export default defineConfig({
       dependencies: ['import-overlap'],
       use: { ...devices['Desktop Chrome'], storageState: STORAGE_STATE },
     },
-    // Last, editing a transaction's details, on rows of its own.
+    // Then editing a transaction's details, on rows of its own.
     {
       name: 'transaction-edit',
       testMatch: 'transaction-edit.spec.ts',
       dependencies: ['payee-merge'],
+      use: { ...devices['Desktop Chrome'], storageState: STORAGE_STATE },
+    },
+    // Then splitting transactions, on rows of its own, on both widths in turn.
+    {
+      name: 'split-sheet',
+      testMatch: 'split-sheet.spec.ts',
+      dependencies: ['transaction-edit'],
       use: { ...devices['Desktop Chrome'], storageState: STORAGE_STATE },
     },
   ],

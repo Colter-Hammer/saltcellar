@@ -3,7 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent } from 'vue'
 import { ApiError } from './client'
-import { type ManualEntry, useManualEdits, usePayees } from './transactions'
+import { type ManualEntry, useManualEdits, usePayees, useSetSplits } from './transactions'
 
 /** Every request sent, as `METHOD path body`. */
 let sent: string[]
@@ -38,16 +38,16 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-async function setUp() {
-  let used:
-    { payees: ReturnType<typeof usePayees>; edits: ReturnType<typeof useManualEdits> } | undefined
+async function setUp(queryClient = new QueryClient()) {
+  const use = () => ({ payees: usePayees(), edits: useManualEdits(), splits: useSetSplits() })
+  let used: ReturnType<typeof use> | undefined
   const Host = defineComponent({
     setup() {
-      used = { payees: usePayees(), edits: useManualEdits() }
+      used = use()
       return () => null
     },
   })
-  mount(Host, { global: { plugins: [[VueQueryPlugin, { queryClient: new QueryClient() }]] } })
+  mount(Host, { global: { plugins: [[VueQueryPlugin, { queryClient }]] } })
   await flushPromises()
   if (used === undefined) throw new Error('the host never ran its setup')
   return used
@@ -88,5 +88,19 @@ describe('manual entry', () => {
     sent = []
     await expect(edits.remove(7)).rejects.toBeInstanceOf(ApiError)
     expect(sent).toEqual(['DELETE /api/v1/transactions/7', 'GET /api/v1/payees'])
+  })
+})
+
+describe('splitting', () => {
+  it('sends the lines, then reloads the transactions and the undecided groups', async () => {
+    const queryClient = new QueryClient()
+    const { splits } = await setUp(queryClient)
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+    sent = []
+    const lines = [{ category_id: 1, amount_minor: -500 }]
+    await splits.mutateAsync({ id: 3, lines })
+    expect(sent).toEqual([`PUT /api/v1/transactions/3/splits ${JSON.stringify({ lines })}`])
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['transactions'] })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['undecided'] })
   })
 })
