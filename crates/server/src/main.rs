@@ -106,6 +106,15 @@ async fn run(config: Config) -> Result<(), StartError> {
         .map_err(|error| StartError::DataDir(config.data_dir.display().to_string(), error))?;
     let pool = db::connect(&config.data_dir.join(db::FILE_NAME)).await?;
     db::migrate(&pool).await?;
+    // They can wait for the next start: a failure here must not keep the app from starting.
+    match db::categorize_leftovers(&pool).await {
+        Ok(0) => {}
+        Ok(rows) => tracing::info!(
+            rows,
+            "ran the pipeline over rows an import left uncategorized"
+        ),
+        Err(error) => tracing::error!(%error, "couldn't categorize an import's leftover rows"),
+    }
     if !config.bank.claim_policy.hosts().is_empty() {
         tracing::warn!(
             hosts = ?config.bank.claim_policy.hosts(),

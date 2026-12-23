@@ -82,6 +82,7 @@ export default defineConfig({
         'payee-merge.spec.ts',
         'transaction-edit.spec.ts',
         'split-sheet.spec.ts',
+        'auto-categorized.spec.ts',
         'smoke/**',
       ],
       dependencies: ['categories'],
@@ -112,6 +113,7 @@ export default defineConfig({
         'payee-merge.spec.ts',
         'transaction-edit.spec.ts',
         'split-sheet.spec.ts',
+        'auto-categorized.spec.ts',
         'smoke/**',
       ],
       dependencies: ['categories'],
@@ -248,6 +250,13 @@ export default defineConfig({
       name: 'transaction-edit',
       testMatch: 'transaction-edit.spec.ts',
       dependencies: ['payee-merge'],
+      use: { ...devices['Desktop Chrome'], storageState: STORAGE_STATE },
+    },
+    // Then rows categorized by payee history, on an account of its own.
+    {
+      name: 'auto-categorized',
+      testMatch: 'auto-categorized.spec.ts',
+      dependencies: ['split-sheet'],
       use: { ...devices['Desktop Chrome'], storageState: STORAGE_STATE },
     },
     // Then splitting transactions, on rows of its own, on both widths in turn.

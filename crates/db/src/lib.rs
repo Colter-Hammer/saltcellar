@@ -12,6 +12,7 @@ mod dropped;
 mod edit;
 mod household;
 mod imports;
+mod leftovers;
 mod manual;
 mod new_row_payees;
 mod payees;
@@ -70,6 +71,7 @@ pub use imports::{
     ActualCommit, Batch, Committed, CommittedAccount, ImportError, Overlaps, UndoError, Undone,
     actual_overlaps, commit_actual_import, import_batches, undo_import,
 };
+pub use leftovers::categorize_leftovers;
 pub use manual::{
     Author, ManualError, add_manual_transaction, delete_manual_transaction,
     update_manual_transaction,

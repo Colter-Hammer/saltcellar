@@ -235,6 +235,10 @@ async fn restore_matched(
            categorization_reason = CASE WHEN transactions.categorized_by IS 'user'
              THEN transactions.categorization_reason
              ELSE json_extract(ib.prior_fields, '$.categorization_reason') END,
+           review_quiet = CASE WHEN transactions.categorized_by IS 'user'
+             THEN transactions.review_quiet
+             ELSE coalesce(json_extract(ib.prior_fields, '$.review_quiet'),
+               transactions.review_quiet) END,
            memo = CASE WHEN transactions.memo_edited THEN transactions.memo
              ELSE json_extract(ib.prior_fields, '$.memo') END,
            payee_id = CASE WHEN transactions.payee_edited THEN transactions.payee_id

@@ -154,7 +154,7 @@ Every row's Actual category name and what the mapping did with it are stored on 
 
 **Balances.** For each imported account, the import writes a balance snapshot (`source = 'import'`) equal to the account's Actual balance (sum of all its alive rows, starting balances included) as of its last row's date, and sets the **opening balance** to that balance minus the imported rows, dated the day before the earliest imported row. Never a transaction, never income. An account with no imported rows gets its Actual balance as the opening balance, dated the import day *(agent)*.
 
-**Rows uncategorized in Actual** stay uncategorized in this milestone (the Transactions "Uncategorized" filter shows them). When milestone 3 ships, its pipeline runs once over them: leftovers dated within 90 days of the import date go to Review; older ones are marked quiet and listed under **Imported, uncategorized** instead.
+**Rows uncategorized in Actual** stay uncategorized in this milestone (the Transactions "Uncategorized" filter shows them). When milestone 3 ships, its pipeline runs once over them: leftovers dated within 90 days of the import date go to Review; older ones are marked quiet and listed under **Imported, uncategorized** instead. *(agent)* The pass runs at the end of each import's commit, and at startup for imports from before the pipeline, oldest row first. Every row it sees is left with a reason ("no payee" for one without a payee), so it never runs over a row twice. Undoing the import puts a matched row's quiet flag back too. "Within 90 days" includes the 90th day before the import's (UTC) date.
 
 ## From Actual, undecided
 
