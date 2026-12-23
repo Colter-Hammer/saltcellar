@@ -456,5 +456,5 @@ pub async fn set_splits(
 }
 
 #[cfg(test)]
-#[path = "sync_flags_tests.rs"]
-mod tests;
+#[path = "sync_flags_edit_tests.rs"]
+mod edit_tests;
