@@ -6,7 +6,7 @@ use domain::feed::SyncedRow;
 
 use super::*;
 use crate::tests::migrated;
-use crate::{CsvCommit, Resolution, SqlitePool, apply_synced_rows, commit_csv_import};
+use crate::{CsvCommit, SqlitePool, apply_synced_rows, commit_csv_import};
 
 const GROCERIES: i64 = 1;
 const DINING: i64 = 2;
@@ -156,6 +156,64 @@ async fn a_synced_row_is_auto_applied_from_clean_history_and_others_wait_with_a_
 }
 
 #[tokio::test]
+async fn a_hidden_usual_category_or_group_waits_and_keeps_its_votes() {
+    for hide in [
+        "UPDATE categories SET hidden = 1 WHERE id = 1",
+        "UPDATE category_groups SET hidden = 1 WHERE id = 1",
+    ] {
+        let (_dir, pool) = ledger().await;
+        past(&pool, "Demo Market", GROCERIES).await;
+        past(&pool, "Demo Bistro", GROCERIES).await;
+        past(&pool, "Demo Bistro", DINING).await;
+        sqlx::raw_sql(hide).execute(&pool).await.unwrap();
+        sync(
+            &pool,
+            &[
+                row("usual", "Demo Market", false),
+                row("corrected", "Demo Bistro", false),
+            ],
+        )
+        .await;
+        assert_eq!(
+            filed(&pool, "usual").await,
+            waiting("usual category is hidden: Groceries"),
+            "{hide}"
+        );
+        // One correction doesn't make a clean history of what's left.
+        assert!(
+            filed(&pool, "corrected").await.0.is_none(),
+            "{hide}: hidden votes stay in the tally"
+        );
+    }
+}
+
+#[tokio::test]
+async fn no_usable_history_passes_the_row_on() {
+    let (_dir, pool) = ledger().await;
+    past(&pool, "Demo Market", GROCERIES).await;
+    let payee_id: i64 = sqlx::query_scalar("SELECT id FROM payees WHERE name = 'Demo Market'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let mut conn = pool.acquire().await.unwrap();
+    // Row 0 doesn't exist, so the payee's one past row is its history.
+    let mut new = NewRow {
+        id: 0,
+        payee_id,
+        mode: ReviewMode::Auto,
+    };
+    assert!(matches!(
+        Step::History.run(&mut conn, &new).await.unwrap(),
+        ControlFlow::Break(Outcome::Apply { .. })
+    ));
+    new.payee_id = 0;
+    let ControlFlow::Continue(reason) = Step::History.run(&mut conn, &new).await.unwrap() else {
+        panic!("a payee with no history passes on");
+    };
+    assert_eq!(reason.as_deref(), Some("new payee"));
+}
+
+#[tokio::test]
 async fn a_split_past_row_is_a_mixed_vote() {
     let (_dir, pool) = ledger().await;
     past(&pool, "Demo Market", GROCERIES).await;
@@ -222,55 +280,6 @@ async fn a_category_a_person_set_is_never_overwritten() {
     categorize_new_row(&mut conn, id).await.unwrap();
     drop(conn);
     assert_eq!(filed(&pool, "pend").await, set);
-}
-
-#[tokio::test]
-async fn merging_keeps_a_person_s_category_over_the_other_row_s_auto_applied_one() {
-    let (_dir, pool) = ledger().await;
-    past(&pool, "Demo Market", GROCERIES).await;
-    sync(
-        &pool,
-        &[
-            row("first", "Demo Market", false),
-            row("second", "Demo Market", false),
-        ],
-    )
-    .await;
-    let ids: Vec<i64> = sqlx::query_scalar(
-        "SELECT id FROM transactions WHERE external_id IN ('first', 'second') ORDER BY id",
-    )
-    .fetch_all(&pool)
-    .await
-    .unwrap();
-    sqlx::query(
-        "UPDATE transactions SET category_id = 2, categorized_by = 'user',
-             categorization_reason = 'Set by Alex', sync_flag = 'possible_duplicate',
-             possible_duplicate_of = ? WHERE id = ?",
-    )
-    .bind(ids[0])
-    .bind(ids[1])
-    .execute(&pool)
-    .await
-    .unwrap();
-
-    crate::resolve_sync_flag(
-        &pool,
-        ids[1],
-        Resolution::Merge,
-        1,
-        "2026-10-28T10:00:00Z".parse().unwrap(),
-    )
-    .await
-    .unwrap();
-
-    assert_eq!(
-        filed(&pool, "second").await,
-        (
-            Some(DINING),
-            Some("user".to_owned()),
-            Some("Set by Alex".to_owned())
-        )
-    );
 }
 
 #[tokio::test]

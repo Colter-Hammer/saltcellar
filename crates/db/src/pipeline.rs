@@ -5,6 +5,7 @@
 //! Manual entry never comes here: a manual row is categorized by the person entering it.
 
 use std::collections::HashMap;
+use std::ops::ControlFlow;
 
 use domain::history_vote::{self, Past, ReviewMode};
 use sqlx::SqliteConnection;
@@ -14,13 +15,15 @@ use crate::Error;
 /// One step after normalizing, which may decide the row.
 #[derive(Debug, Clone, Copy)]
 enum Step {
-    /// The payee history vote, with the payee's review setting folded in.
+    /// The payee's review setting: an always-review payee is never auto-categorized.
+    ReviewSetting,
+    /// The payee history vote.
     History,
 }
 
-/// The steps in the spec's order. Transfer detection (#114) goes before these, rules (#118)
-/// before the history vote, and the classifier (#125), which only suggests, after it.
-const STEPS: &[Step] = &[Step::History];
+/// The steps in the spec's order. Transfer detection (#114) goes first, rules (#118) between the
+/// review setting and the history vote, and the classifier (#125), which only suggests, last.
+const STEPS: &[Step] = &[Step::ReviewSetting, Step::History];
 
 /// What a step decided.
 enum Outcome {
@@ -34,17 +37,22 @@ enum Outcome {
     Review { reason: String },
 }
 
+/// `Break` decides the row. `Continue` passes it on, with the reason it waits for Review if no
+/// later step decides.
+type Flow = ControlFlow<Outcome, Option<String>>;
+
 /// The new row as the steps see it.
 struct NewRow {
     id: i64,
     payee_id: i64,
+    mode: ReviewMode,
 }
 
 impl Step {
-    /// The step's decision, or `None` to pass the row on.
-    async fn run(self, tx: &mut SqliteConnection, row: &NewRow) -> Result<Option<Outcome>, Error> {
+    async fn run(self, tx: &mut SqliteConnection, row: &NewRow) -> Result<Flow, Error> {
         match self {
-            Step::History => history(tx, row).await.map(Some),
+            Step::ReviewSetting => Ok(review_setting(row)),
+            Step::History => history(tx, row).await,
         }
     }
 }
@@ -56,25 +64,38 @@ impl Step {
 /// # Errors
 /// If the database fails or holds a review mode the app can't read.
 pub(crate) async fn categorize_new_row(tx: &mut SqliteConnection, id: i64) -> Result<(), Error> {
-    let payee_id = sqlx::query_scalar!(
-        r#"SELECT payee_id AS "payee_id!: i64" FROM transactions t
-           WHERE t.id = ? AND t.payee_id IS NOT NULL
-             AND t.category_id IS NULL AND t.categorized_by IS NULL
+    let found = sqlx::query!(
+        r#"SELECT p.id AS "payee_id!: i64", p.review_mode
+           FROM transactions t JOIN payees p ON p.id = t.payee_id
+           WHERE t.id = ? AND t.category_id IS NULL AND t.categorized_by IS NULL
              AND NOT EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)"#,
         id
     )
     .fetch_optional(&mut *tx)
     .await?;
-    let Some(payee_id) = payee_id else {
+    let Some(found) = found else {
         return Ok(());
     };
-    let row = NewRow { id, payee_id };
+    let mode = found.review_mode.parse().map_err(|_| Error::Unreadable {
+        what: "a review mode",
+        value: found.review_mode.clone(),
+    })?;
+    let row = NewRow {
+        id,
+        payee_id: found.payee_id,
+        mode,
+    };
+    let mut waits = None;
     for step in STEPS {
-        if let Some(outcome) = step.run(tx, &row).await? {
-            return decide(tx, row.id, outcome).await;
+        match step.run(tx, &row).await? {
+            ControlFlow::Break(outcome) => return decide(tx, row.id, outcome).await,
+            ControlFlow::Continue(reason) => waits = reason.or(waits),
         }
     }
-    Ok(())
+    match waits {
+        Some(reason) => decide(tx, row.id, Outcome::Review { reason }).await,
+        None => Ok(()),
+    }
 }
 
 /// Step 7, Decide: an auto-applied category and its reason, or only the reason. `updated_at` and
@@ -113,15 +134,19 @@ async fn decide(tx: &mut SqliteConnection, id: i64, outcome: Outcome) -> Result<
     Ok(())
 }
 
-/// The payee history vote over every other row of the payee, as they are now.
-async fn history(tx: &mut SqliteConnection, row: &NewRow) -> Result<Outcome, Error> {
-    let stored = sqlx::query_scalar!("SELECT review_mode FROM payees WHERE id = ?", row.payee_id)
-        .fetch_one(&mut *tx)
-        .await?;
-    let mode: ReviewMode = stored.parse().map_err(|_| Error::Unreadable {
-        what: "a review mode",
-        value: stored.clone(),
-    })?;
+/// Sends an always-review payee's row to Review.
+fn review_setting(row: &NewRow) -> Flow {
+    if row.mode != ReviewMode::Always {
+        return ControlFlow::Continue(None);
+    }
+    // No history is needed for this reason.
+    let reason = history_vote::decide::<i64>(row.mode, &[]).reason(|_| "");
+    ControlFlow::Break(Outcome::Review { reason })
+}
+
+/// The payee history vote over every other row of the payee, as they are now. A payee with no
+/// categorized row passes on. Hidden categories keep their votes but are never applied.
+async fn history(tx: &mut SqliteConnection, row: &NewRow) -> Result<Flow, Error> {
     let past: Vec<Past<i64>> = sqlx::query!(
         r#"SELECT category_id, categorized_by,
              EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)
@@ -144,22 +169,38 @@ async fn history(tx: &mut SqliteConnection, row: &NewRow) -> Result<Outcome, Err
     })
     .collect();
 
-    let decision = history_vote::decide(mode, &past);
-    let mut names = HashMap::new();
+    let decision = history_vote::decide(row.mode, &past);
+    let mut categories = HashMap::new();
     for &id in decision.suggestions() {
-        let name = sqlx::query_scalar!("SELECT name FROM categories WHERE id = ?", id)
-            .fetch_one(&mut *tx)
-            .await?;
-        names.insert(id, name);
+        let category = sqlx::query!(
+            r#"SELECT c.name, (c.hidden OR g.hidden) AS "hidden!: bool"
+               FROM categories c JOIN category_groups g ON g.id = c.group_id
+               WHERE c.id = ?"#,
+            id
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        categories.insert(id, (category.name, category.hidden));
     }
-    let reason = decision.reason(|id| names.get(id).map_or("", String::as_str));
+    let reason = decision.reason(|id| categories.get(id).map_or("", |(name, _)| name.as_str()));
     Ok(match decision {
-        history_vote::Decision::Apply { category, .. } => Outcome::Apply {
-            category_id: category,
-            by: "history",
-            reason,
-        },
-        history_vote::Decision::Review { .. } => Outcome::Review { reason },
+        history_vote::Decision::Apply { category, .. } => {
+            ControlFlow::Break(match categories.get(&category) {
+                Some((name, true)) => Outcome::Review {
+                    reason: format!("usual category is hidden: {name}"),
+                },
+                _ => Outcome::Apply {
+                    category_id: category,
+                    by: "history",
+                    reason,
+                },
+            })
+        }
+        // No usable history: a later step may still have something to say.
+        history_vote::Decision::Review { .. } if categories.is_empty() => {
+            ControlFlow::Continue(Some(reason))
+        }
+        history_vote::Decision::Review { .. } => ControlFlow::Break(Outcome::Review { reason }),
     })
 }
 
