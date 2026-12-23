@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE categorization_feedback\n         SET previous_category_id = nullif(previous_category_id, ?1),\n             final_category_id = nullif(final_category_id, ?1),\n             top_suggestion_id = nullif(top_suggestion_id, ?1)\n         WHERE ?1 IN (previous_category_id, final_category_id, top_suggestion_id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "69457cd1f22efb41407a796a0a32214d3ff17c4a4724be9aa3de885cf089fc18"
+}

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: i64\" FROM transactions\n           WHERE category_id IS NULL\n             AND id NOT IN (SELECT transaction_id FROM transaction_splits)\n             AND id IN (SELECT ib.transaction_id FROM import_batch_rows ib\n                          JOIN import_batches b ON b.id = ib.batch_id\n                        WHERE b.undone_at IS NULL AND ib.source_disposition = 'undecided'\n                          AND coalesce(ib.source_category, '') = ?)",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8e56e6822373457beedace2774c08f0c1a02bb6f269155e1244e191e19dd4d12"
+}

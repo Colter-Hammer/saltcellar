@@ -6,6 +6,7 @@
 
 use domain::manual::{Entry, Lands};
 
+use crate::categorize::Had;
 use crate::{Error, SqlitePool, stamp};
 
 /// Who wrote it, and when.
@@ -99,6 +100,7 @@ pub async fn update_manual_transaction(
     check_editable(&mut tx, id).await?;
     check_references(&mut tx, entry).await?;
     let fields = Fields::of(&mut tx, entry, author).await?;
+    let had = Had::read(&mut tx, id).await?;
     sqlx::query!(
         r#"UPDATE transactions
            SET account_id = ?, date = ?, amount_minor = ?, payee_id = ?, raw_description = ?,
@@ -120,6 +122,8 @@ pub async fn update_manual_transaction(
     )
     .execute(&mut *tx)
     .await?;
+    had.record(&mut tx, id, fields.category_id, author.user_id, &fields.at)
+        .await?;
     // Its tags and transfer are written afresh. A manual row's transfer has only this leg until
     // the other account syncs, which milestone 2's later work fills in *(agent)*.
     sqlx::query!("DELETE FROM transaction_tags WHERE transaction_id = ?", id)

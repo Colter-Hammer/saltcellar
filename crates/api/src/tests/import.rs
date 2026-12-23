@@ -1476,9 +1476,14 @@ async fn one_row_set_here_keeps_categorized_by_user_and_leaves_the_list() {
     let rest = listed(&app, "undecided=true").await;
     assert_eq!(rest.len(), ids.len() - 1);
     assert!(!rest.contains(&id));
-    // It isn't undecided any more, so it can't be set here again; nor can a row that never was.
+    // The category it has already changes nothing; a row that isn't there can't be set.
     let (status, _) = send(app.router.clone(), with(&app.cookie, set(id, category))).await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(status, StatusCode::OK);
+    let changes: i64 = sqlx::query_scalar("SELECT count(*) FROM categorization_feedback")
+        .fetch_one(&app.pool)
+        .await
+        .unwrap();
+    assert_eq!(changes, 1);
     let (status, _) = send(
         app.router.clone(),
         with(&app.cookie, set(999_999, category)),

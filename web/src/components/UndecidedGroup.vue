@@ -3,7 +3,7 @@
 // and a list of its rows that opens on request. A row opens the transaction detail.
 import { computed, ref } from 'vue'
 import { ApiError } from '@/api/client'
-import { type UndecidedGroup, useDecide, useUndecidedRows } from '@/api/undecided'
+import { type UndecidedGroup, useMoveUndecided, useUndecidedRows } from '@/api/undecided'
 import CategoryPicker from '@/components/CategoryPicker.vue'
 import Money from '@/components/Money.vue'
 import { formatDate, useFormatting } from '@/lib/format'
@@ -12,7 +12,7 @@ import { payeeLabel } from '@/lib/transactions'
 const props = defineProps<{ group: UndecidedGroup; selected: number | null }>()
 
 const formatting = useFormatting()
-const decide = useDecide()
+const move = useMoveUndecided()
 
 // Move all to… takes a category and then the button, so a stray tap can't move a group *(agent)*.
 const target = ref('')
@@ -25,7 +25,7 @@ const rowWord = computed(() => (props.group.rows === 1 ? 'row' : 'rows'))
 async function moveAll() {
   failure.value = ''
   try {
-    await decide.group.mutateAsync({
+    await move.mutateAsync({
       actualCategory: props.group.actual_category,
       categoryId: Number(target.value),
     })
@@ -61,7 +61,7 @@ const rows = computed(() => pages.data.value?.pages.flatMap((page) => page.trans
       <button
         type="button"
         class="rounded-md bg-primary px-3 py-1 text-primary-foreground disabled:opacity-50"
-        :disabled="target === '' || decide.group.isPending.value"
+        :disabled="target === '' || move.isPending.value"
         @click="moveAll"
       >
         Move all
