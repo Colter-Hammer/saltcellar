@@ -26,7 +26,7 @@ test('set up, log in, import the fake export and see its rows and balances', asy
   await expect(page).toHaveURL(/\/setup$/)
   await page.getByLabel('Setup code').fill(setupCode(appLog('E2E_SMOKE_APP_LOGS')))
   await page.getByRole('button', { name: 'Continue' }).click()
-  await expect(page.getByLabel('Currency')).toHaveValue('US Dollar (USD)')
+  await expect(page.getByRole('combobox', { name: 'Currency' })).toHaveValue('US Dollar (USD)')
   await page.getByRole('button', { name: 'Continue' }).click()
   await page.getByLabel('Your name').fill('Robin Example')
   await page.getByLabel('Username').fill(USERNAME)
