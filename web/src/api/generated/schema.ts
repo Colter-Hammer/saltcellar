@@ -735,9 +735,26 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** `GET /api/v1/payees`: every payee, for the entry form's payee field. */
+        /** `GET /api/v1/payees`: every payee, with its review setting. */
         get: operations["getPayees"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payees/{id}/review-mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** `PUT /api/v1/payees/{id}/review-mode`: sets a payee's review setting. */
+        put: operations["setPayeeReviewMode"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2113,17 +2130,22 @@ export interface components {
             account_id: number;
             content: string;
         };
-        /** @description A payee, as the entry form offers it. */
         Payee: {
             /** Format: int64 */
             id: number;
             name: string;
+            review_mode: components["schemas"]["PayeeReviewMode"];
         };
         /** @description Every payee the household has. */
         PayeeList: {
             /** @description By name, ignoring case. */
             payees: components["schemas"]["Payee"][];
         };
+        /**
+         * @description How a payee's new transactions are categorized: the normal way, always to Review, or never.
+         * @enum {string}
+         */
+        PayeeReviewMode: "auto" | "always" | "never";
         Profile: {
             /** @description BCP 47, like `de-DE`; null = the browser's locale. */
             display_locale?: string | null;
@@ -2153,6 +2175,9 @@ export interface components {
         /** @description What to do about a row's sync flag. */
         Resolve: {
             action: components["schemas"]["FlagAction"];
+        };
+        ReviewModeChange: {
+            review_mode: components["schemas"]["PayeeReviewMode"];
         };
         /**
          * @description What a sync run did to a row.
@@ -4509,6 +4534,58 @@ export interface operations {
             };
             /** @description `login_required`: no live session. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    setPayeeReviewMode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The payee. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewModeChange"];
+            };
+        };
+        responses: {
+            /** @description The setting is saved. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_body`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `login_required`: no live session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `not_found`: no such payee. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

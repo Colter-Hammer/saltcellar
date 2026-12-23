@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use axum::Json;
 use axum::extract::{Extension, State};
 use axum::http::StatusCode;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use utoipa::ToSchema;
 
 use crate::error::{Body, ErrorEnvelope, Id};
@@ -216,41 +216,4 @@ pub async fn delete(
             db::DeleteBankRowError::Db(error) => error.into(),
         })?;
     Ok(StatusCode::NO_CONTENT)
-}
-
-/// A payee, as the entry form offers it.
-#[derive(Serialize, ToSchema)]
-pub struct Payee {
-    id: i64,
-    name: String,
-}
-
-/// Every payee the household has.
-#[derive(Serialize, ToSchema)]
-pub struct PayeeList {
-    /// By name, ignoring case.
-    payees: Vec<Payee>,
-}
-
-/// `GET /api/v1/payees`: every payee, for the entry form's payee field.
-#[utoipa::path(
-    get,
-    path = "/api/v1/payees",
-    operation_id = "getPayees",
-    responses(
-        (status = 200, description = "Every payee, by name.", body = PayeeList),
-        (status = 401, description = "`login_required`: no live session.", body = ErrorEnvelope),
-    ),
-)]
-pub async fn payees(State(state): State<AppState>) -> Result<Json<PayeeList>, ApiError> {
-    let payees = db::payees(&state.pool).await?;
-    Ok(Json(PayeeList {
-        payees: payees
-            .into_iter()
-            .map(|payee| Payee {
-                id: payee.id,
-                name: payee.name,
-            })
-            .collect(),
-    }))
 }

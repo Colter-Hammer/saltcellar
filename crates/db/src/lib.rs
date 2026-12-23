@@ -12,6 +12,7 @@ mod household;
 mod imports;
 mod manual;
 mod new_row_payees;
+mod payees;
 mod profile;
 mod reset;
 mod sync;
@@ -65,10 +66,11 @@ pub use imports::{
     actual_overlaps, commit_actual_import, import_batches, undo_import,
 };
 pub use manual::{
-    Author, ManualError, Payee, add_manual_transaction, delete_manual_transaction, payees,
+    Author, ManualError, add_manual_transaction, delete_manual_transaction,
     update_manual_transaction,
 };
 pub use new_row_payees::payee_for_new_row;
+pub use payees::{Payee, payees, set_review_mode};
 pub use profile::{
     Profile, ProfileChange, end_all_sessions, password_hash, profile, set_palette, set_password,
     update_profile,

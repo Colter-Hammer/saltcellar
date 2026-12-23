@@ -136,6 +136,8 @@ Under Money (desktop sidebar) and More (phone). Sections: **Transfer candidates*
 
 **Settings › Rules & payees.** Suggested rules first (Accept / Dismiss), then rules (name, conditions summary, actions, enabled toggle; edit, delete), then payees (search; review setting; merge; aliases).
 
+The page is at `/settings/rules`; the search matches any part of a payee's name, ignoring case, and a setting saves as soon as it's picked *(agent)*.
+
 ## History re-check
 
 Proposes fixes for past categories that disagree with a payee's strong majority. Runs after the Actual import and from a **Re-check history** button under More. **Nothing changes without approval.**

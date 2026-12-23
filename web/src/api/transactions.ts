@@ -73,7 +73,7 @@ export function useTags() {
 export type ManualEntry = components['schemas']['ManualEntry']
 type Payee = components['schemas']['Payee']
 
-/** `GET /api/v1/payees`: every payee, by name, for the entry form. */
+/** `GET /api/v1/payees`: every payee, by name, for the entry form and Rules & payees. */
 export function usePayees() {
   return useQuery({
     queryKey: ['payees'],

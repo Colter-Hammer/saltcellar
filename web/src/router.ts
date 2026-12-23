@@ -15,6 +15,7 @@ import MoreView from '@/views/MoreView.vue'
 import NotFoundView from '@/views/NotFoundView.vue'
 import ProfileView from '@/views/ProfileView.vue'
 import ResetPasswordView from '@/views/ResetPasswordView.vue'
+import RulesPayeesView from '@/views/RulesPayeesView.vue'
 import SettingsView from '@/views/SettingsView.vue'
 import SetupView from '@/views/SetupView.vue'
 import TransactionsView from '@/views/TransactionsView.vue'
@@ -75,6 +76,11 @@ export function createAppRouter(history: RouterHistory): Router {
         path: '/settings/profile',
         component: ProfileView,
         meta: { title: 'Profile', tab: 'more' },
+      },
+      {
+        path: '/settings/rules',
+        component: RulesPayeesView,
+        meta: { title: 'Rules & payees', tab: 'more' },
       },
       {
         path: '/settings/bank',
