@@ -14,7 +14,8 @@ use crate::Money;
 /// The longest regex a rule may hold, in characters *(agent)*.
 const PATTERN_MAX_CHARS: usize = 200;
 /// The most memory a compiled regex may take, so that `a{1000}{1000}` is refused *(agent)*.
-const PATTERN_MAX_BYTES: usize = 256 * 1024;
+/// Ordinary Unicode classes need room: `\w{4,20}` alone takes more than 256 KiB.
+const PATTERN_MAX_BYTES: usize = 1024 * 1024;
 
 /// A case-insensitive regex that's safe to run: the engine doesn't backtrack, so a search
 /// takes time linear in the text, and the pattern's length and compiled size are capped.
@@ -23,6 +24,9 @@ pub struct Pattern(Regex);
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum PatternError {
+    /// It would match every row.
+    #[error("a pattern can't be empty")]
+    Empty,
     #[error("a pattern can be at most {PATTERN_MAX_CHARS} characters")]
     TooLong,
     /// Bad syntax, something the engine can't do (backreferences, look-around), or a
@@ -35,8 +39,11 @@ impl Pattern {
     /// Compiles `pattern`.
     ///
     /// # Errors
-    /// [`PatternError`] if it's too long or the engine refuses it.
+    /// [`PatternError`] if it's empty, too long or the engine refuses it.
     pub fn new(pattern: &str) -> Result<Self, PatternError> {
+        if pattern.is_empty() {
+            return Err(PatternError::Empty);
+        }
         if pattern.chars().count() > PATTERN_MAX_CHARS {
             return Err(PatternError::TooLong);
         }
@@ -434,11 +441,18 @@ mod tests {
     }
 
     #[test]
+    fn repeated_unicode_classes_are_usable() {
+        assert!(holds(&regex(r"\w{4,20}")));
+        assert!(holds(&regex(r"\p{L}{2,20} \d{4}$")));
+    }
+
+    #[test]
     fn unusable_patterns_are_refused() {
         let refused = |pattern: &str| Pattern::new(pattern).unwrap_err();
         assert!(matches!(refused("("), PatternError::Invalid(_)));
         assert!(matches!(refused(r"(a)\1"), PatternError::Invalid(_)));
         assert!(matches!(refused("a{1000}{1000}"), PatternError::Invalid(_)));
+        assert_eq!(refused(""), PatternError::Empty);
         assert_eq!(refused(&"a".repeat(201)), PatternError::TooLong);
         assert_eq!(Pattern::new(&"é".repeat(200)).unwrap().as_str().len(), 400);
     }
