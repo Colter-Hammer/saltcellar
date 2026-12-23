@@ -2,7 +2,7 @@ import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent } from 'vue'
-import { usePayeeEdits, useSetReviewMode } from './payees'
+import { usePayeeAliases, usePayeeEdits, useSetReviewMode } from './payees'
 import { usePayees } from './transactions'
 
 afterEach(() => {
@@ -96,5 +96,21 @@ describe('usePayeeEdits', () => {
     ])
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['transactions'] })
     expect(invalidate).toHaveBeenCalledTimes(9)
+  })
+})
+
+describe('usePayeeAliases', () => {
+  it('reads a payee’s spellings', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (request: Request) =>
+        new URL(request.url).pathname === '/api/v1/payees/7/aliases'
+          ? Response.json({ aliases: ['demo stall'] })
+          : new Response(null, { status: 404 }),
+      ),
+    )
+    const aliases = inSetup(() => usePayeeAliases(7), new QueryClient())
+    await flushPromises()
+    expect(aliases.data.value).toEqual(['demo stall'])
   })
 })
