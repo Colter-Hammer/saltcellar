@@ -166,7 +166,9 @@ def public_authors() -> set[str]:
     """Every `Name <email>` that authors a commit on origin/main; empty when there's no such ref."""
     if not git("for-each-ref", PUBLIC_REF):
         return set()
-    return set(git("log", "--format=%an <%ae>", PUBLIC_REF).decode(errors="replace").splitlines())
+    # A local replace ref could put an author there that was never pushed.
+    log = ["--no-replace-objects", "log", "--encoding=UTF-8", "--format=%an <%ae>", PUBLIC_REF]
+    return set(git(*log).decode(errors="replace").splitlines())
 
 
 def blank_public_co_authors(body: str, public: set[str]) -> str:
@@ -181,7 +183,7 @@ def blank_public_co_authors(body: str, public: set[str]) -> str:
 def messages_in(scope: str) -> list[tuple[str, str]]:
     if scope == "staged":
         return []
-    out = git("log", "-z", "--format=%H%n%B", *revs_for(scope)).decode(errors="replace")
+    out = git("log", "-z", "--encoding=UTF-8", "--format=%H%n%B", *revs_for(scope)).decode(errors="replace")
     public = public_authors()
     messages = []
     for entry in filter(None, out.split("\0")):
