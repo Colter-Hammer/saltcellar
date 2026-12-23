@@ -83,7 +83,8 @@ const MATCHED: &str = "(SELECT transaction_id FROM import_batch_rows
    WHERE batch_id = ?1 AND outcome = 'matched' AND prior_fields IS NOT NULL)";
 
 /// Undoes a batch in one database transaction: deletes the rows it inserted with their split
-/// lines, tags and transfers, restores `prior_fields` on the rows it matched, clears the bank
+/// lines, tags and transfers, restores `prior_fields` on the rows it matched (except what a person
+/// set since), clears the bank
 /// categories it set, deletes the accounts it created that have no rows left, the payees and tags
 /// its rows used that nothing else uses *(agent for tags)*, and marks it undone. Categories stay.
 /// Rows sync has adopted since (`source = 'provider'`) stay, as the bank's own.
@@ -193,7 +194,10 @@ pub async fn undo_import(
 }
 
 /// The rows the batch matched get back what it filled: their category and how and why it was
-/// set, notes and payee, without the split lines and tags it added.
+/// set, notes and payee, without the split lines and tags it added. What a person set stays
+/// *(agent)*: a payee, memo or tags flagged as edited, and a category (with its split lines) that
+/// is `categorized_by = 'user'`. One set before the import was never filled over, so keeping it
+/// changes nothing.
 async fn restore_matched(
     tx: &mut sqlx::SqliteConnection,
     batch_id: i64,
@@ -202,7 +206,8 @@ async fn restore_matched(
         "DELETE FROM transaction_splits WHERE transaction_id IN (
            SELECT transaction_id FROM import_batch_rows
            WHERE batch_id = ? AND outcome = 'matched'
-             AND json_extract(prior_fields, '$.split_added') = 1)",
+             AND json_extract(prior_fields, '$.split_added') = 1)
+           AND transaction_id NOT IN (SELECT id FROM transactions WHERE categorized_by = 'user')",
         batch_id
     )
     .execute(&mut *tx)
@@ -212,18 +217,27 @@ async fn restore_matched(
            SELECT 1 FROM import_batch_rows ib, json_each(ib.prior_fields, '$.tags_added') added
            WHERE ib.batch_id = ? AND ib.outcome = 'matched' AND ib.prior_fields IS NOT NULL
              AND ib.transaction_id = transaction_tags.transaction_id
-             AND added.value = transaction_tags.tag_id)",
+             AND added.value = transaction_tags.tag_id)
+           AND transaction_id NOT IN (SELECT id FROM transactions WHERE tags_edited)",
         batch_id
     )
     .execute(&mut *tx)
     .await?;
     sqlx::query(
         "UPDATE transactions SET
-           category_id = json_extract(ib.prior_fields, '$.category_id'),
-           categorized_by = json_extract(ib.prior_fields, '$.categorized_by'),
-           categorization_reason = json_extract(ib.prior_fields, '$.categorization_reason'),
-           memo = json_extract(ib.prior_fields, '$.memo'),
-           payee_id = json_extract(ib.prior_fields, '$.payee_id')
+           category_id = CASE WHEN transactions.categorized_by IS 'user'
+             THEN transactions.category_id
+             ELSE json_extract(ib.prior_fields, '$.category_id') END,
+           categorized_by = CASE WHEN transactions.categorized_by IS 'user'
+             THEN transactions.categorized_by
+             ELSE json_extract(ib.prior_fields, '$.categorized_by') END,
+           categorization_reason = CASE WHEN transactions.categorized_by IS 'user'
+             THEN transactions.categorization_reason
+             ELSE json_extract(ib.prior_fields, '$.categorization_reason') END,
+           memo = CASE WHEN transactions.memo_edited THEN transactions.memo
+             ELSE json_extract(ib.prior_fields, '$.memo') END,
+           payee_id = CASE WHEN transactions.payee_edited THEN transactions.payee_id
+             ELSE json_extract(ib.prior_fields, '$.payee_id') END
          FROM import_batch_rows ib
          WHERE ib.batch_id = ?1 AND ib.transaction_id = transactions.id
            AND ib.outcome = 'matched' AND ib.prior_fields IS NOT NULL",
@@ -269,7 +283,8 @@ async fn clear_bank_categories(
 }
 
 /// The payees and tags a batch's rows used (the inserted ones, and those it gave matched rows), to
-/// tidy once the rows are gone or have theirs back.
+/// tidy once the rows are gone or have theirs back. A payee a person picked for a row is never one
+/// of them, even when the row goes *(agent)*.
 struct Used {
     payees: Vec<i64>,
     tags: Vec<i64>,
@@ -278,8 +293,12 @@ struct Used {
 impl Used {
     async fn of(tx: &mut sqlx::SqliteConnection, batch_id: i64) -> Result<Used, sqlx::Error> {
         let payees = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "SELECT DISTINCT payee_id FROM transactions
-             WHERE payee_id IS NOT NULL AND (id IN {INSERTED} OR id IN {MATCHED})"
+            "SELECT id FROM payees WHERE id IN
+               (SELECT payee_id FROM transactions WHERE id IN {INSERTED} OR id IN {MATCHED}
+                UNION SELECT json_extract(prior_fields, '$.filled_payee_id') FROM import_batch_rows
+                      WHERE batch_id = ?1 AND outcome = 'matched')
+             AND id NOT IN (SELECT payee_id FROM transactions
+                            WHERE payee_edited AND payee_id IS NOT NULL)"
         )))
         .bind(batch_id)
         .fetch_all(&mut *tx)

@@ -167,7 +167,7 @@ Details *(agent)*: the screen is `/undecided` (the open row is in the address, `
 Lists import batches (date, format, file, who, rows added / matched). **Undo** on an active batch:
 
 - Asks first if any of its rows were edited since.
-- Deletes the rows it inserted (and their splits, tags and transfers), restores fields it filled on matched rows, and marks the batch undone.
+- Deletes the rows it inserted (and their splits, tags and transfers), restores fields it filled on matched rows (keeping what a person set since, see [M3](m3-categorization-review.md#transactions-editing-arrives) *(agent)*), and marks the batch undone.
 - Deletes accounts the batch created if they have no rows left, and payees left with no transactions *(agent)*. Categories created with + New category stay.
 - Never deletes rows that bank sync has since taken over (milestone 2).
 

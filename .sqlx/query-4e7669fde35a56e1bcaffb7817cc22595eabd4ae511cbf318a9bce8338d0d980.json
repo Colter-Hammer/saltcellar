@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT account_id, external_id, payee_id, memo,\n             exclude_from_budget AS \"excluded!: bool\",\n             memo_edited AS \"memo_edited!: bool\", tags_edited AS \"tags_edited!: bool\"\n           FROM transactions WHERE id = ?",
+  "query": "SELECT account_id, external_id, payee_id, memo,\n             exclude_from_budget AS \"excluded!: bool\",\n             payee_edited AS \"payee_edited!: bool\", memo_edited AS \"memo_edited!: bool\",\n             tags_edited AS \"tags_edited!: bool\"\n           FROM transactions WHERE id = ?",
   "describe": {
     "columns": [
       {
@@ -59,8 +59,19 @@
         }
       },
       {
-        "name": "memo_edited!: bool",
+        "name": "payee_edited!: bool",
         "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "payee_edited"
+          }
+        }
+      },
+      {
+        "name": "memo_edited!: bool",
+        "ordinal": 6,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -71,7 +82,7 @@
       },
       {
         "name": "tags_edited!: bool",
-        "ordinal": 6,
+        "ordinal": 7,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -91,8 +102,9 @@
       true,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "01668c32b96ecbb437605989446f29ef01d9d7ecc211dfb07d5f853e14f858f5"
+  "hash": "4e7669fde35a56e1bcaffb7817cc22595eabd4ae511cbf318a9bce8338d0d980"
 }

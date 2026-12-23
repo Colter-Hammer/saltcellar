@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT t.account_id, t.date, t.amount_minor, t.memo,\n             t.exclude_from_budget AS \"excluded!: bool\", p.name AS \"payee?\",\n             (t.source = 'manual' AND t.external_id IS NULL) AS \"manual!: bool\"\n           FROM transactions t LEFT JOIN payees p ON p.id = t.payee_id\n           WHERE t.id = ?",
+  "query": "SELECT account_id, date, amount_minor, memo, payee_id,\n             exclude_from_budget AS \"excluded!: bool\",\n             (source = 'manual' AND external_id IS NULL) AS \"manual!: bool\"\n           FROM transactions WHERE id = ?",
   "describe": {
     "columns": [
       {
@@ -48,24 +48,24 @@
         }
       },
       {
-        "name": "excluded!: bool",
+        "name": "payee_id",
         "ordinal": 4,
         "type_info": "Integer",
         "origin": {
           "Table": {
             "table": "transactions",
-            "name": "exclude_from_budget"
+            "name": "payee_id"
           }
         }
       },
       {
-        "name": "payee?",
+        "name": "excluded!: bool",
         "ordinal": 5,
-        "type_info": "Text",
+        "type_info": "Integer",
         "origin": {
           "Table": {
-            "table": "payees",
-            "name": "name"
+            "table": "transactions",
+            "name": "exclude_from_budget"
           }
         }
       },
@@ -84,10 +84,10 @@
       false,
       false,
       true,
-      false,
       true,
+      false,
       false
     ]
   },
-  "hash": "5adf20d90c294fc5d404b8474a60972ef55880485daf75a04ec1addef6dc66d5"
+  "hash": "6f1a57395da5119210d812314245d9ec0e3509a2926bb57044679f406ec5e287"
 }

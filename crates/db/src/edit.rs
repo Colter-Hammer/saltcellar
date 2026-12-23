@@ -23,11 +23,10 @@ pub async fn edit_transaction(
 ) -> Result<bool, Error> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let Some(had) = sqlx::query!(
-        r#"SELECT t.account_id, t.date, t.amount_minor, t.memo,
-             t.exclude_from_budget AS "excluded!: bool", p.name AS "payee?",
-             (t.source = 'manual' AND t.external_id IS NULL) AS "manual!: bool"
-           FROM transactions t LEFT JOIN payees p ON p.id = t.payee_id
-           WHERE t.id = ?"#,
+        r#"SELECT account_id, date, amount_minor, memo, payee_id,
+             exclude_from_budget AS "excluded!: bool",
+             (source = 'manual' AND external_id IS NULL) AS "manual!: bool"
+           FROM transactions WHERE id = ?"#,
         id
     )
     .fetch_optional(&mut *tx)
@@ -37,42 +36,43 @@ pub async fn edit_transaction(
     };
     let mut changed = false;
 
-    if let Some(name) = &details.payee
-        && name != had.payee.as_deref().unwrap_or("")
-    {
+    if let Some(name) = &details.payee {
         let payee = match name.as_str() {
             "" => None,
             name => Some(crate::manual::payee_id(&mut tx, name).await?),
         };
-        sqlx::query!(
-            "UPDATE transactions SET payee_id = ? WHERE id = ?",
-            payee,
-            id
-        )
-        .execute(&mut *tx)
-        .await?;
-        // A manual row has no bank text: the payee stands in for it.
-        if had.manual {
-            let date: Date = had.date.parse().map_err(|_| Error::Unreadable {
-                what: "a date",
-                value: had.date.clone(),
-            })?;
-            let key = domain::import::dedupe_key(
-                had.account_id,
-                date,
-                Money::from_minor(had.amount_minor),
-                name,
-            );
+        // Compared by id: a name that finds the payee the row has changes nothing.
+        if payee != had.payee_id {
             sqlx::query!(
-                "UPDATE transactions SET raw_description = ?, dedupe_key = ? WHERE id = ?",
-                name,
-                key,
+                "UPDATE transactions SET payee_id = ?, payee_edited = 1 WHERE id = ?",
+                payee,
                 id
             )
             .execute(&mut *tx)
             .await?;
+            // A manual row has no bank text: the payee stands in for it.
+            if had.manual {
+                let date: Date = had.date.parse().map_err(|_| Error::Unreadable {
+                    what: "a date",
+                    value: had.date.clone(),
+                })?;
+                let key = domain::import::dedupe_key(
+                    had.account_id,
+                    date,
+                    Money::from_minor(had.amount_minor),
+                    name,
+                );
+                sqlx::query!(
+                    "UPDATE transactions SET raw_description = ?, dedupe_key = ? WHERE id = ?",
+                    name,
+                    key,
+                    id
+                )
+                .execute(&mut *tx)
+                .await?;
+            }
+            changed = true;
         }
-        changed = true;
     }
 
     if let Some(memo) = &details.memo
@@ -92,6 +92,9 @@ pub async fn edit_transaction(
     if let Some(tags) = &details.tags
         && set_tags(&mut tx, id, tags).await?
     {
+        sqlx::query!("UPDATE transactions SET tags_edited = 1 WHERE id = ?", id)
+            .execute(&mut *tx)
+            .await?;
         changed = true;
     }
 
@@ -124,7 +127,7 @@ pub async fn edit_transaction(
 }
 
 /// Makes row `id`'s tags exactly `tags`; false when they already are.
-async fn set_tags(
+pub(crate) async fn set_tags(
     tx: &mut SqliteConnection,
     id: i64,
     tags: &[String],
@@ -161,9 +164,6 @@ async fn set_tags(
         .execute(&mut *tx)
         .await?;
     }
-    sqlx::query!("UPDATE transactions SET tags_edited = 1 WHERE id = ?", id)
-        .execute(&mut *tx)
-        .await?;
     Ok(true)
 }
 

@@ -3,7 +3,8 @@
 //! accounts and rows carry the fake Bridge's ids, so a sync then an import (or an import then a
 //! sync) keeps one copy of each row.
 
-use axum::http::StatusCode;
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
 use serde_json::{Value, json};
 use simplefin_fake::Scenario;
 
@@ -281,4 +282,91 @@ async fn a_second_import_adds_nothing_and_undo_restores_the_synced_rows_exactly(
         assert_eq!(status, StatusCode::OK, "{body}");
     }
     assert_eq!(rows(&app, checking).await, before);
+}
+
+/// `(payee, memo, category, tags)` of one row.
+async fn details(app: &App, id: i64) -> Value {
+    let uri = format!("/api/v1/transactions/{id}");
+    let (status, row) = send(app.router.clone(), with(&app.cookie, super::get(&uri))).await;
+    assert_eq!(status, StatusCode::OK, "{row}");
+    json!([row["payee"], row["memo"], row["category_id"], row["tags"]])
+}
+
+async fn change(app: &App, method: &str, uri: &str, body: Value) {
+    let request = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let (status, body) = send(app.router.clone(), with(&app.cookie, request)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+#[tokio::test]
+async fn undoing_an_import_leaves_what_a_person_set_since_and_so_does_importing_again() {
+    let (_server, app) = claimed_app(Scenario::Steady).await;
+    let checking = synced(&app).await;
+    let goes_to = categories(&app).await;
+    let id = async |external: &str| -> i64 {
+        sqlx::query_scalar("SELECT id FROM transactions WHERE external_id = ?")
+            .bind(external)
+            .fetch_one(&app.pool)
+            .await
+            .unwrap()
+    };
+    let grocer = id("TRN-demo-groc-1").await;
+    let rent = id("TRN-demo-rent-1").await;
+    let untouched = [details(&app, grocer).await, details(&app, rent).await];
+    let import = async || {
+        let plan = overlap_plan(&app).await;
+        let body = json!({ "file_name": "overlap.zip", "accounts": as_started(&plan),
+            "categories": goes_to });
+        let (status, done) = commit(&app, plan["id"].as_str().unwrap(), &body).await;
+        assert_eq!(status, StatusCode::CREATED, "{done}");
+        done["batch_id"].clone()
+    };
+    let batch = import().await;
+
+    // The grocer row gets every detail by hand, and one of the file's older rows a new payee.
+    let uri = format!("/api/v1/transactions/{grocer}");
+    let body = json!({ "payee": "My Grocer", "memo": "", "tags": ["mine"] });
+    change(&app, "PATCH", &uri, body).await;
+    change(
+        &app,
+        "PUT",
+        &format!("{uri}/category"),
+        json!({ "category_id": 85 }),
+    )
+    .await;
+    let older: i64 = sqlx::query_scalar(
+        "SELECT id FROM transactions WHERE account_id = ? AND source = 'import' LIMIT 1",
+    )
+    .bind(checking)
+    .fetch_one(&app.pool)
+    .await
+    .unwrap();
+    let uri = format!("/api/v1/transactions/{older}");
+    change(&app, "PATCH", &uri, json!({ "payee": "My Old Shop" })).await;
+    let mine = details(&app, grocer).await;
+    assert_eq!(mine, json!(["My Grocer", null, 85, ["mine"]]));
+
+    let uri = format!("/api/v1/imports/{batch}/undo");
+    change(&app, "POST", &uri, json!({ "confirm": true })).await;
+    assert_eq!(details(&app, grocer).await, mine);
+    // A row nobody edited is exactly as it was.
+    assert_eq!(details(&app, rent).await, untouched[1]);
+    assert_ne!(untouched[0], mine);
+    // The payee picked for a row the undo deleted stays; the one the import had filled on the
+    // repointed row goes.
+    let names: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM payees WHERE name IN ('My Old Shop', 'Neighbourhood Grocer')",
+    )
+    .fetch_all(&app.pool)
+    .await
+    .unwrap();
+    assert_eq!(names, ["My Old Shop"]);
+
+    import().await;
+    assert_eq!(details(&app, grocer).await, mine);
 }

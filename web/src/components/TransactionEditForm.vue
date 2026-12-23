@@ -23,14 +23,17 @@ const setCategory = useSetCategory()
 const edit = useEditTransaction()
 const payees = usePayees()
 
-/** What the row has now, as the fields show it. */
-const current = computed(() => ({
-  category: String(props.transaction.category_id ?? ''),
-  payee: props.transaction.payee ?? '',
-  memo: props.transaction.memo ?? '',
-  tags: props.transaction.tags.join(' '),
-  excluded: props.transaction.excluded,
-}))
+/** A row's values, as the fields show them. */
+function fieldsOf(row: Transaction) {
+  return {
+    category: String(row.category_id ?? ''),
+    payee: row.payee ?? '',
+    memo: row.memo ?? '',
+    tags: row.tags.join(' '),
+    excluded: row.excluded,
+  }
+}
+const current = computed(() => fieldsOf(props.transaction))
 const fields = ref({ ...current.value })
 // A field follows the row when the row's value changes, keeping what's typed in the others.
 for (const key of ['category', 'payee', 'memo', 'tags', 'excluded'] as const) {
@@ -38,6 +41,16 @@ for (const key of ['category', 'payee', 'memo', 'tags', 'excluded'] as const) {
     () => current.value[key],
     (value) => Object.assign(fields.value, { [key]: value }),
   )
+}
+
+/**
+ * After a save, shows what the row has, even where the server kept a value as it was, which the
+ * watchers above never see. A field typed in since `sent` keeps what's typed.
+ */
+function reset(sent: typeof fields.value, saved: typeof fields.value) {
+  for (const key of ['category', 'payee', 'memo', 'tags', 'excluded'] as const) {
+    if (fields.value[key] === sent[key]) Object.assign(fields.value, { [key]: saved[key] })
+  }
 }
 
 const editable = computed(
@@ -51,7 +64,7 @@ const change = computed<TransactionChange>(() => {
   const names = splitTags(tags).map((tag) => tag.replace(/^#/, ''))
   const same = [...new Set(names)].sort().join(' ') === [...props.transaction.tags].sort().join(' ')
   return {
-    ...(payee.trim() !== current.value.payee && { payee: payee.trim() }),
+    ...(payee.trim() !== current.value.payee.trim() && { payee: payee.trim() }),
     ...(memo.trim() !== current.value.memo.trim() && { memo: memo.trim() }),
     ...(!same && { tags: names }),
     ...(excluded !== current.value.excluded && { excluded }),
@@ -69,11 +82,16 @@ async function save() {
   const { id } = props.transaction
   // The details go first: they're what can be refused for how they're typed.
   const category = categoryChanged.value ? Number(fields.value.category) : undefined
+  const sent = { ...fields.value }
   try {
+    let saved: Transaction | undefined
     if (Object.keys(change.value).length > 0) {
-      await edit.mutateAsync({ id, change: change.value })
+      saved = await edit.mutateAsync({ id, change: change.value })
     }
-    if (category !== undefined) await setCategory.mutateAsync({ id, categoryId: category })
+    if (category !== undefined) {
+      saved = await setCategory.mutateAsync({ id, categoryId: category })
+    }
+    if (saved) reset(sent, fieldsOf(saved))
   } catch (error) {
     if (error instanceof ApiError && error.code === 'validation_failed') errors.value = error.fields
     failure.value = error instanceof ApiError ? error.message : 'Something went wrong.'

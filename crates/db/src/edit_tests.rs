@@ -96,3 +96,78 @@ async fn a_manual_rows_payee_stands_in_for_its_bank_text() {
     let row = crate::transaction(&pool, 3).await.unwrap().unwrap().row;
     assert_eq!((row.payee, row.raw_description.as_str()), (None, ""));
 }
+
+/// `(payee_edited, memo_edited, tags_edited)` of row `id`.
+async fn edited(pool: &SqlitePool, id: i64) -> (bool, bool, bool) {
+    sqlx::query_as("SELECT payee_edited, memo_edited, tags_edited FROM transactions WHERE id = ?")
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_name_that_finds_the_rows_own_payee_leaves_it_unedited() {
+    let (_dir, pool) = ledger().await;
+    let details = Details {
+        payee: Some("Corner Market".to_owned()),
+        ..Details::default()
+    };
+    edit(&pool, 1, details).await;
+    assert_eq!(edited(&pool, 1).await, (false, false, false));
+    let by: Option<i64> = sqlx::query_scalar("SELECT updated_by FROM transactions WHERE id = 1")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(by, None);
+}
+
+#[tokio::test]
+async fn editing_a_manual_row_flags_only_what_changed_and_clears_no_flag() {
+    let (_dir, pool) = ledger().await;
+    sqlx::query(
+        "INSERT INTO category_groups (id, name) VALUES (1, 'Food');
+         INSERT INTO categories (id, group_id, name) VALUES (1, 1, 'Groceries');",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let entry = |payee: &str, memo: Option<&str>, tags: &[&str]| domain::manual::Entry {
+        account_id: 1,
+        date: "2026-01-04".parse().unwrap(),
+        amount: domain::Money::from_minor(-400),
+        payee: Some(payee.to_owned()),
+        lands: domain::manual::Lands::Category(1),
+        memo: memo.map(str::to_owned),
+        tags: tags.iter().map(|&tag| tag.to_owned()).collect(),
+    };
+    let author = crate::Author {
+        user_id: 1,
+        display_name: "Alex",
+        at: "2026-03-01T12:00:00Z".parse().unwrap(),
+    };
+    let save = async |entry: domain::manual::Entry| {
+        crate::update_manual_transaction(&pool, 3, &entry, &author)
+            .await
+            .unwrap();
+        edited(&pool, 3).await
+    };
+    // Only the amount changes.
+    assert_eq!(
+        save(entry("Corner Market", None, &[])).await,
+        (false, false, false)
+    );
+    assert_eq!(
+        save(entry("Corner Market", Some("lunch"), &[])).await,
+        (false, true, false)
+    );
+    assert_eq!(
+        save(entry("Fake Bakery", Some("lunch"), &["trip"])).await,
+        (true, true, true)
+    );
+    // Nothing changes: the flags stay.
+    assert_eq!(
+        save(entry("Fake Bakery", Some("lunch"), &["trip"])).await,
+        (true, true, true)
+    );
+}

@@ -9,7 +9,8 @@
 //! Merging *(agent)*: the flagged row, the newer one with the bank's id and amount, survives. It
 //! takes the household's fields from the row it points at (category or split lines or transfer,
 //! payee, memo, tags, exclude-from-budget), and that row is deleted; a bank id it had goes into
-//! `deleted_bank_rows`, so sync never brings it back. Split lines that no longer add up flag the
+//! `deleted_bank_rows`, so sync never brings it back. A payee, memo or tags a person set on only
+//! one of the two is that row's, even cleared. Split lines that no longer add up flag the
 //! survivor `amount_changed_split`. Another row flagged a possible duplicate of the deleted one
 //! points at the oldest other row it could be instead (same account, amount and status, dated
 //! within 3 days, a similar description, not itself a new possible duplicate), so two rows
@@ -141,18 +142,30 @@ async fn merge(
     let from = sqlx::query!(
         r#"SELECT account_id, external_id, payee_id, memo,
              exclude_from_budget AS "excluded!: bool",
-             memo_edited AS "memo_edited!: bool", tags_edited AS "tags_edited!: bool"
+             payee_edited AS "payee_edited!: bool", memo_edited AS "memo_edited!: bool",
+             tags_edited AS "tags_edited!: bool"
            FROM transactions WHERE id = ?"#,
         other
     )
     .fetch_one(&mut **tx)
     .await?;
     take_category(tx, survivor, other).await?;
+    // Tags set on only one of the two replace the other's; otherwise they're combined.
+    sqlx::query!(
+        "DELETE FROM transaction_tags WHERE transaction_id = ?1 AND ?2
+           AND NOT (SELECT tags_edited FROM transactions WHERE id = ?1)",
+        survivor,
+        from.tags_edited
+    )
+    .execute(&mut **tx)
+    .await?;
     sqlx::query!(
         "INSERT OR IGNORE INTO transaction_tags (transaction_id, tag_id)
-         SELECT ?, tag_id FROM transaction_tags WHERE transaction_id = ?",
+         SELECT ?1, tag_id FROM transaction_tags WHERE transaction_id = ?2
+           AND (?3 OR NOT (SELECT tags_edited FROM transactions WHERE id = ?1))",
         survivor,
-        other
+        other,
+        from.tags_edited
     )
     .execute(&mut **tx)
     .await?;
@@ -173,9 +186,13 @@ async fn merge(
     crate::synced_rows::remove(tx, other).await?;
     sqlx::query!(
         "UPDATE transactions
-         SET payee_id = coalesce(?1, payee_id), memo = coalesce(?2, memo),
+         SET payee_id = CASE WHEN payee_edited = ?9 THEN coalesce(?1, payee_id)
+               WHEN ?9 THEN ?1 ELSE payee_id END,
+             memo = CASE WHEN memo_edited = ?7 THEN coalesce(?2, memo)
+               WHEN ?7 THEN ?2 ELSE memo END,
              exclude_from_budget = max(exclude_from_budget, ?3),
-             memo_edited = max(memo_edited, ?7), tags_edited = max(tags_edited, ?8),
+             payee_edited = max(payee_edited, ?9), memo_edited = max(memo_edited, ?7),
+             tags_edited = max(tags_edited, ?8),
              possible_duplicate_of = NULL,
              sync_flag = CASE
                WHEN EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = ?6)
@@ -191,7 +208,8 @@ async fn merge(
         user_id,
         survivor,
         from.memo_edited,
-        from.tags_edited
+        from.tags_edited,
+        from.payee_edited
     )
     .execute(&mut **tx)
     .await?;
@@ -436,3 +454,7 @@ pub async fn set_splits(
     tx.commit().await?;
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "sync_flags_tests.rs"]
+mod tests;

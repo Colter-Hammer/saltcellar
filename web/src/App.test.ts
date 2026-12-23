@@ -329,7 +329,8 @@ async function transactions(request: Request, path: string): Promise<Response> {
       return invalid({ tags: 'Use letters, digits, - and _ in a tag.' })
     }
     server.edits.push({ id: changing.id, ...change })
-    Object.assign(changing, change)
+    // BAKERY stands for a name that finds the payee the row has already, so it stays as it was.
+    Object.assign(changing, change, change.payee === 'BAKERY' && { payee: changing.payee })
     return Response.json(changing)
   }
   const excluding = server.transactions.find(
@@ -2402,6 +2403,37 @@ describe('From Actual, undecided', () => {
     await vi.waitFor(() => {
       expect(save().disabled).toBe(true)
     })
+  })
+
+  it("shows the saved row's values after a save, whatever was typed", async () => {
+    server.transactions = [{ ...row(2, 'Bakery', -500), memo: null }]
+    const { wrapper } = await open('/transactions/2')
+    const form = wrapper.get('aside form')
+    await form.get('#change-payee').setValue('BAKERY')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(form.get<HTMLInputElement>('#change-payee').element.value).toBe('Bakery')
+    expect(form.get<HTMLButtonElement>('button[type=submit]').element.disabled).toBe(true)
+  })
+
+  it('keeps what is typed while a save is on its way', async () => {
+    server.transactions = [{ ...row(2, 'Bakery', -500), memo: null }]
+    const { wrapper } = await open('/transactions/2')
+    const form = wrapper.get('aside form')
+    await form.get('#change-memo').setValue('buns')
+    await form.trigger('submit')
+    await form.get('#change-tags').setValue('gift')
+    await flushPromises()
+    expect(form.get<HTMLInputElement>('#change-tags').element.value).toBe('gift')
+    expect(form.get<HTMLInputElement>('#change-memo').element.value).toBe('buns')
+  })
+
+  it("doesn't take a payee stored with spaces around it for a change", async () => {
+    server.transactions = [{ ...row(2, ' Bakery ', -500), memo: null }]
+    const { wrapper } = await open('/transactions/2')
+    expect(wrapper.get<HTMLButtonElement>('aside form button[type=submit]').element.disabled).toBe(
+      true,
+    )
   })
 
   it('shows a refused tag beside the field', async () => {
