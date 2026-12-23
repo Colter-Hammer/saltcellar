@@ -173,3 +173,62 @@ async fn only_manual_rows_can_be_edited_or_deleted() {
     let (_, row) = call(&app, "GET", "/api/v1/transactions/40", &Value::Null).await;
     assert_eq!(row["manual"], false);
 }
+
+/// Every feedback row: the category before, who had set it, and the category after.
+async fn feedback(app: &App) -> Vec<(Option<i64>, Option<String>, Option<i64>)> {
+    sqlx::query_as(
+        "SELECT previous_category_id, previous_by, final_category_id
+         FROM categorization_feedback ORDER BY id",
+    )
+    .fetch_all(&app.pool)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn changing_a_category_marks_it_the_persons_and_records_it_once() {
+    let app = ledger().await;
+    let (_, row) = call(&app, "POST", "/api/v1/transactions", &groceries()).await;
+    assert_eq!(feedback(&app).await, [], "entering a row is no change");
+    let uri = format!("/api/v1/transactions/{}/category", row["id"]);
+
+    let dining = json!({ "category_id": 2 });
+    for _ in 0..2 {
+        let (status, changed) = call(&app, "PUT", &uri, &dining).await;
+        assert_eq!(status, StatusCode::OK, "{changed}");
+        assert_eq!(changed["category"], "Dining out");
+        assert_eq!(changed["categorization_reason"], "Set by Sam");
+    }
+    let user = Some("user".to_owned());
+    assert_eq!(feedback(&app).await, [(Some(1), user.clone(), Some(2))]);
+
+    // Editing the whole manual row records its category change too.
+    let edit = format!("/api/v1/transactions/{}", row["id"]);
+    let (status, body) = call(&app, "PUT", &edit, &groceries()).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        feedback(&app).await,
+        [(Some(1), user.clone(), Some(2)), (Some(2), user, Some(1))]
+    );
+}
+
+#[tokio::test]
+async fn a_category_cant_be_set_on_a_transfer_or_from_nothing() {
+    let app = ledger().await;
+    let mut body = groceries();
+    body["category_id"] = Value::Null;
+    body["transfer_account_id"] = json!(2);
+    let (status, leg) = call(&app, "POST", "/api/v1/transactions", &body).await;
+    assert_eq!(status, StatusCode::CREATED, "{leg}");
+    let uri = format!("/api/v1/transactions/{}/category", leg["id"]);
+    let (status, error) = call(&app, "PUT", &uri, &json!({ "category_id": 1 })).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["error"]["code"], "transfer_leg");
+
+    let (status, _) = call(&app, "PUT", &uri, &json!({ "category_id": 9 })).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let missing = "/api/v1/transactions/99/category";
+    let (status, _) = call(&app, "PUT", missing, &json!({ "category_id": 1 })).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(feedback(&app).await, []);
+}

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // A transaction in full (docs/spec/m1-ledger-import.md#transactions): what the list shows, plus
 // what the bank sent, the split lines, memo, status, source, how it got its category and the
-// import it came in with. A From Actual, undecided row gets a category picker
-// (docs/spec/m1-ledger-import.md#from-actual-undecided). A manual row no bank row has adopted
+// import it came in with. What a person can change in any row, its category, is edited in
+// TransactionEditForm (docs/spec/m3-categorization-review.md#transactions-editing-arrives). A manual row no bank row has adopted
 // carries the manual badge, and Edit (the entry form, in place of the details) and Delete, which
 // is immediate: the screen offers Undo (docs/spec/m2-bank-data.md#manual-entry). A row from the
 // bank can be deleted too, after a warning that suggests excluding it from budgets instead; its
@@ -11,12 +11,11 @@
 import { computed, ref, watch } from 'vue'
 import { ApiError } from '@/api/client'
 import { type ManualEntry, useManualEdits, useTransaction } from '@/api/transactions'
-import { useDecide } from '@/api/undecided'
-import CategoryPicker from '@/components/CategoryPicker.vue'
 import GroupMark from '@/components/GroupMark.vue'
 import ManualEntryForm from '@/components/ManualEntryForm.vue'
 import Money from '@/components/Money.vue'
 import SyncFlagPanel from '@/components/SyncFlagPanel.vue'
+import TransactionEditForm from '@/components/TransactionEditForm.vue'
 import { formatDate, useFormatting } from '@/lib/format'
 import { type EntryErrors, entryOf, fieldsOf } from '@/lib/manual'
 import { flagBadge } from '@/lib/syncFlags'
@@ -35,20 +34,7 @@ const transaction = computed(() => query.data.value)
 // Not seen at the bank: its flag's panel has the Delete.
 const notSeen = computed(() => transaction.value?.sync_flag === 'not_seen_at_bank')
 
-const decide = useDecide()
-const chosen = ref('')
 const failure = ref('')
-
-async function setCategory() {
-  failure.value = ''
-  try {
-    await decide.one.mutateAsync({ id: props.id, categoryId: Number(chosen.value) })
-    chosen.value = ''
-  } catch (error) {
-    failure.value = error instanceof ApiError ? error.message : 'Something went wrong.'
-  }
-}
-
 const manual = useManualEdits()
 const editing = ref(false)
 const saving = ref(false)
@@ -227,6 +213,7 @@ const batch = computed(() => {
           </button>
         </div>
       </section>
+      <TransactionEditForm :key="transaction.id" :transaction="transaction" />
       <dl aria-label="Details" class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
         <dt class="text-muted-foreground">Date</dt>
         <dd>{{ formatDate(transaction.date, formatting) }}</dd>
@@ -282,21 +269,6 @@ const batch = computed(() => {
         <dt class="text-muted-foreground">Import</dt>
         <dd>{{ batch }}</dd>
       </dl>
-      <form
-        v-if="transaction.undecided"
-        aria-label="Set the category"
-        class="flex flex-wrap items-center gap-2"
-        @submit.prevent="setCategory"
-      >
-        <CategoryPicker v-model="chosen" label="Category" placeholder="Choose a category…" />
-        <button
-          type="submit"
-          class="rounded-md bg-primary px-3 py-1 text-primary-foreground disabled:opacity-50"
-          :disabled="chosen === '' || decide.one.isPending.value"
-        >
-          Set category
-        </button>
-      </form>
     </template>
     <p v-if="failure" role="alert" class="w-full text-destructive">{{ failure }}</p>
   </div>

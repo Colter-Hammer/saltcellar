@@ -1,11 +1,12 @@
 //! From Actual, undecided (docs/spec/m1-ledger-import.md#from-actual-undecided): the imported rows
-//! whose Actual category was left on "Decide later", grouped by that category, and the one edit
-//! this milestone allows, giving them a category. A row is undecided while its import isn't undone
-//! and it has no category and no split lines.
+//! whose Actual category was left on "Decide later", grouped by that category, and giving a whole
+//! group its category. A row is undecided while its import isn't undone and it has no category and
+//! no split lines.
 
 use domain::Money;
 
-use crate::{Error, SqlitePool, stamp};
+use crate::categorize::{Decision, assign, category_exists};
+use crate::{Error, SqlitePool};
 
 /// The Actual category some undecided rows came in under.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,21 +49,11 @@ pub async fn undecided_groups(pool: &SqlitePool) -> Result<Vec<UndecidedGroup>, 
         .collect())
 }
 
-/// Who gave the category, and when.
-#[derive(Debug, Clone)]
-pub struct Decision<'a> {
-    pub category_id: i64,
-    pub user_id: i64,
-    /// The login's display name, for the reason "Set by <name>" *(agent)*.
-    pub display_name: &'a str,
-    pub at: jiff::Timestamp,
-}
-
 #[derive(Debug, thiserror::Error)]
 pub enum DecideError {
     #[error("there's no such category")]
     NoSuchCategory,
-    /// No such transaction, or it isn't (or is no longer) one of the undecided rows.
+    /// No undecided row is (still) waiting under that Actual category.
     #[error("there's no such undecided row")]
     NotUndecided,
     #[error(transparent)]
@@ -73,45 +64,6 @@ impl From<sqlx::Error> for DecideError {
     fn from(error: sqlx::Error) -> Self {
         DecideError::Db(Error::Sqlx(error))
     }
-}
-
-/// Gives undecided transaction `id` the category: `categorized_by = 'user'`, the reason "Set by
-/// <display name>".
-///
-/// # Errors
-/// [`DecideError::NoSuchCategory`], or [`DecideError::NotUndecided`] if the row isn't one of the
-/// undecided ones; either leaves everything as it was.
-pub async fn decide_row(
-    pool: &SqlitePool,
-    id: i64,
-    decision: &Decision<'_>,
-) -> Result<(), DecideError> {
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    check_category(&mut tx, decision.category_id).await?;
-    let (reason, at) = (reason(decision), stamp(decision.at));
-    let changed = sqlx::query!(
-        r#"UPDATE transactions
-           SET category_id = ?, categorized_by = 'user', categorization_reason = ?,
-               updated_at = ?, updated_by = ?
-           WHERE id = ? AND category_id IS NULL
-             AND id NOT IN (SELECT transaction_id FROM transaction_splits)
-             AND id IN (SELECT ib.transaction_id FROM import_batch_rows ib
-                          JOIN import_batches b ON b.id = ib.batch_id
-                        WHERE b.undone_at IS NULL AND ib.source_disposition = 'undecided')"#,
-        decision.category_id,
-        reason,
-        at,
-        decision.user_id,
-        id
-    )
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
-    if changed == 0 {
-        return Err(DecideError::NotUndecided);
-    }
-    tx.commit().await?;
-    Ok(())
 }
 
 /// Gives every undecided row that came in under the Actual category `actual_category` the
@@ -126,47 +78,27 @@ pub async fn decide_group(
     decision: &Decision<'_>,
 ) -> Result<u64, DecideError> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    check_category(&mut tx, decision.category_id).await?;
-    let (reason, at) = (reason(decision), stamp(decision.at));
-    let changed = sqlx::query!(
-        r#"UPDATE transactions
-           SET category_id = ?, categorized_by = 'user', categorization_reason = ?,
-               updated_at = ?, updated_by = ?
+    if !category_exists(&mut tx, decision.category_id).await? {
+        return Err(DecideError::NoSuchCategory);
+    }
+    let ids = sqlx::query_scalar!(
+        r#"SELECT id AS "id!: i64" FROM transactions
            WHERE category_id IS NULL
              AND id NOT IN (SELECT transaction_id FROM transaction_splits)
              AND id IN (SELECT ib.transaction_id FROM import_batch_rows ib
                           JOIN import_batches b ON b.id = ib.batch_id
                         WHERE b.undone_at IS NULL AND ib.source_disposition = 'undecided'
                           AND coalesce(ib.source_category, '') = ?)"#,
-        decision.category_id,
-        reason,
-        at,
-        decision.user_id,
         actual_category
     )
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
-    if changed == 0 {
+    .fetch_all(&mut *tx)
+    .await?;
+    if ids.is_empty() {
         return Err(DecideError::NotUndecided);
     }
+    for &id in &ids {
+        assign(&mut tx, id, decision).await?;
+    }
     tx.commit().await?;
-    Ok(changed)
-}
-
-fn reason(decision: &Decision<'_>) -> String {
-    format!("Set by {}", decision.display_name)
-}
-
-async fn check_category(
-    tx: &mut sqlx::SqliteConnection,
-    category_id: i64,
-) -> Result<(), DecideError> {
-    let found = sqlx::query_scalar!(
-        r#"SELECT id AS "id!: i64" FROM categories WHERE id = ?"#,
-        category_id
-    )
-    .fetch_optional(tx)
-    .await?;
-    found.map(|_| ()).ok_or(DecideError::NoSuchCategory)
+    Ok(ids.len() as u64)
 }

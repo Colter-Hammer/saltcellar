@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE transactions\n         SET category_id = ?, categorized_by = 'user', categorization_reason = ?,\n             updated_at = ?, updated_by = ?\n         WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "2f9cb92ba107eb55f7f0023a1c06bea8f138282b18d4cd68e6b3636de17b2f1d"
+}

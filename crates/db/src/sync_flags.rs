@@ -20,6 +20,7 @@ use domain::matching::similar_description;
 use domain::transactions::{SyncFlag, lines_add_up};
 use jiff::Timestamp;
 
+use crate::categorize::Had;
 use crate::{Error, SqlitePool, stamp};
 
 /// The household's answer to a row's sync flag.
@@ -413,6 +414,7 @@ pub async fn set_splits(
             .await?;
         }
     }
+    let had = Had::read(&mut tx, id).await?;
     sqlx::query!(
         "UPDATE transactions
          SET category_id = ?, categorized_by = 'user',
@@ -426,6 +428,7 @@ pub async fn set_splits(
     )
     .execute(&mut *tx)
     .await?;
+    had.record(&mut tx, id, single, user_id, &at).await?;
     tx.commit().await?;
     Ok(())
 }

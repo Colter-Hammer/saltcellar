@@ -1,10 +1,12 @@
-//! Transactions (docs/spec/m1-ledger-import.md#transactions): read here; manual entry
+//! Transactions (docs/spec/m1-ledger-import.md#transactions): read here, and edited
+//! (docs/spec/m3-categorization-review.md#transactions-editing-arrives); manual entry
 //! (`crate::manual`) writes the rows typed in by hand. The list pages on `(date, id)`, newest first, searched and filtered
 //! by its query; the tags are listed for its tag filter.
 
-use axum::Json;
 use axum::extract::{Extension, Query, State};
 use axum::http::StatusCode;
+use axum::routing::put;
+use axum::{Json, Router};
 use domain::transactions::{CategoryFilter, Cursor, Search, Source, Status, SyncFlag};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -257,6 +259,13 @@ impl PageQuery {
     }
 }
 
+/// The routes that change one thing about a transaction, whatever its source.
+pub(crate) fn edit_routes() -> Router<AppState> {
+    Router::new()
+        .route("/transactions/{id}/category", put(set_category))
+        .route("/transactions/{id}/excluded", put(set_excluded))
+}
+
 /// `GET /api/v1/transactions`: a page of the transactions the search and filters pick, newest
 /// first by date then id.
 #[utoipa::path(
@@ -374,8 +383,7 @@ pub struct Transaction {
     /// The import it came in with; null if it came in with none.
     #[schema(required = true)]
     import_batch: Option<ImportBatchRef>,
-    /// One of the rows waiting in **From Actual, undecided**: it can be given a category with
-    /// `PUT /api/v1/transactions/{id}/category`.
+    /// One of the rows waiting in **From Actual, undecided**.
     undecided: bool,
     /// Excluded from budgets: `PUT /api/v1/transactions/{id}/excluded` sets it.
     excluded: bool,
@@ -479,5 +487,65 @@ pub async fn set_excluded(
             "There's no such transaction.",
         ));
     }
+    get(State(state), Id(id)).await
+}
+
+/// The category a person gives a transaction.
+#[derive(Deserialize, ToSchema)]
+pub struct CategoryChange {
+    /// An app category's id.
+    category_id: i64,
+}
+
+/// `PUT /api/v1/transactions/{id}/category`: sets or changes a transaction's category. It records
+/// `categorized_by = 'user'`, the reason "Set by <display name>" and a feedback row; the category
+/// it already has changes nothing.
+#[utoipa::path(
+    put,
+    path = "/api/v1/transactions/{id}/category",
+    operation_id = "setTransactionCategory",
+    params(("id" = i64, Path, description = "The transaction.")),
+    request_body = CategoryChange,
+    responses(
+        (status = 200, description = "The transaction, with its category.", body = Transaction),
+        (status = 401, description = "`login_required`: no live session.", body = ErrorEnvelope),
+        (status = 404, description = "`not_found`: there's no such transaction.", body = ErrorEnvelope),
+        (status = 409, description = "`split_transaction`: its categories are its split lines'. `transfer_leg`: a transfer has no category.", body = ErrorEnvelope),
+        (status = 422, description = "`validation_failed`: there's no such category.", body = ErrorEnvelope),
+    ),
+)]
+pub async fn set_category(
+    State(state): State<AppState>,
+    Extension(current): Extension<Current>,
+    Id(id): Id,
+    Body(body): Body<CategoryChange>,
+) -> Result<Json<Transaction>, ApiError> {
+    let decision = db::Decision {
+        category_id: body.category_id,
+        user_id: current.login.user_id,
+        display_name: &current.login.display_name,
+        at: state.now(),
+    };
+    db::set_category(&state.pool, id, &decision)
+        .await
+        .map_err(|error| {
+            let conflict = |code, message| ApiError::new(StatusCode::CONFLICT, code, message);
+            match error {
+                db::CategorizeError::NoSuchCategory => crate::undecided::no_such_category(),
+                db::CategorizeError::NotFound => ApiError::new(
+                    StatusCode::NOT_FOUND,
+                    "not_found",
+                    "There's no such transaction.",
+                ),
+                db::CategorizeError::Split => conflict(
+                    "split_transaction",
+                    "A split transaction's categories are on its lines.",
+                ),
+                db::CategorizeError::TransferLeg => {
+                    conflict("transfer_leg", "A transfer has no category.")
+                }
+                db::CategorizeError::Db(error) => error.into(),
+            }
+        })?;
     get(State(state), Id(id)).await
 }

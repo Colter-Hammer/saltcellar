@@ -18,6 +18,13 @@ const value = defineModel<string>({ required: true })
 
 const categories = useCategories()
 const groups = computed(() => offeredCategories(categories.data.value?.groups ?? []))
+// A row can already be in a hidden category: it still shows as the pick, though it isn't offered.
+const hidden = computed(() => {
+  const picked = (list: { id: number }[]) => list.find(({ id }) => String(id) === value.value)
+  if (groups.value.some((group) => picked(group.categories))) return undefined
+  const all = (categories.data.value?.groups ?? []).flatMap((group) => group.categories)
+  return all.find(({ id }) => String(id) === value.value)
+})
 </script>
 
 <template>
@@ -29,6 +36,7 @@ const groups = computed(() => offeredCategories(categories.data.value?.groups ??
       class="w-full min-w-0 rounded-md border bg-background px-2 py-1"
     >
       <option value="">{{ placeholder }}</option>
+      <option v-if="hidden" :value="value">{{ hidden.name }} (hidden)</option>
       <optgroup v-for="group in groups" :key="group.id" :label="group.name">
         <option
           v-for="category in group.categories"

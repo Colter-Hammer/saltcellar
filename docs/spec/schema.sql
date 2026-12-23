@@ -482,6 +482,7 @@ CREATE TABLE categorization_feedback (
   user_id               INTEGER REFERENCES users(id),
   created_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 ) STRICT;
+CREATE INDEX idx_feedback_txn ON categorization_feedback(transaction_id); -- (agent)
 
 -- History re-check: a row the user chose to Keep is never flagged again.
 CREATE TABLE recheck_keeps (
