@@ -25,7 +25,13 @@ import { formatDate, useFormatting } from '@/lib/format'
 import { type EntryErrors, entryOf, fieldsOf } from '@/lib/manual'
 import { splitEntriesOf } from '@/lib/split'
 import { flagBadge } from '@/lib/syncFlags'
-import { categoryLabel, payeeLabel, sourceLabel, statusLabel } from '@/lib/transactions'
+import {
+  categoryLabel,
+  isUncategorized,
+  payeeLabel,
+  sourceLabel,
+  statusLabel,
+} from '@/lib/transactions'
 
 const props = defineProps<{ id: number }>()
 const emit = defineEmits<{
@@ -271,7 +277,9 @@ const batch = computed(() => {
             Count it again
           </button>
         </dd>
-        <dt class="text-muted-foreground">Categorized</dt>
+        <dt class="text-muted-foreground">
+          {{ isUncategorized(transaction) ? 'Not categorized' : 'Categorized' }}
+        </dt>
         <dd>{{ transaction.categorization_reason ?? '—' }}</dd>
         <dt class="text-muted-foreground">Import</dt>
         <dd>{{ batch }}</dd>

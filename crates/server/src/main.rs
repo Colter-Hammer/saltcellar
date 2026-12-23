@@ -106,6 +106,13 @@ async fn run(config: Config) -> Result<(), StartError> {
         .map_err(|error| StartError::DataDir(config.data_dir.display().to_string(), error))?;
     let pool = db::connect(&config.data_dir.join(db::FILE_NAME)).await?;
     db::migrate(&pool).await?;
+    let leftovers = db::categorize_leftovers(&pool).await?;
+    if leftovers > 0 {
+        tracing::info!(
+            rows = leftovers,
+            "ran the pipeline over rows an import left uncategorized"
+        );
+    }
     if !config.bank.claim_policy.hosts().is_empty() {
         tracing::warn!(
             hosts = ?config.bank.claim_policy.hosts(),
