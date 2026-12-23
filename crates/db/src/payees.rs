@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use domain::history_vote::ReviewMode;
 use domain::import::normalize as alias_of;
-use domain::payees::normalize;
+use domain::payees::clean;
 use sqlx::{SqliteConnection, SqlitePool};
 
 use crate::Error;
@@ -81,6 +81,17 @@ fn shared_words(a: &str, b: &str) -> usize {
         .count()
 }
 
+/// Marks payee `id` as the household's own, so that undoing an import never deletes it.
+async fn claim(tx: &mut SqliteConnection, id: i64) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE payees SET created_by_batch_id = NULL WHERE id = ?",
+        id
+    )
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
+}
+
 /// Sets a payee's review mode; false if there's no payee `id`.
 ///
 /// # Errors
@@ -91,6 +102,7 @@ pub async fn set_review_mode(pool: &SqlitePool, id: i64, mode: ReviewMode) -> Re
     let done = sqlx::query!("UPDATE payees SET review_mode = ? WHERE id = ?", mode, id)
         .execute(&mut *tx)
         .await?;
+    claim(&mut tx, id).await?;
     tx.commit().await?;
     Ok(done.rows_affected() > 0)
 }
@@ -119,7 +131,9 @@ impl From<sqlx::Error> for PayeeError {
     }
 }
 
-/// The payee called exactly `name`, else the one that has its spelling as an alias.
+/// The payee for a typed or imported name: the one called exactly `name`, else the one a payee
+/// of that spelling was merged into. Bank-text aliases don't count: they're what a bank writes,
+/// which can be another payee's name.
 pub(crate) async fn payee_by_name(
     tx: &mut SqliteConnection,
     name: &str,
@@ -129,7 +143,7 @@ pub(crate) async fn payee_by_name(
         r#"SELECT id AS "id!: i64" FROM (
              SELECT id, 0 AS rank FROM payees WHERE name = ?1
              UNION ALL
-             SELECT payee_id, 1 FROM payee_aliases WHERE normalized_text = ?2
+             SELECT payee_id, 1 FROM payee_merged_names WHERE normalized_text = ?2
            ) ORDER BY rank LIMIT 1"#,
         name,
         alias
@@ -139,8 +153,9 @@ pub(crate) async fn payee_by_name(
 }
 
 /// Merges payee `from` into payee `into`, which keeps its name and review setting: every row,
-/// alias and record that pointed at `from` points at `into`, `from`'s name becomes one of its
-/// aliases, and `from` is deleted. Resolves to the number of transactions moved.
+/// alias and record that pointed at `from` points at `into`, typed and imported uses of `from`'s
+/// name land on `into`, and `from` is deleted. `from`'s name also becomes one of `into`'s bank
+/// aliases, unless a third payee has that spelling, which keeps it. Resolves to the number of transactions moved.
 ///
 /// # Errors
 /// [`PayeeError::NotFound`], [`PayeeError::NoSuchKept`], [`PayeeError::SamePayee`], or if the
@@ -193,10 +208,26 @@ pub async fn merge_payees(pool: &SqlitePool, from: i64, into: i64) -> Result<u64
     )
     .execute(&mut *tx)
     .await?;
+    sqlx::query!(
+        "UPDATE payee_merged_names SET payee_id = ? WHERE payee_id = ?",
+        into,
+        from
+    )
+    .execute(&mut *tx)
+    .await?;
     let alias = alias_of(&name);
     if !alias.is_empty() {
         sqlx::query!(
             "INSERT INTO payee_aliases (normalized_text, payee_id) VALUES (?, ?)
+             ON CONFLICT (normalized_text) DO NOTHING",
+            alias,
+            into
+        )
+        .execute(&mut *tx)
+        .await?;
+        // The latest merge of a name wins.
+        sqlx::query!(
+            "INSERT INTO payee_merged_names (normalized_text, payee_id) VALUES (?, ?)
              ON CONFLICT (normalized_text) DO UPDATE SET payee_id = excluded.payee_id",
             alias,
             into
@@ -205,17 +236,20 @@ pub async fn merge_payees(pool: &SqlitePool, from: i64, into: i64) -> Result<u64
         .await?;
     }
 
-    // A newer payee that looked like the merged one now looks like the kept one. The merged
-    // payee's own pairs, and any left over, go with it (ON DELETE CASCADE).
+    // A payee that looked like the merged one now looks like the kept one, the newer of the two
+    // suggesting the older, so no two suggest each other. The merged payee's own pairs, and any
+    // left over, go with it (ON DELETE CASCADE).
     sqlx::query!(
         "INSERT INTO payee_look_alikes (payee_id, look_alike_id)
-         SELECT payee_id, ?1 FROM payee_look_alikes WHERE look_alike_id = ?2 AND payee_id <> ?1
+         SELECT max(payee_id, ?1), min(payee_id, ?1) FROM payee_look_alikes
+         WHERE look_alike_id = ?2 AND payee_id <> ?1
          ON CONFLICT DO NOTHING",
         into,
         from
     )
     .execute(&mut *tx)
     .await?;
+    claim(&mut tx, into).await?;
     sqlx::query!("DELETE FROM payees WHERE id = ?", from)
         .execute(&mut *tx)
         .await?;
@@ -248,10 +282,11 @@ pub async fn payee_aliases(pool: &SqlitePool, id: i64) -> Result<Vec<String>, Pa
 pub async fn add_payee_alias(pool: &SqlitePool, id: i64, text: &str) -> Result<(), PayeeError> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     check_payee(&mut tx, id).await?;
-    if alias_of(text).is_empty() {
+    // The cleaned text, not `normalize`'s, which calls nothing left "Unknown".
+    let alias = alias_of(&clean(text));
+    if alias.is_empty() {
         return Err(PayeeError::BlankSpelling);
     }
-    let alias = alias_of(&normalize(text, None).payee);
     let owner = sqlx::query!(
         r#"SELECT p.id AS "id!: i64", p.name FROM payee_aliases a
            JOIN payees p ON p.id = a.payee_id WHERE a.normalized_text = ?"#,
@@ -272,11 +307,13 @@ pub async fn add_payee_alias(pool: &SqlitePool, id: i64, text: &str) -> Result<(
             .await?;
         }
     }
+    claim(&mut tx, id).await?;
     tx.commit().await?;
     Ok(())
 }
 
-/// Takes the alias `spelling` from payee `id`; false if it didn't have it.
+/// Takes the alias `spelling` from payee `id`, and a merged name of that spelling with it;
+/// false if it had neither.
 ///
 /// # Errors
 /// If the database fails.
@@ -289,8 +326,19 @@ pub async fn remove_payee_alias(pool: &SqlitePool, id: i64, spelling: &str) -> R
     )
     .execute(&mut *tx)
     .await?;
+    let merged = sqlx::query!(
+        "DELETE FROM payee_merged_names WHERE payee_id = ? AND normalized_text = ?",
+        id,
+        spelling
+    )
+    .execute(&mut *tx)
+    .await?;
+    let removed = done.rows_affected() + merged.rows_affected() > 0;
+    if removed {
+        claim(&mut tx, id).await?;
+    }
     tx.commit().await?;
-    Ok(done.rows_affected() > 0)
+    Ok(removed)
 }
 
 async fn check_payee(tx: &mut SqliteConnection, id: i64) -> Result<(), PayeeError> {

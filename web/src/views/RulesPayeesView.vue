@@ -4,17 +4,13 @@
 // name opens its aliases and the merge; a look-alike is offered under it. Suggested rules and rules
 // go above the payees when they arrive.
 import { ChevronRight } from '@lucide/vue'
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, useTemplateRef } from 'vue'
 import { type Payee, type ReviewMode, useSetReviewMode } from '@/api/payees'
 import { usePayees } from '@/api/transactions'
 import PayeeDetail from '@/components/PayeeDetail.vue'
-import { searchPayees } from '@/lib/payees'
+import { closestLookAlike, MODE_LABELS, searchPayees } from '@/lib/payees'
 
-const MODES: { value: ReviewMode; label: string }[] = [
-  { value: 'auto', label: 'Auto' },
-  { value: 'always', label: 'Always review' },
-  { value: 'never', label: 'Never review' },
-]
+const MODES = Object.entries(MODE_LABELS) as [ReviewMode, string][]
 
 const payees = usePayees()
 const save = useSetReviewMode()
@@ -26,6 +22,7 @@ const shown = computed(() => searchPayees(all.value, search.value))
 // The payee that's open; `confirming` when it was opened from its look-alike's Merge.
 const open = ref<{ id: number; confirming: boolean }>()
 const merged = ref('')
+const status = useTemplateRef<HTMLParagraphElement>('status')
 
 function toggle(id: number) {
   open.value = open.value?.id === id ? undefined : { id, confirming: false }
@@ -33,12 +30,16 @@ function toggle(id: number) {
 
 /** The older payee this one looks like, if it's still there. */
 function lookAlike(payee: Payee): Payee | undefined {
-  return all.value.find((other) => payee.look_alikes.includes(other.id))
+  return closestLookAlike(payee.look_alikes, all.value)
 }
 
-function onMerged(message: string) {
+/** Says what moved, and moves focus and the screen there. */
+async function onMerged(message: string) {
   open.value = undefined
   merged.value = message
+  await nextTick()
+  status.value?.focus({ preventScroll: true })
+  status.value?.scrollIntoView({ block: 'center' })
 }
 
 function pick(id: number, event: Event) {
@@ -62,7 +63,10 @@ function pick(id: number, event: Event) {
         {{ save.error.value?.message }}
       </p>
 
-      <p v-if="merged" role="status" class="text-sm">{{ merged }}</p>
+      <!-- Always here, so a screen reader hears what arrives in it. -->
+      <p ref="status" role="status" tabindex="-1" class="text-sm" :class="{ 'sr-only': !merged }">
+        {{ merged }}
+      </p>
 
       <p v-if="payees.isSuccess.value && all.length === 0" class="text-sm text-muted-foreground">
         No payees yet.
@@ -98,8 +102,8 @@ function pick(id: number, event: Event) {
                 class="shrink-0 rounded-md border bg-background px-2 py-2"
                 @change="pick(payee.id, $event)"
               >
-                <option v-for="mode in MODES" :key="mode.value" :value="mode.value">
-                  {{ mode.label }}
+                <option v-for="[mode, label] in MODES" :key="mode" :value="mode">
+                  {{ label }}
                 </option>
               </select>
             </div>

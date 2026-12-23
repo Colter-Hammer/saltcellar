@@ -2078,7 +2078,7 @@ export interface components {
             date: string;
             memo?: string | null;
             /**
-             * @description The payee's name: an existing payee's exactly or one of its aliases, or a new one, added.
+             * @description The payee's name: an existing payee's exactly or a merged one's, or a new one, added.
              *     Blank or null for none.
              */
             payee?: string | null;

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE payee_merged_names SET payee_id = ? WHERE payee_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "5a515ec5f206016c766cdec8e54b18e9aca8b8c5677112f99e1c700f20d8dada"
+}

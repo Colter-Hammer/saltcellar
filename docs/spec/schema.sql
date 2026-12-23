@@ -313,10 +313,17 @@ CREATE TABLE payees (                       -- M1. The merchant/counterparty as 
                 -- auto:   normal cascade; mixed or often-split history → Review
                 -- always: never auto-categorized; Review with suggestions (starter set: docs/spec/m1)
                 -- never:  apply the top history pick even if mixed; only a first sighting goes to Review
+  ,
+  created_by_batch_id INTEGER      -- M3. The import that made it, until the household changes it; undoing that import may delete it *(agent)*
 ) STRICT;
 
 CREATE TABLE payee_aliases (                -- M1. Normalized bank text → payee; merging payees = repointing aliases.
   normalized_text TEXT PRIMARY KEY,
+  payee_id        INTEGER NOT NULL REFERENCES payees(id) ON DELETE CASCADE
+) STRICT;
+
+CREATE TABLE payee_merged_names (           -- M3. A merged payee's name → the kept one, for typed and imported names *(agent)*.
+  normalized_text TEXT PRIMARY KEY,         -- May also be another payee's bank alias.
   payee_id        INTEGER NOT NULL REFERENCES payees(id) ON DELETE CASCADE
 ) STRICT;
 

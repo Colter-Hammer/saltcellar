@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO payee_aliases (normalized_text, payee_id) VALUES (?, ?)\n             ON CONFLICT (normalized_text) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "3e45df470724431166fedd2fccdd0f1487c5efc5622c0d098ad0498a6928a7c1"
+}

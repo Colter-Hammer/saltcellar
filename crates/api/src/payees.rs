@@ -142,7 +142,10 @@ impl From<db::PayeeError> for ApiError {
             }
             db::PayeeError::NoSuchKept => wrong("into", "There's no such payee to keep.".into()),
             db::PayeeError::SamePayee => wrong("into", "Choose a different payee.".into()),
-            db::PayeeError::BlankSpelling => wrong("spelling", "Enter the bank's text.".into()),
+            db::PayeeError::BlankSpelling => wrong(
+                "spelling",
+                "Enter the bank's name for the payee, not only numbers.".into(),
+            ),
             db::PayeeError::Taken(name) => wrong(
                 "spelling",
                 format!("That spelling already belongs to {name}."),

@@ -3,7 +3,11 @@ use domain::import::{LinkedTransfer, NewAccount, SplitLine};
 
 use super::*;
 use crate::tests::set_up;
-use crate::{CategoryError, account_balances, delete_category};
+use crate::{
+    CategoryError, account_balances, add_payee_alias, delete_category, merge_payees,
+    set_review_mode, undo_import,
+};
+use domain::history_vote::ReviewMode;
 
 /// A transaction's columns, as the tests read them back.
 type Txn = (
@@ -619,4 +623,128 @@ async fn a_split_comes_in_with_its_lines_and_a_linked_pair_with_one_transfer() {
         .await
         .unwrap();
     assert_eq!(total, -3_700);
+}
+
+/// One row for a payee whose bank text reads FAKEPAY, and one for a payee named `FakePay`.
+fn fakepay_plan(bank_text_first: bool) -> Plan {
+    let mut grocer = row("t1", "2025-03-01", -100);
+    grocer.payee = Some("Demo Grocer".to_owned());
+    grocer.alias = Some("fakepay".to_owned());
+    let mut fakepay = row("t2", "2025-03-02", -200);
+    fakepay.payee = Some("FakePay".to_owned());
+    let mut rows = vec![grocer, fakepay];
+    if !bank_text_first {
+        rows.reverse();
+    }
+    Plan {
+        accounts: vec![planned(new_account("Checking", false), 1_000, rows)],
+        skipped: 0,
+        transfers: Vec::new(),
+    }
+}
+
+#[tokio::test]
+async fn an_imported_payee_doesnt_land_on_another_payees_bank_alias() {
+    for bank_text_first in [true, false] {
+        let (_dir, pool) = set_up().await;
+        let (user, _) = login_and_category(&pool).await;
+        commit(&pool, &fakepay_plan(bank_text_first), user)
+            .await
+            .unwrap();
+        let names: Vec<String> = sqlx::query_scalar(
+            "SELECT p.name FROM transactions t JOIN payees p ON p.id = t.payee_id ORDER BY t.date",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(names, ["Demo Grocer", "FakePay"], "{bank_text_first}");
+    }
+}
+
+async fn payee_names(pool: &SqlitePool) -> Vec<String> {
+    sqlx::query_scalar("SELECT name FROM payees ORDER BY name")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn undoing_an_import_keeps_the_payees_that_were_there_or_were_changed() {
+    let (_dir, pool) = set_up().await;
+    let (user, _) = login_and_category(&pool).await;
+    sqlx::query("INSERT INTO payees (id, name) VALUES (1, 'Set Up Before')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let names = [
+        "Set Up Before",
+        "Only Imported",
+        "Review Set",
+        "Spelled",
+        "Merged Into",
+        "Merged Away",
+    ];
+    let rows = names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            let mut row = row(&format!("t{i}"), "2025-03-01", -100);
+            row.payee = Some((*name).to_owned());
+            row
+        })
+        .collect();
+    let plan = Plan {
+        accounts: vec![planned(new_account("Checking", false), 1_000, rows)],
+        skipped: 0,
+        transfers: Vec::new(),
+    };
+    let batch = commit(&pool, &plan, user).await.unwrap().batch_id;
+    let id = async |name: &str| -> i64 {
+        sqlx::query_scalar("SELECT id FROM payees WHERE name = ?")
+            .bind(name)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    set_review_mode(&pool, id("Review Set").await, ReviewMode::Auto)
+        .await
+        .unwrap();
+    add_payee_alias(&pool, id("Spelled").await, "spelled stall")
+        .await
+        .unwrap();
+    merge_payees(&pool, id("Merged Away").await, id("Merged Into").await)
+        .await
+        .unwrap();
+
+    undo_import(&pool, batch, true, "2026-10-30T12:00:00Z".parse().unwrap())
+        .await
+        .unwrap();
+
+    assert_eq!(
+        payee_names(&pool).await,
+        ["Merged Into", "Review Set", "Set Up Before", "Spelled"]
+    );
+}
+
+#[tokio::test]
+async fn a_payee_two_imports_used_goes_with_the_last_of_them() {
+    let (_dir, pool) = set_up().await;
+    let (user, _) = login_and_category(&pool).await;
+    let plan = |import_ref: &str| {
+        let mut row = row(import_ref, "2025-03-01", -100);
+        row.payee = Some("Only Imported".to_owned());
+        Plan {
+            accounts: vec![planned(new_account(import_ref, false), 1_000, vec![row])],
+            skipped: 0,
+            transfers: Vec::new(),
+        }
+    };
+    let first = commit(&pool, &plan("a"), user).await.unwrap().batch_id;
+    let second = commit(&pool, &plan("b"), user).await.unwrap().batch_id;
+    let at = "2026-10-30T12:00:00Z".parse().unwrap();
+
+    undo_import(&pool, first, true, at).await.unwrap();
+    assert_eq!(payee_names(&pool).await, ["Only Imported"]);
+    undo_import(&pool, second, true, at).await.unwrap();
+    assert_eq!(payee_names(&pool).await, Vec::<String>::new());
 }

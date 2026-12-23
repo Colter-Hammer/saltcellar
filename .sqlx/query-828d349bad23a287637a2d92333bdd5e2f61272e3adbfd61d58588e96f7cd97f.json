@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO payee_look_alikes (payee_id, look_alike_id)\n         SELECT max(payee_id, ?1), min(payee_id, ?1) FROM payee_look_alikes\n         WHERE look_alike_id = ?2 AND payee_id <> ?1\n         ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "828d349bad23a287637a2d92333bdd5e2f61272e3adbfd61d58588e96f7cd97f"
+}

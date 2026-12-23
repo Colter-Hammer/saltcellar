@@ -176,6 +176,8 @@ pub async fn commit_actual_import(
     .fetch_one(&mut *tx)
     .await?;
 
+    let last_payee = crate::new_row_payees::last_payee(&mut tx).await?;
+
     let mut writer = Writer {
         tx: &mut tx,
         batch_id,
@@ -209,6 +211,7 @@ pub async fn commit_actual_import(
         i64::try_from(added).unwrap_or(i64::MAX),
         i64::try_from(matched).unwrap_or(i64::MAX),
     );
+    crate::new_row_payees::made_by_batch(&mut tx, last_payee, batch_id).await?;
     sqlx::query!(
         "UPDATE import_batches SET added = ?, matched = ? WHERE id = ?",
         added,
@@ -703,7 +706,7 @@ impl Writer<'_> {
         Ok(true)
     }
 
-    /// The payee called `name`, or with its spelling as an alias (a merged one's), made if
+    /// The payee called `name`, or the one a payee of that name was merged into, made if
     /// there's neither; `alias` becomes one of its aliases if no payee has it yet.
     async fn payee(&mut self, name: &str, alias: Option<&str>) -> Result<i64, ImportError> {
         let id = if let Some(id) = self.payees.get(name) {

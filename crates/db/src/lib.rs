@@ -260,6 +260,7 @@ mod tests {
                 "password_resets",
                 "payee_aliases",
                 "payee_look_alikes",
+                "payee_merged_names",
                 "payees",
                 "sessions",
                 "settings",

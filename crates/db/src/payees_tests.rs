@@ -190,3 +190,129 @@ async fn an_alias_is_stored_as_a_new_row_would_spell_it() {
         Err(PayeeError::NotFound)
     ));
 }
+
+/// Bank text "FAKEPAY" is an alias of an unrelated payee.
+async fn bank_text_owner(pool: &SqlitePool) {
+    run(
+        pool,
+        "INSERT INTO payees (id, name) VALUES (1, 'Demo Grocer');
+         INSERT INTO payee_aliases (normalized_text, payee_id) VALUES ('fakepay', 1);",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_typed_name_doesnt_follow_another_payees_bank_alias() {
+    let (_dir, pool) = set_up().await;
+    bank_text_owner(&pool).await;
+    let mut conn = pool.acquire().await.unwrap();
+    assert_eq!(payee_by_name(&mut conn, "FakePay").await.unwrap(), None);
+    // Bank rows still follow it.
+    let bank = payee_for_new_row(&mut conn, "FAKEPAY", None).await.unwrap();
+    assert_eq!(bank, 1);
+}
+
+#[tokio::test]
+async fn a_merge_leaves_a_third_payees_bank_alias_and_still_keeps_the_name() {
+    let (_dir, pool) = set_up().await;
+    ledger(&pool).await;
+    run(
+        &pool,
+        "UPDATE payee_aliases SET payee_id = 3 WHERE normalized_text = 'demo cafe downtown'",
+    )
+    .await;
+    merge_payees(&pool, 2, 1).await.unwrap();
+    assert_eq!(
+        payee_aliases(&pool, 3).await.unwrap(),
+        ["demo cafe downtown"]
+    );
+    let mut conn = pool.acquire().await.unwrap();
+    assert_eq!(
+        payee_by_name(&mut conn, "Demo Cafe Downtown")
+            .await
+            .unwrap(),
+        Some(1)
+    );
+    let bank = payee_for_new_row(&mut conn, "DEMO CAFE DOWNTOWN", None)
+        .await
+        .unwrap();
+    assert_eq!(bank, 3);
+}
+
+#[tokio::test]
+async fn a_merged_name_follows_later_merges_until_its_spelling_is_removed() {
+    let (_dir, pool) = set_up().await;
+    ledger(&pool).await;
+    merge_payees(&pool, 2, 1).await.unwrap();
+    merge_payees(&pool, 1, 3).await.unwrap();
+    let mut conn = pool.acquire().await.unwrap();
+    assert_eq!(
+        payee_by_name(&mut conn, "demo cafe downtown")
+            .await
+            .unwrap(),
+        Some(3)
+    );
+    drop(conn);
+    assert!(
+        remove_payee_alias(&pool, 3, "demo cafe downtown")
+            .await
+            .unwrap()
+    );
+    let mut conn = pool.acquire().await.unwrap();
+    assert_eq!(
+        payee_by_name(&mut conn, "Demo Cafe Downtown")
+            .await
+            .unwrap(),
+        None
+    );
+}
+
+#[tokio::test]
+async fn an_alias_of_only_numbers_is_blank() {
+    let (_dir, pool) = set_up().await;
+    ledger(&pool).await;
+    for text in ["12345", "#99"] {
+        assert!(
+            matches!(
+                add_payee_alias(&pool, 1, text).await,
+                Err(PayeeError::BlankSpelling)
+            ),
+            "{text}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_merge_never_leaves_two_payees_suggesting_each_other() {
+    let (_dir, pool) = set_up().await;
+    run(
+        &pool,
+        "INSERT INTO payees (id, name) VALUES
+           (1, 'Maple'), (2, 'Maple One'), (3, 'Maple Two'), (4, 'Maple Three');
+         INSERT INTO payee_look_alikes (payee_id, look_alike_id) VALUES (3, 2), (4, 3);",
+    )
+    .await;
+    // 3 looked like 2, which goes into the newer 4, which already looks like 3.
+    merge_payees(&pool, 2, 4).await.unwrap();
+    let listed = payees(&pool).await.unwrap();
+    let of = |id| &listed.iter().find(|p| p.id == id).unwrap().look_alikes;
+    assert_eq!(of(3), &Vec::<i64>::new());
+    assert_eq!(of(4), &[3]);
+}
+
+#[tokio::test]
+async fn a_merge_points_a_suggestion_at_the_older_payee() {
+    let (_dir, pool) = set_up().await;
+    run(
+        &pool,
+        "INSERT INTO payees (id, name) VALUES (1, 'Maple'), (2, 'Maple One'), (3, 'Maple Two');
+         INSERT INTO payee_look_alikes (payee_id, look_alike_id) VALUES (2, 1);",
+    )
+    .await;
+    // 2 looked like 1, which goes into the newer 3.
+    merge_payees(&pool, 1, 3).await.unwrap();
+    let listed = payees(&pool).await.unwrap();
+    let of = |id| &listed.iter().find(|p| p.id == id).unwrap().look_alikes;
+    assert_eq!(of(2), &Vec::<i64>::new());
+    assert_eq!(of(3), &[2]);
+}

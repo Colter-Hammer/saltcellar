@@ -84,8 +84,10 @@ const MATCHED: &str = "(SELECT transaction_id FROM import_batch_rows
 
 /// Undoes a batch in one database transaction: deletes the rows it inserted with their split
 /// lines, tags and transfers, restores `prior_fields` on the rows it matched, clears the bank
-/// categories it set, deletes the accounts it created that have no rows left, the payees and tags
-/// its rows used that nothing else uses *(agent for tags)*, and marks it undone. Categories stay.
+/// categories it set, deletes the accounts it created that have no rows left and the tags its rows
+/// used that nothing else uses *(agent for tags)*, and marks it undone. Categories stay. A payee
+/// its rows used goes only if nothing uses it now, this batch (or one already undone) made it, and
+/// the household hasn't changed it since.
 /// Rows sync has adopted since (`source = 'provider'`) stay, as the bank's own.
 ///
 /// A row counts as edited when `categorized_by = 'user'` or it was updated after it was written
@@ -175,7 +177,7 @@ pub async fn undo_import(
     .execute(&mut *tx)
     .await?
     .rows_affected();
-    used.delete_unused(&mut tx).await?;
+    used.delete_unused(&mut tx, batch_id).await?;
 
     let at = stamp(at);
     sqlx::query!(
@@ -297,12 +299,19 @@ impl Used {
     }
 
     /// Deletes those no transaction or tagging uses now (a payee's aliases go with it).
-    async fn delete_unused(self, tx: &mut sqlx::SqliteConnection) -> Result<(), sqlx::Error> {
+    async fn delete_unused(
+        self,
+        tx: &mut sqlx::SqliteConnection,
+        batch_id: i64,
+    ) -> Result<(), sqlx::Error> {
         for id in self.payees {
             sqlx::query!(
                 "DELETE FROM payees WHERE id = ?1
+                   AND (created_by_batch_id = ?2 OR created_by_batch_id IN
+                        (SELECT id FROM import_batches WHERE undone_at IS NOT NULL))
                    AND NOT EXISTS (SELECT 1 FROM transactions WHERE payee_id = ?1)",
-                id
+                id,
+                batch_id
             )
             .execute(&mut *tx)
             .await?;

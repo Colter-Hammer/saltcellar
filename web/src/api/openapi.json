@@ -6484,7 +6484,7 @@
               "string",
               "null"
             ],
-            "description": "The payee's name: an existing payee's exactly or one of its aliases, or a new one, added.\nBlank or null for none."
+            "description": "The payee's name: an existing payee's exactly or a merged one's, or a new one, added.\nBlank or null for none."
           },
           "tags": {
             "type": "array",

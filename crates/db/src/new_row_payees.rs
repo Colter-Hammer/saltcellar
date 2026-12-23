@@ -64,6 +64,30 @@ pub async fn payee_for_new_row(
     Ok(id)
 }
 
+/// The newest payee's id, to tell apart the ones an import goes on to make.
+pub(crate) async fn last_payee(tx: &mut SqliteConnection) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar!(r#"SELECT coalesce(max(id), 0) AS "id!: i64" FROM payees"#)
+        .fetch_one(&mut *tx)
+        .await
+}
+
+/// Records that batch `batch_id` made the payees added after `last`, so undoing it may delete
+/// them.
+pub(crate) async fn made_by_batch(
+    tx: &mut SqliteConnection,
+    last: i64,
+    batch_id: i64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE payees SET created_by_batch_id = ? WHERE id > ?",
+        batch_id,
+        last
+    )
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
+}
+
 /// Records which other payees the new payee `id`, called `name`, resembles.
 async fn store_look_alikes(
     tx: &mut SqliteConnection,

@@ -3,10 +3,11 @@
 // into another payee, which asks first since it can't be undone
 // (docs/spec/m3-categorization-review.md#rules--payees).
 import { X } from '@lucide/vue'
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { ApiError } from '@/api/client'
 import { type Payee, usePayeeAliases, usePayeeEdits } from '@/api/payees'
 import SearchSelect from '@/components/SearchSelect.vue'
+import { MODE_LABELS } from '@/lib/payees'
 
 const props = defineProps<{
   payee: Payee
@@ -37,7 +38,27 @@ const others = computed(() =>
     .filter((other) => other.id !== props.payee.id)
     .map((other) => ({ value: String(other.id), label: other.name })),
 )
-const kept = computed(() => others.value.find((other) => other.value === into.value))
+const kept = computed(() => props.payees.find((other) => String(other.id) === into.value))
+
+const confirmation = useTemplateRef<HTMLDivElement>('confirmation')
+const opener = useTemplateRef<HTMLButtonElement>('opener')
+// Opening the confirmation moves focus there and brings it into view. It waits for the
+// spellings, which load above it and would push it off the screen.
+watch(
+  [confirmation, aliases.isPending],
+  ([box, loading]) => {
+    if (!box || loading) return
+    box.focus({ preventScroll: true })
+    box.scrollIntoView({ block: 'center' })
+  },
+  { flush: 'post' },
+)
+
+async function cancel() {
+  asking.value = false
+  await nextTick()
+  opener.value?.focus()
+}
 
 /** Runs one change; what went wrong goes to `failure`, a field's message first. */
 async function attempt(failure: typeof aliasFailure, change: () => Promise<void>) {
@@ -71,9 +92,9 @@ function merge() {
   if (!target) return
   const { id, name } = props.payee
   return attempt(mergeFailure, async () => {
-    const { transactions } = await edits.merge(id, Number(target.value))
+    const { transactions } = await edits.merge(id, target.id)
     const moved = transactions === 1 ? '1 transaction' : `${String(transactions)} transactions`
-    props.onMerged(`Merged ${name} into ${target.label}: ${moved} moved.`)
+    props.onMerged(`Merged ${name} into ${target.name}: ${moved} moved.`)
   })
 }
 </script>
@@ -142,6 +163,7 @@ function merge() {
       />
       <button
         v-if="!asking || !kept"
+        ref="opener"
         type="button"
         class="min-h-row-touch lg:min-h-0 self-start rounded-md border px-3 py-2 font-medium disabled:opacity-50"
         :disabled="!kept"
@@ -149,24 +171,38 @@ function merge() {
       >
         Merge…
       </button>
-      <div v-else class="flex flex-col gap-2 rounded-md border p-3">
-        <p class="text-sm">
-          {{ payee.name }}'s transactions and spellings move to {{ kept.label }}, and
-          {{ payee.name }} is removed. This can't be undone.
-        </p>
-        <div class="flex gap-2">
+      <div
+        v-else
+        ref="confirmation"
+        role="group"
+        tabindex="-1"
+        :aria-label="`Confirm merging ${payee.name} into ${kept.name}`"
+        :aria-describedby="`merge-${String(payee.id)}-effect`"
+        class="flex flex-col gap-2 rounded-md border p-3"
+      >
+        <div :id="`merge-${String(payee.id)}-effect`" class="flex flex-col gap-2 text-sm">
+          <p>
+            {{ payee.name }}'s transactions and spellings move to {{ kept.name }}, and
+            {{ payee.name }} is removed. This can't be undone.
+          </p>
+          <p v-if="kept.review_mode !== payee.review_mode" class="font-medium">
+            {{ kept.name }}'s review setting, {{ MODE_LABELS[kept.review_mode] }}, applies.
+            {{ payee.name }}'s, {{ MODE_LABELS[payee.review_mode] }}, is lost.
+          </p>
+        </div>
+        <div class="flex flex-wrap gap-2">
           <button
             type="button"
             class="min-h-row-touch lg:min-h-0 rounded-md bg-primary px-3 py-2 font-medium text-primary-foreground"
             :disabled="busy"
             @click="merge"
           >
-            Merge into {{ kept.label }}
+            Merge into {{ kept.name }}
           </button>
           <button
             type="button"
             class="min-h-row-touch lg:min-h-0 rounded-md border px-3 py-2"
-            @click="asking = false"
+            @click="cancel"
           >
             Cancel
           </button>

@@ -140,7 +140,8 @@ fn edit_distance(a: &str, b: &str) -> usize {
 }
 
 /// One text cleaned to a payee spelling; empty when nothing is left.
-fn clean(text: &str) -> String {
+#[must_use]
+pub fn clean(text: &str) -> String {
     let upper = text.to_uppercase();
     // Fixed-width bank fields put the location after a gap of spaces.
     let name_field = upper.trim().split("  ").next().unwrap_or_default();

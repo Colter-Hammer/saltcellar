@@ -140,11 +140,14 @@ The page is at `/settings/rules`; the search matches any part of a payee's name,
 
 **Merging and aliases** *(agent)*:
 
-- A payee's name opens its aliases ("Spellings") and **Merge into**. A payee with a look-alike also shows "Same as <payee>? Merge" under its name. Every merge asks first and can't be undone.
-- The kept payee keeps its name and review setting. The merged one's transactions, aliases, dropped rows and import undo records move to it, its name becomes an alias, and it's removed. A newer payee that looked like the merged one now looks like the kept one; the merged one's own suggestions go.
-- A name typed by hand, or in an Actual import, that no payee has exactly but that is an alias resolves to that payee.
-- An added alias is stored as a new row would spell that bank text. One that another payee has is refused.
-- `GET /api/v1/payees` lists each payee's `look_alikes`, closest first (most leading words shared, then oldest), for this page and the Review card.
+- A payee's name opens its aliases ("Spellings") and **Merge into**. A payee with a look-alike also shows "Same as <payee>? Merge" under its name. Every merge asks first and can't be undone. Opening a merge moves focus to the confirmation and scrolls it into view; afterwards focus goes to the message saying what moved.
+- The kept payee keeps its name and review setting; the confirmation says so when the two settings differ. The merged one's transactions, aliases, dropped rows and import undo records move to it, its name becomes an alias, and it's removed. A payee that looked like the merged one now looks like the kept one (the newer of the two suggests the older, so they never suggest each other); the merged one's own suggestions go.
+- A name typed by hand, or in an Actual import, resolves by a payee's exact name, then by the names of merged payees. Aliases are bank text and apply to bank rows only, so a payee named like another's bank text stays its own.
+- A merge never takes an alias from a third payee. That payee keeps its bank spelling, and the merged name still resolves to the kept one when typed or imported.
+- Removing a spelling also forgets a merged name of that spelling.
+- An added alias is stored as a new row would spell that bank text. One that another payee has, or with nothing left after cleaning (only store numbers or ids), is refused.
+- Undoing an import deletes a payee only if that import (or one already undone) made it, nothing uses it, and the household hasn't changed it (review setting, a spelling added or removed, a merge). Payees made before this was recorded are kept.
+- `GET /api/v1/payees` lists each payee's `look_alikes`, closest first (most leading words shared, then oldest), for this page (which offers the closest) and the Review card.
 
 ## History re-check
 

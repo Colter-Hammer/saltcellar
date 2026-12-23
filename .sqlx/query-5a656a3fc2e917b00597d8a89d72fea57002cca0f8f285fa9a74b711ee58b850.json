@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM payee_merged_names WHERE payee_id = ? AND normalized_text = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "5a656a3fc2e917b00597d8a89d72fea57002cca0f8f285fa9a74b711ee58b850"
+}
