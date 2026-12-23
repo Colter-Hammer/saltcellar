@@ -1,56 +1,84 @@
 <script setup lang="ts">
-// The Review inbox (docs/spec/m3-categorization-review.md#review): the transactions waiting for a
-// category, oldest first, each with why it's here. One opens in Transactions, where its category is
-// set, until the one-at-a-time card takes this over *(agent)*.
+// The Review inbox (docs/spec/m3-categorization-review.md#review), one transaction at a time,
+// oldest first: a pick sets its category as the person's own choice and brings up the next.
 import { CircleCheck } from '@lucide/vue'
-import { computed } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
+import { ApiError } from '@/api/client'
 import { useReviewInbox } from '@/api/review'
-import Money from '@/components/Money.vue'
-import { formatDate, useFormatting } from '@/lib/format'
-import { payeeLabel } from '@/lib/transactions'
+import { useSetCategory } from '@/api/transactions'
+import ReviewCard from '@/components/ReviewCard.vue'
 
 const inbox = useReviewInbox()
-const formatting = useFormatting()
-const items = computed(() => inbox.data.value?.pages.flatMap((page) => page.items) ?? [])
+const setCategory = useSetCategory()
+
+/** Picked here, so not shown again even if the inbox couldn't be reloaded since. */
+const picked = ref(new Set<number>())
+const waiting = computed(() =>
+  (inbox.data.value?.pages ?? [])
+    .flatMap((page) => page.items)
+    .filter(({ transaction }) => !picked.value.has(transaction.id)),
+)
+
+// The card stays put while its row waits: an older row arriving in a reload must not slide in
+// under a finger about to pick *(agent)*.
+const shownId = ref<number>()
+const current = computed(
+  () =>
+    waiting.value.find(({ transaction }) => transaction.id === shownId.value) ?? waiting.value[0],
+)
+watch(
+  () => current.value?.transaction.id,
+  (id) => (shownId.value = id),
+  { immediate: true },
+)
+
+const saving = ref(false)
+const failure = ref<{ id: number; message: string }>()
+const screen = ref<HTMLElement>()
+
+async function pick(id: number, categoryId: number) {
+  if (saving.value) return
+  saving.value = true
+  failure.value = undefined
+  try {
+    // Settles once the inbox has reloaded, so the next card's suggestions count this pick.
+    await setCategory.mutateAsync({ id, categoryId })
+    picked.value.add(id)
+  } catch (error) {
+    failure.value = {
+      id,
+      message: error instanceof ApiError ? error.message : 'Something went wrong.',
+    }
+  } finally {
+    saving.value = false
+  }
+  // The pressed button went with its card: the focus goes to the next payee, or to the all-done
+  // line *(agent)*.
+  if (current.value?.transaction.id === id) return
+  await nextTick()
+  screen.value?.querySelector<HTMLElement>('[tabindex="-1"]')?.focus()
+}
 </script>
 
 <template>
-  <div class="flex max-w-2xl flex-col gap-4 p-4 lg:px-6">
+  <div ref="screen" class="mx-auto flex w-full max-w-lg flex-col gap-4 p-4 lg:py-10">
     <p v-if="inbox.isError.value" role="alert" class="text-destructive">
       {{ inbox.error.value?.message }}
     </p>
+    <ReviewCard
+      v-if="current"
+      :key="current.transaction.id"
+      :item="current"
+      :saving="saving"
+      :failure="failure?.id === current.transaction.id ? failure.message : undefined"
+      @pick="pick(current.transaction.id, $event)"
+    />
     <div
-      v-else-if="inbox.isSuccess.value && items.length === 0"
+      v-else-if="inbox.isSuccess.value"
       class="flex flex-col items-center gap-2 py-16 text-muted-foreground"
     >
       <CircleCheck class="size-8" aria-hidden="true" />
-      <p>Nothing to review.</p>
+      <p tabindex="-1" class="outline-none">Nothing to review.</p>
     </div>
-    <ul v-if="items.length > 0" aria-label="Waiting for review" class="divide-y rounded-xl border">
-      <li v-for="{ transaction, reason } in items" :key="transaction.id">
-        <RouterLink
-          :to="`/transactions/${String(transaction.id)}`"
-          class="flex items-center gap-3 p-3 hover:bg-accent"
-        >
-          <span class="min-w-0 flex-1">
-            <span class="block truncate">{{ payeeLabel(transaction) }}</span>
-            <span class="block truncate text-xs text-muted-foreground">
-              {{ formatDate(transaction.date, formatting) }} · {{ transaction.account }}
-              <template v-if="reason">· {{ reason }}</template>
-            </span>
-          </span>
-          <Money :minor="transaction.amount_minor" signed />
-        </RouterLink>
-      </li>
-    </ul>
-    <button
-      v-if="inbox.hasNextPage.value"
-      type="button"
-      class="self-start rounded-md border px-3 py-1 disabled:opacity-50"
-      :disabled="inbox.isFetchingNextPage.value"
-      @click="inbox.fetchNextPage()"
-    >
-      Load more
-    </button>
   </div>
 </template>

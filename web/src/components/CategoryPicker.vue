@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Pick one of the app's categories, grouped as Settings › Categories has them; hidden ones aren't
-// offered. Shared: From Actual, undecided uses it now, Review in milestone 3 will too *(agent)*.
+// offered. Shared by the forms; Review has a searchable one, CategorySheet *(agent)*.
 // The value is the category's id as text, or empty while none is picked. A native list can't draw
 // icons, so the picked category's group dot and icon sit beside it *(agent)*.
 import { computed } from 'vue'

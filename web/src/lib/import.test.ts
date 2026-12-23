@@ -14,6 +14,7 @@ import {
   goesToCategory,
   LATER,
   offeredCategories,
+  searchCategories,
   startAccountChoices,
   startCategoryChoices,
   startingGroup,
@@ -245,6 +246,15 @@ describe('the Goes to picker', () => {
       { id: 1, name: 'Food', categories: [{ id: 11, name: 'Groceries', hidden: false }] },
       { id: 2, name: 'Everyday', categories: [{ id: 21, name: 'groceries', hidden: false }] },
     ])
+  })
+
+  it('finds them by any words of the category and its group', () => {
+    const found = (query: string) =>
+      searchCategories(groups, query).flatMap((group) => group.categories.map(({ id }) => id))
+    expect(found(' ')).toEqual([11, 21])
+    expect(found('GROC')).toEqual([11, 21])
+    expect(found('gro food')).toEqual([11])
+    expect(found('fuel')).toEqual([])
   })
 
   it('starts on a category of the same name, in a group of the same name first', () => {

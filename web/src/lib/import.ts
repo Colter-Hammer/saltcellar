@@ -206,6 +206,26 @@ export function offeredCategories(
 }
 
 /**
+ * The offered categories whose name, with their group's, holds every word of `query`, in any order
+ * and case: "food gro" finds Food's Groceries *(agent)*. A blank `query` finds them all.
+ */
+export function searchCategories(
+  groups: readonly CategoryGroup[],
+  query: string,
+): ReturnType<typeof offeredCategories> {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  return offeredCategories(groups)
+    .map((group) => ({
+      ...group,
+      categories: group.categories.filter((category) => {
+        const name = `${group.name} ${category.name}`.toLowerCase()
+        return words.every((word) => name.includes(word))
+      }),
+    }))
+    .filter((group) => group.categories.length > 0)
+}
+
+/**
  * Where an Actual category starts out going: the app category of the same name, ignoring case
  * (one in a group of the same name first), otherwise Decide later.
  */
