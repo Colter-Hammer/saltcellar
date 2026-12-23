@@ -79,6 +79,7 @@ export default defineConfig({
         'csv-import.spec.ts',
         'ofx-import.spec.ts',
         'import-overlap.spec.ts',
+        'payee-merge.spec.ts',
         'transaction-edit.spec.ts',
         'smoke/**',
       ],
@@ -107,6 +108,7 @@ export default defineConfig({
         'csv-import.spec.ts',
         'ofx-import.spec.ts',
         'import-overlap.spec.ts',
+        'payee-merge.spec.ts',
         'transaction-edit.spec.ts',
         'smoke/**',
       ],
@@ -225,18 +227,25 @@ export default defineConfig({
       dependencies: ['csv-import'],
       use: { ...devices['Desktop Chrome'], storageState: STORAGE_STATE },
     },
-    // Last, an Actual export over the synced checking account: a sync, then the import.
+    // Then an Actual export over the synced checking account: a sync, then the import.
     {
       name: 'import-overlap',
       testMatch: 'import-overlap.spec.ts',
       dependencies: ['ofx-import'],
       use: { ...devices['Desktop Chrome'], storageState: STORAGE_STATE },
     },
+    // Then merging two payees, on rows and an account of its own.
+    {
+      name: 'payee-merge',
+      testMatch: 'payee-merge.spec.ts',
+      dependencies: ['import-overlap'],
+      use: { ...devices['Desktop Chrome'], storageState: STORAGE_STATE },
+    },
     // Last, editing a transaction's details, on rows of its own.
     {
       name: 'transaction-edit',
       testMatch: 'transaction-edit.spec.ts',
-      dependencies: ['import-overlap'],
+      dependencies: ['payee-merge'],
       use: { ...devices['Desktop Chrome'], storageState: STORAGE_STATE },
     },
   ],

@@ -1,4 +1,5 @@
-import { useMutation, useQueryClient } from '@tanstack/vue-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
+import { computed, type MaybeRefOrGetter, toValue } from 'vue'
 import { call, client } from './client'
 import type { components } from './generated/schema'
 
@@ -6,6 +7,7 @@ export type Payee = components['schemas']['Payee']
 export type ReviewMode = components['schemas']['PayeeReviewMode']
 
 const PAYEES = ['payees']
+const ALIASES = 'payee-aliases'
 
 /**
  * `PUT /api/v1/payees/{id}/review-mode`: shows the new setting at once, puts the old one
@@ -39,4 +41,64 @@ export function useSetReviewMode() {
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: PAYEES }),
   })
+}
+
+/** `GET /api/v1/payees/{id}/aliases`: the spellings that land on a payee. */
+export function usePayeeAliases(id: MaybeRefOrGetter<number>) {
+  return useQuery({
+    queryKey: computed(() => [ALIASES, toValue(id)]),
+    queryFn: async (): Promise<string[]> =>
+      (
+        await call(
+          client.GET('/api/v1/payees/{id}/aliases', { params: { path: { id: toValue(id) } } }),
+        )
+      ).aliases,
+  })
+}
+
+/**
+ * Adding and removing a payee's aliases, and merging one payee into another. Each reloads the
+ * payees, aliases and transactions afterwards, whether it worked or not, and throws an ApiError
+ * when it didn't: a `validation_failed` names the fields.
+ */
+export function usePayeeEdits() {
+  const queryClient = useQueryClient()
+  async function edit<T>(request: Promise<T>): Promise<T> {
+    try {
+      return await request
+    } finally {
+      await Promise.all(
+        [PAYEES, [ALIASES], ['transactions']].map((queryKey) =>
+          queryClient.invalidateQueries({ queryKey }),
+        ),
+      )
+    }
+  }
+  return {
+    addAlias: (id: number, spelling: string) =>
+      edit(
+        call(
+          client.POST('/api/v1/payees/{id}/aliases', {
+            params: { path: { id } },
+            body: { spelling },
+          }),
+        ),
+      ),
+    removeAlias: (id: number, spelling: string) =>
+      edit(
+        call(
+          client.DELETE('/api/v1/payees/{id}/aliases', {
+            params: { path: { id }, query: { spelling } },
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        ),
+      ),
+    /** Removes payee `id`, moving what it had to payee `into`. */
+    merge: (id: number, into: number) =>
+      edit(
+        call(
+          client.POST('/api/v1/payees/{id}/merge', { params: { path: { id } }, body: { into } }),
+        ),
+      ),
+  }
 }

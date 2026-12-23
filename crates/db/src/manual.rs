@@ -259,19 +259,17 @@ impl Fields {
     }
 }
 
-/// The payee called exactly `name`, added if there's none.
+/// The payee called `name`, or the one a payee of that name was merged into; added if there's
+/// neither.
 pub(crate) async fn payee_id(
     tx: &mut sqlx::SqliteConnection,
     name: &str,
 ) -> Result<i64, sqlx::Error> {
-    sqlx::query!(
-        "INSERT INTO payees (name) VALUES (?) ON CONFLICT (name) DO NOTHING",
-        name
-    )
-    .execute(&mut *tx)
-    .await?;
+    if let Some(id) = crate::payees::payee_by_name(tx, name).await? {
+        return Ok(id);
+    }
     sqlx::query_scalar!(
-        r#"SELECT id AS "id!: i64" FROM payees WHERE name = ?"#,
+        r#"INSERT INTO payees (name) VALUES (?) RETURNING id AS "id!: i64""#,
         name
     )
     .fetch_one(&mut *tx)
@@ -364,6 +362,28 @@ mod tests {
             memo: Some("milk".to_owned()),
             tags: vec!["trip".to_owned(), "weekly".to_owned()],
         }
+    }
+
+    #[tokio::test]
+    async fn a_typed_payee_doesnt_land_on_another_payees_bank_alias() {
+        let (_dir, pool) = ledger().await;
+        sqlx::query("INSERT INTO payee_aliases (normalized_text, payee_id) VALUES ('fakepay', 1)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mut typed = entry(Lands::Category(1));
+        typed.payee = Some("FakePay".to_owned());
+        let id = add_manual_transaction(&pool, &typed, &author())
+            .await
+            .unwrap();
+        let name: String = sqlx::query_scalar(
+            "SELECT p.name FROM transactions t JOIN payees p ON p.id = t.payee_id WHERE t.id = ?",
+        )
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(name, "FakePay");
     }
 
     #[tokio::test]

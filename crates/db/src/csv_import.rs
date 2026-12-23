@@ -323,6 +323,7 @@ async fn write_batch(tx: &mut SqliteConnection, batch: Batch<'_>) -> Result<CsvC
         .today
         .plus_days(-QUIET_AFTER_DAYS)
         .unwrap_or(batch.today);
+    let last_payee = crate::new_row_payees::last_payee(&mut *tx).await?;
     let mut done = CsvCommitted {
         batch_id,
         added: 0,
@@ -344,6 +345,8 @@ async fn write_batch(tx: &mut SqliteConnection, batch: Batch<'_>) -> Result<CsvC
             }
         }
     }
+
+    crate::new_row_payees::made_by_batch(&mut *tx, last_payee, batch_id).await?;
 
     // Rows older than the opening date move the opening balance back; Undo puts it back.
     if let Some(before) = crate::balances::move_opening_back(&mut *tx, account_id).await? {

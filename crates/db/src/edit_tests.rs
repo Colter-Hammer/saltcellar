@@ -171,3 +171,30 @@ async fn editing_a_manual_row_flags_only_what_changed_and_clears_no_flag() {
         (true, true, true)
     );
 }
+
+#[tokio::test]
+async fn typing_a_merged_payees_name_picks_the_kept_payee() {
+    let (_dir, pool) = ledger().await;
+    sqlx::query("INSERT INTO payees (id, name) VALUES (2, 'Old Market')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    crate::merge_payees(&pool, 2, 1).await.unwrap();
+    let old_name = || Details {
+        payee: Some("Old Market".to_owned()),
+        memo: None,
+        tags: None,
+        excluded: None,
+    };
+    // The row has the kept payee already, so nothing changes.
+    assert!(edit(&pool, 1, old_name()).await);
+    assert_eq!(edited(&pool, 1).await, (false, false, false));
+
+    sqlx::query("UPDATE transactions SET payee_id = NULL WHERE id = 2")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(edit(&pool, 2, old_name()).await);
+    let row = crate::transaction(&pool, 2).await.unwrap().unwrap().row;
+    assert_eq!(row.payee.as_deref(), Some("Corner Market"));
+}

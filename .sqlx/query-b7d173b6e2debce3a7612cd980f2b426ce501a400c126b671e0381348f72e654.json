@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE import_batch_rows\n         SET prior_fields = json_set(prior_fields, '$.filled_payee_id', ?1)\n         WHERE prior_fields ->> '$.filled_payee_id' = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "b7d173b6e2debce3a7612cd980f2b426ce501a400c126b671e0381348f72e654"
+}

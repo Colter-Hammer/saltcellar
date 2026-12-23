@@ -176,6 +176,8 @@ pub async fn commit_actual_import(
     .fetch_one(&mut *tx)
     .await?;
 
+    let last_payee = crate::new_row_payees::last_payee(&mut tx).await?;
+
     let mut writer = Writer {
         tx: &mut tx,
         batch_id,
@@ -209,6 +211,7 @@ pub async fn commit_actual_import(
         i64::try_from(added).unwrap_or(i64::MAX),
         i64::try_from(matched).unwrap_or(i64::MAX),
     );
+    crate::new_row_payees::made_by_batch(&mut tx, last_payee, batch_id).await?;
     sqlx::query!(
         "UPDATE import_batches SET added = ?, matched = ? WHERE id = ?",
         added,
@@ -709,24 +712,23 @@ impl Writer<'_> {
         Ok(true)
     }
 
-    /// The payee with exactly this name, made if new; `alias` becomes one of its aliases if no
-    /// payee has it yet.
+    /// The payee called `name`, or the one a payee of that name was merged into, made if
+    /// there's neither; `alias` becomes one of its aliases if no payee has it yet.
     async fn payee(&mut self, name: &str, alias: Option<&str>) -> Result<i64, ImportError> {
         let id = if let Some(id) = self.payees.get(name) {
             *id
         } else {
-            sqlx::query!(
-                "INSERT INTO payees (name) VALUES (?) ON CONFLICT (name) DO NOTHING",
-                name
-            )
-            .execute(&mut *self.tx)
-            .await?;
-            let id = sqlx::query_scalar!(
-                r#"SELECT id AS "id!: i64" FROM payees WHERE name = ?"#,
-                name
-            )
-            .fetch_one(&mut *self.tx)
-            .await?;
+            let id = match crate::payees::payee_by_name(&mut *self.tx, name).await? {
+                Some(id) => id,
+                None => {
+                    sqlx::query_scalar!(
+                        r#"INSERT INTO payees (name) VALUES (?) RETURNING id AS "id!: i64""#,
+                        name
+                    )
+                    .fetch_one(&mut *self.tx)
+                    .await?
+                }
+            };
             self.payees.insert(name.to_owned(), id);
             id
         };

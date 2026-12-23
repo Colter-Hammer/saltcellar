@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT payee_id AS \"payee!: i64\", look_alike_id AS \"other!: i64\"\n           FROM payee_look_alikes ORDER BY look_alike_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "payee!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "payee_look_alikes",
+            "name": "payee_id"
+          }
+        }
+      },
+      {
+        "name": "other!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "payee_look_alikes",
+            "name": "look_alike_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "34f2701b4fbfd9280f78bde6cd2ada7050f599aff7a4558cf79a110f65d418ca"
+}

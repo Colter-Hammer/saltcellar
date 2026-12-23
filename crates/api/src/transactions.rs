@@ -563,7 +563,7 @@ pub async fn set_category(
 /// Changes to a transaction's details; a field left out stays as it is.
 #[derive(Deserialize, ToSchema)]
 pub struct TransactionChange {
-    /// This row's payee, by name: an existing payee's exactly, or a new one, added. No payee is
+    /// This row's payee, by name: an existing payee's exactly or a merged one's, or a new one, added. No payee is
     /// renamed, and no other row changes. Empty for none.
     #[serde(default)]
     payee: Option<String>,

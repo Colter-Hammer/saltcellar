@@ -1,17 +1,16 @@
 <script setup lang="ts">
 // Settings › Rules & payees (docs/spec/m3-categorization-review.md#rules--payees): for now the
-// payees, searched by name, each with its review setting, saved as soon as it's picked. Suggested
-// rules and rules go above the payees when they arrive.
-import { computed, ref } from 'vue'
-import { type ReviewMode, useSetReviewMode } from '@/api/payees'
+// payees, searched by name, each with its review setting, saved as soon as it's picked. A payee's
+// name opens its aliases and the merge; a look-alike is offered under it. Suggested rules and rules
+// go above the payees when they arrive.
+import { ChevronRight } from '@lucide/vue'
+import { computed, nextTick, ref, useTemplateRef } from 'vue'
+import { type Payee, type ReviewMode, useSetReviewMode } from '@/api/payees'
 import { usePayees } from '@/api/transactions'
-import { searchPayees } from '@/lib/payees'
+import PayeeDetail from '@/components/PayeeDetail.vue'
+import { closestLookAlike, MODE_LABELS, searchPayees } from '@/lib/payees'
 
-const MODES: { value: ReviewMode; label: string }[] = [
-  { value: 'auto', label: 'Auto' },
-  { value: 'always', label: 'Always review' },
-  { value: 'never', label: 'Never review' },
-]
+const MODES = Object.entries(MODE_LABELS) as [ReviewMode, string][]
 
 const payees = usePayees()
 const save = useSetReviewMode()
@@ -19,6 +18,29 @@ const search = ref('')
 
 const all = computed(() => payees.data.value ?? [])
 const shown = computed(() => searchPayees(all.value, search.value))
+
+// The payee that's open; `confirming` when it was opened from its look-alike's Merge.
+const open = ref<{ id: number; confirming: boolean }>()
+const merged = ref('')
+const status = useTemplateRef<HTMLParagraphElement>('status')
+
+function toggle(id: number) {
+  open.value = open.value?.id === id ? undefined : { id, confirming: false }
+}
+
+/** The older payee this one looks like, if it's still there. */
+function lookAlike(payee: Payee): Payee | undefined {
+  return closestLookAlike(payee.look_alikes, all.value)
+}
+
+/** Says what moved, and moves focus and the screen there. */
+async function onMerged(message: string) {
+  open.value = undefined
+  merged.value = message
+  await nextTick()
+  status.value?.focus({ preventScroll: true })
+  status.value?.scrollIntoView({ block: 'center' })
+}
 
 function pick(id: number, event: Event) {
   const { value } = event.target as HTMLSelectElement
@@ -41,6 +63,11 @@ function pick(id: number, event: Event) {
         {{ save.error.value?.message }}
       </p>
 
+      <!-- Always here, so a screen reader hears what arrives in it. -->
+      <p ref="status" role="status" tabindex="-1" class="text-sm" :class="{ 'sr-only': !merged }">
+        {{ merged }}
+      </p>
+
       <p v-if="payees.isSuccess.value && all.length === 0" class="text-sm text-muted-foreground">
         No payees yet.
       </p>
@@ -54,18 +81,54 @@ function pick(id: number, event: Event) {
         />
         <p v-if="shown.length === 0" class="text-sm text-muted-foreground">No payees match.</p>
         <ul v-else aria-label="Payees" class="divide-y rounded-xl border">
-          <li v-for="payee in shown" :key="payee.id" class="flex items-center gap-3 p-3">
-            <span class="min-w-0 flex-1 break-words">{{ payee.name }}</span>
-            <select
-              :value="payee.review_mode"
-              :aria-label="`Review setting for ${payee.name}`"
-              class="shrink-0 rounded-md border bg-background px-2 py-2"
-              @change="pick(payee.id, $event)"
+          <li v-for="payee in shown" :key="payee.id" class="flex flex-col gap-2 p-3">
+            <div class="flex items-center gap-3">
+              <button
+                type="button"
+                class="flex min-h-row-touch min-w-0 flex-1 items-center gap-2 text-left lg:min-h-0"
+                :aria-expanded="open?.id === payee.id"
+                @click="toggle(payee.id)"
+              >
+                <ChevronRight
+                  class="size-4 shrink-0 text-muted-foreground transition-transform"
+                  :class="{ 'rotate-90': open?.id === payee.id }"
+                  aria-hidden="true"
+                />
+                <span class="min-w-0 break-words">{{ payee.name }}</span>
+              </button>
+              <select
+                :value="payee.review_mode"
+                :aria-label="`Review setting for ${payee.name}`"
+                class="shrink-0 rounded-md border bg-background px-2 py-2"
+                @change="pick(payee.id, $event)"
+              >
+                <option v-for="[mode, label] in MODES" :key="mode" :value="mode">
+                  {{ label }}
+                </option>
+              </select>
+            </div>
+            <p
+              v-if="lookAlike(payee) && open?.id !== payee.id"
+              class="flex flex-wrap items-center gap-2 pl-6 text-sm text-muted-foreground"
             >
-              <option v-for="mode in MODES" :key="mode.value" :value="mode.value">
-                {{ mode.label }}
-              </option>
-            </select>
+              Same as {{ lookAlike(payee)?.name }}?
+              <button
+                type="button"
+                class="min-h-row-touch lg:min-h-0 rounded-md border px-3 py-1 font-medium text-foreground"
+                :aria-label="`Merge ${payee.name} into ${lookAlike(payee)?.name}`"
+                @click="open = { id: payee.id, confirming: true }"
+              >
+                Merge
+              </button>
+            </p>
+            <PayeeDetail
+              v-if="open?.id === payee.id"
+              :payee="payee"
+              :payees="all"
+              :suggested="lookAlike(payee)?.id"
+              :confirming="open.confirming"
+              :on-merged="onMerged"
+            />
           </li>
         </ul>
       </template>

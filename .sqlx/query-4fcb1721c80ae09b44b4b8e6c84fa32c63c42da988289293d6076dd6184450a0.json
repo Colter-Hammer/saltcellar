@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE payees SET created_by_batch_id = ? WHERE id > ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "4fcb1721c80ae09b44b4b8e6c84fa32c63c42da988289293d6076dd6184450a0"
+}

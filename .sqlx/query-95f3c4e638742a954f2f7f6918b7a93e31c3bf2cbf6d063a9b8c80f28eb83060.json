@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM payee_aliases WHERE payee_id = ? AND normalized_text = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "95f3c4e638742a954f2f7f6918b7a93e31c3bf2cbf6d063a9b8c80f28eb83060"
+}

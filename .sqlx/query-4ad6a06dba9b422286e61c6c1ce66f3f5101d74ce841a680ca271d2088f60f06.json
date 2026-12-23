@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE payee_aliases SET payee_id = ? WHERE payee_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "4ad6a06dba9b422286e61c6c1ce66f3f5101d74ce841a680ca271d2088f60f06"
+}
