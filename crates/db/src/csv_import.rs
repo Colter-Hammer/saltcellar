@@ -454,6 +454,7 @@ async fn new_row(
     )
     .execute(&mut *tx)
     .await?;
+    crate::pipeline::categorize_new_row(tx, id).await?;
     Ok(())
 }
 

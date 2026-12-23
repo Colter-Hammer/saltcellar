@@ -1,8 +1,8 @@
 //! The payee of a new row from sync or file import
 //! (docs/spec/m3-categorization-review.md#1-normalize).
 //!
-//! [`payee_for_new_row`] is the one call both paths make for each row they insert, so the later
-//! pipeline steps (transfer detection, rules, history) have one place to join.
+//! [`payee_for_new_row`] is the one call both paths make for each row they insert; the rest of
+//! the pipeline (`pipeline`) runs on the row once it is in.
 
 use domain::import::normalize as alias_of;
 use domain::payees::{look_alikes, normalize};

@@ -329,6 +329,7 @@ async fn insert(
     )
     .fetch_one(&mut **tx)
     .await?;
+    crate::pipeline::categorize_new_row(tx, id).await?;
     Ok(id)
 }
 

@@ -8,6 +8,7 @@ pub mod actual;
 pub mod actual_overlap;
 pub mod balances;
 pub mod categories;
+pub mod classifier;
 pub mod csv_import;
 mod currency;
 mod date;
