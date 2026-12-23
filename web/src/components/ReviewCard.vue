@@ -2,6 +2,7 @@
 // Review's big card (docs/spec/m3-categorization-review.md#review): one waiting transaction, why
 // it's here, its suggestions as large buttons with their confidence, and Other category for the
 // rest. It only says what was picked; the screen saves it.
+import { computed, onBeforeUnmount, ref } from 'vue'
 import type { ReviewItem } from '@/api/review'
 import CategorySheet from '@/components/CategorySheet.vue'
 import GroupMark from '@/components/GroupMark.vue'
@@ -20,8 +21,18 @@ const emit = defineEmits<{ pick: [categoryId: number] }>()
 
 const formatting = useFormatting()
 
-function pick(categoryId: number) {
-  if (!props.saving) emit('pick', categoryId)
+// The next card's suggestions land where the last one's were, so for a moment they ignore presses: the
+// second half of a double press mustn't categorize a transaction nobody has read *(agent)*.
+const SETTLE_MS = 400
+const settling = ref(true)
+const timer = globalThis.setTimeout(() => (settling.value = false), SETTLE_MS)
+onBeforeUnmount(() => {
+  globalThis.clearTimeout(timer)
+})
+const waits = computed(() => props.saving || settling.value)
+
+function pickSuggestion(categoryId: number) {
+  if (!waits.value) emit('pick', categoryId)
 }
 </script>
 
@@ -62,9 +73,10 @@ function pick(categoryId: number) {
         v-for="suggestion in item.suggestions"
         :key="suggestion.category_id"
         type="button"
-        class="flex min-h-14 items-center gap-2 rounded-xl border px-4 py-3 text-left text-base font-medium hover:bg-accent aria-disabled:opacity-50"
-        :aria-disabled="saving"
-        @click="pick(suggestion.category_id)"
+        class="flex min-h-14 items-center gap-2 rounded-xl border px-4 py-3 text-left text-base font-medium hover:bg-accent"
+        :class="{ 'opacity-50': saving }"
+        :aria-disabled="waits"
+        @click="pickSuggestion(suggestion.category_id)"
       >
         <GroupMark :category="suggestion.category_id" />
         <span class="min-w-0 flex-1 break-words">{{ suggestion.category }}</span>
@@ -72,10 +84,15 @@ function pick(categoryId: number) {
           >{{ suggestion.confidence }}%<span class="sr-only"> confidence</span></span
         >
       </button>
-      <CategorySheet :about="payeeLabel(item.transaction)" @pick="pick">
+      <CategorySheet
+        :about="payeeLabel(item.transaction)"
+        :disabled="saving"
+        @pick="emit('pick', $event)"
+      >
         <button
           type="button"
-          class="min-h-14 rounded-xl border border-dashed px-4 py-3 text-base hover:bg-accent aria-disabled:opacity-50"
+          class="min-h-14 rounded-xl border border-dashed px-4 py-3 text-base hover:bg-accent"
+          :class="{ 'opacity-50': saving }"
           :aria-disabled="saving"
         >
           Other category

@@ -20,25 +20,32 @@ import {
   ListboxItem,
   ListboxRoot,
 } from 'reka-ui'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { useCategories } from '@/api/categories'
 import GroupMark from '@/components/GroupMark.vue'
 import { searchCategories } from '@/lib/import'
 
-defineProps<{
+const props = defineProps<{
   /** What the category is for, like the payee. */
   about: string
+  /** The button does nothing: a pick now would be lost. */
+  disabled?: boolean
 }>()
 const emit = defineEmits<{ pick: [categoryId: number] }>()
 
 const categories = useCategories()
 const open = ref(false)
+const listId = useId()
 const query = ref('')
 const groups = computed(() => searchCategories(categories.data.value?.groups ?? [], query.value))
 
 watch(open, (opened) => {
   if (opened) query.value = ''
 })
+
+function onOpen(wanted: boolean) {
+  open.value = wanted && !props.disabled
+}
 
 function pick(categoryId: number) {
   open.value = false
@@ -47,7 +54,7 @@ function pick(categoryId: number) {
 </script>
 
 <template>
-  <DialogRoot v-model:open="open">
+  <DialogRoot :open="open" @update:open="onOpen">
     <DialogTrigger as-child>
       <slot />
     </DialogTrigger>
@@ -61,10 +68,14 @@ function pick(categoryId: number) {
           <DialogClose class="rounded-md px-2 py-1 text-sm hover:bg-accent">Cancel</DialogClose>
         </div>
         <DialogDescription class="truncate text-muted-foreground">{{ about }}</DialogDescription>
-        <ListboxRoot class="flex min-h-0 flex-1 flex-col gap-3">
+        <ListboxRoot highlight-on-hover class="flex min-h-0 flex-1 flex-col gap-3">
           <ListboxFilter
             v-model="query"
             auto-focus
+            role="combobox"
+            aria-expanded="true"
+            aria-autocomplete="list"
+            :aria-controls="listId"
             aria-label="Search categories"
             placeholder="Search categories"
             autocomplete="off"
@@ -80,7 +91,11 @@ function pick(categoryId: number) {
           >
             Nothing matches.
           </p>
-          <ListboxContent aria-label="Categories" class="min-h-0 flex-1 overflow-y-auto">
+          <ListboxContent
+            :id="listId"
+            aria-label="Categories"
+            class="min-h-0 flex-1 overflow-y-auto"
+          >
             <ListboxGroup v-for="group in groups" :key="group.id" class="pb-2">
               <ListboxGroupLabel
                 class="flex items-center gap-1.5 px-2 py-1 text-xs text-muted-foreground"

@@ -2312,6 +2312,14 @@ describe('From Actual, undecided', () => {
   describe('Review', () => {
     const payee = (wrapper: Awaited<ReturnType<typeof open>>['wrapper']) =>
       wrapper.get('article h2').text()
+    /** Past the moment a new card ignores presses. */
+    const settled = async () => {
+      vi.advanceTimersByTime(400)
+      await flushPromises()
+    }
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    })
     const suggested = { category_id: 11, category: 'Groceries', confidence: 66 }
 
     it('shows one waiting row and why, and a pick brings up the next, then says so', async () => {
@@ -2327,13 +2335,18 @@ describe('From Actual, undecided', () => {
       const button = card.get('[role="group"] button')
       expect(button.text()).toBe('Groceries66% confidence')
 
-      // A second press while the first saves does nothing.
+      await settled()
+      // A second press while the first saves does nothing, nor one that lands on the next card.
       await button.trigger('click')
       await button.trigger('click')
       await flushPromises()
       expect(server.decided).toEqual([{ id: 3, category_id: 11 }])
       expect(payee(wrapper)).toBe('Bakery')
+      await wrapper.get('article [role="group"] button').trigger('click')
+      await flushPromises()
+      expect(server.decided).toHaveLength(1)
 
+      await settled()
       await wrapper.get('article [role="group"] button').trigger('click')
       await flushPromises()
       expect(wrapper.find('article').exists()).toBe(false)
@@ -2354,6 +2367,7 @@ describe('From Actual, undecided', () => {
       server.reviewing = [3, 2]
       server.suggestions = [suggested]
       const { wrapper } = await open('/review')
+      await settled()
       vi.stubGlobal(
         'fetch',
         vi.fn((request: Request) =>
@@ -2372,6 +2386,45 @@ describe('From Actual, undecided', () => {
       expect(server.decided).toEqual([])
       expect(payee(wrapper)).toBe('Bakery')
       expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    })
+
+    it('moves on after a saved pick even when the inbox cannot reload', async () => {
+      server.reviewing = [3, 2]
+      server.suggestions = [suggested]
+      const { wrapper } = await open('/review')
+      await settled()
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((request: Request) =>
+          request.method === 'PUT' ? answer(request) : error(500, 'internal', 'Broken.'),
+        ),
+      )
+      await wrapper.get('article [role="group"] button').trigger('click')
+      // The reload is tried four times, over seven seconds.
+      await vi.advanceTimersByTimeAsync(8000)
+      await flushPromises()
+      expect(server.decided).toHaveLength(1)
+      expect(payee(wrapper)).toBe('Bakery')
+      expect(wrapper.get('[role="alert"]').text()).toBe('Broken.')
+    })
+
+    it('does not open the picker while a pick is being saved, which would lose its pick', async () => {
+      server.reviewing = [3, 2]
+      server.suggestions = [suggested]
+      const { wrapper } = await open('/review')
+      await settled()
+      const press = async (text: string) => {
+        const button = wrapper.findAll('article button').find((b) => b.text().includes(text))
+        await button?.trigger('click')
+      }
+      await press('Groceries')
+      await press('Other category')
+      expect(document.querySelector('[role="dialog"]')).toBeNull()
+      await flushPromises()
+      expect(payee(wrapper)).toBe('Bakery')
+      await press('Other category')
+      await flushPromises()
+      expect(document.querySelector('[role="dialog"]')).not.toBeNull()
     })
   })
 

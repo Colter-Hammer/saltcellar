@@ -6,7 +6,8 @@ import { smallTargets } from './look.js'
 test.use({ locale: 'en-US' })
 
 /** `days` before today, as the file has it: rows over 90 days old never reach Review. */
-const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10)
+const now = Date.now()
+const ago = (days: number) => new Date(now - days * 86_400_000).toISOString().slice(0, 10)
 /** The same day as the card says it. */
 const said = (days: number) =>
   new Date(`${ago(days)}T00:00:00Z`).toLocaleDateString('en-US', {
@@ -79,7 +80,7 @@ test('five rows are worked through on a phone and one on a desktop', async ({ pa
   const other = card.getByRole('button', { name: 'Other category' })
   const suggestions = card.getByRole('button', { name: /confidence/ })
   const sheet = page.getByRole('dialog', { name: 'Choose a category' })
-  const search = sheet.getByRole('textbox', { name: 'Search categories' })
+  const search = sheet.getByRole('combobox', { name: 'Search categories' })
   const options = sheet.getByRole('option')
 
   await page.setViewportSize({ width: 412, height: 839 })
@@ -96,6 +97,7 @@ test('five rows are worked through on a phone and one on a desktop', async ({ pa
   await other.focus()
   await page.keyboard.press('Enter')
   await expect(search).toBeFocused()
+  await expect(options.first()).toBeVisible()
   const names = await options.allInnerTexts()
   const [first, second] = names
   if (first === undefined || second === undefined) throw new Error('two categories are needed')
@@ -115,7 +117,9 @@ test('five rows are worked through on a phone and one on a desktop', async ({ pa
   // The next card has the focus, and what was just picked is its suggestion.
   await expect(card).toContainText(said(8))
   await expect(payee).toBeFocused()
-  await expect(suggestions).toHaveText([new RegExp(`^\\s*${first}\\s*100% confidence`)])
+  await expect(suggestions).toHaveCount(1)
+  await expect(suggestions).toContainText(first)
+  await expect(suggestions).toContainText('100% confidence')
   await expectBadge(page, 'Tabs', 5)
   await suggestions.click()
 
@@ -142,7 +146,10 @@ test('five rows are worked through on a phone and one on a desktop', async ({ pa
   const box = await card.boundingBox()
   if (main === null || box === null) throw new Error('no card')
   expect(Math.abs(main.x + main.width / 2 - (box.x + box.width / 2))).toBeLessThan(2)
-  await suggestions.click()
+  await other.click()
+  await search.fill(second)
+  await expect(options.first()).toHaveText(second)
+  await page.keyboard.press('Enter')
   await expect(page.getByText('Nothing to review.')).toBeVisible()
   await expectBadge(page, 'Sidebar', 0)
 
