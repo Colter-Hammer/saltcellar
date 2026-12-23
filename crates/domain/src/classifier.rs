@@ -99,7 +99,8 @@ pub struct Model {
     vocabulary: Vocabulary,
     /// One run of weights per feature, one weight per category.
     weights: Vec<f32>,
-    /// What the scores are multiplied by before they become probabilities (1 / temperature).
+    /// What a row's own evidence is multiplied by before it is added to the bias
+    /// (1 / temperature). The bias isn't: it already is how common the categories are.
     sharpness: f32,
 }
 
@@ -107,8 +108,10 @@ impl Model {
     /// The likeliest categories for `row`, best first: three, or two when the model knows only two.
     #[must_use]
     pub fn predict(&self, row: Row<'_>) -> Vec<Suggestion> {
-        let mut scores = self.scores(&self.vocabulary.vector(row));
-        softmax(&mut scores, self.sharpness);
+        let mut scores = self.bias.clone();
+        let vector = self.vocabulary.vector(row);
+        add_weighted(&mut scores, &self.weights, &vector, self.sharpness);
+        softmax(&mut scores);
         let mut ranked: Vec<Suggestion> = self
             .categories
             .iter()
@@ -122,13 +125,6 @@ impl Model {
         ranked.sort_by(|a, b| b.probability.total_cmp(&a.probability));
         ranked.truncate(SUGGESTIONS);
         ranked
-    }
-
-    /// Each category's score, before [`softmax`].
-    fn scores(&self, vector: &[(usize, f32)]) -> Vec<f32> {
-        let mut scores = self.bias.clone();
-        add_weighted(&mut scores, &self.weights, vector, 1.0);
-        scores
     }
 }
 
@@ -363,7 +359,7 @@ fn fit(categories: &[i64], examples: &[Example<'_>], random: &mut Random) -> Mod
             // The loss's slope for each category's score: its probability, less 1 for the right one.
             let mut slopes = model.bias.clone();
             add_weighted(&mut slopes, &model.weights, vector, shrink);
-            softmax(&mut slopes, 1.0);
+            softmax(&mut slopes);
             slopes[*category] -= 1.0;
 
             shrink *= 1.0 - rate * l2;
@@ -381,7 +377,7 @@ fn fit(categories: &[i64], examples: &[Example<'_>], random: &mut Random) -> Mod
     model
 }
 
-/// How much to soften (or sharpen) a model's scores so that its probabilities hold for payees
+/// How much to soften (or sharpen) what a row's features say so that a model's probabilities hold for payees
 /// it hasn't seen: trains on four payees in five and fits the factor to the fifth.
 fn calibrate(categories: &[i64], examples: &[Example<'_>], random: &mut Random) -> f32 {
     let mut payees: Vec<&str> = examples.iter().map(|e| e.row.payee).collect();
@@ -405,15 +401,23 @@ fn calibrate(categories: &[i64], examples: &[Example<'_>], random: &mut Random) 
         .iter()
         .map(|e| {
             let category = categories.partition_point(|&id| id < e.category);
-            (model.scores(&model.vocabulary.vector(e.row)), category)
+            let mut evidence = vec![0.0; categories.len()];
+            let vector = model.vocabulary.vector(e.row);
+            add_weighted(&mut evidence, &model.weights, &vector, 1.0);
+            (evidence, category)
         })
         .collect();
     // How surprised the model is by the right answers (the log loss).
     let loss = |sharpness: f32| -> f32 {
         rows.iter()
-            .map(|(scores, category)| {
-                let mut scores = scores.clone();
-                softmax(&mut scores, sharpness);
+            .map(|(evidence, category)| {
+                let mut scores: Vec<f32> = model
+                    .bias
+                    .iter()
+                    .zip(evidence)
+                    .map(|(bias, evidence)| bias + sharpness * evidence)
+                    .collect();
+                softmax(&mut scores);
                 -scores[*category].max(f32::MIN_POSITIVE).ln()
             })
             .sum()
@@ -441,12 +445,12 @@ fn add_weighted(scores: &mut [f32], weights: &[f32], vector: &[(usize, f32)], sc
     }
 }
 
-/// Turns scores, multiplied by `sharpness`, into probabilities that add up to 1.
-fn softmax(scores: &mut [f32], sharpness: f32) {
+/// Turns scores into probabilities that add up to 1.
+fn softmax(scores: &mut [f32]) {
     let top = scores.iter().copied().fold(f32::NEG_INFINITY, f32::max);
     let mut total = 0.0;
     for score in &mut *scores {
-        *score = ((*score - top) * sharpness).exp();
+        *score = (*score - top).exp();
         total += *score;
     }
     for score in scores {
@@ -490,6 +494,8 @@ impl Random {
 /// means changes, so that an older model is refused and retrained, not misread.
 const FORMAT: &[u8; 8] = b"catmodel";
 const VERSION: u32 = 1;
+/// Far above any number training comes up with, and far below where predicting would overflow.
+const LARGEST_STORED: f32 = 1e6;
 
 /// Why stored bytes aren't a usable model. Either way: train a new one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -565,12 +571,17 @@ impl Model {
             && model.categories.len() >= 2
             && model.categories.is_sorted_by(|a, b| a < b)
             && model.vocabulary.features.is_sorted_by(|a, b| a < b)
-            && [model.sharpness, model.vocabulary.unknown_idf]
+            // NaN is in no range, so these refuse it too.
+            && (SHARPNESS.0..=SHARPNESS.1).contains(&model.sharpness)
+            && [model.vocabulary.unknown_idf]
                 .iter()
-                .chain(&model.bias)
                 .chain(&model.vocabulary.idf)
+                .all(|idf| (1.0..=LARGEST_STORED).contains(idf))
+            && model
+                .bias
+                .iter()
                 .chain(&model.weights)
-                .all(|value| value.is_finite());
+                .all(|value| value.abs() <= LARGEST_STORED);
         if sound {
             Ok(model)
         } else {
@@ -680,6 +691,35 @@ mod tests {
     }
 
     #[test]
+    fn calibration_leaves_the_categories_own_shares_alone() {
+        // Enough payees to calibrate, and names so telling that it sharpens them.
+        let names: Vec<(String, i64)> = (0..100_u8)
+            .map(|n| {
+                let own = [b'a' + n % 26, b'a' + n / 26, b'a' + n % 7].map(char::from);
+                let (kind, category) = match n {
+                    0..59 => ("Coffee", 1),
+                    59..89 => ("Fuel", 2),
+                    _ => ("Books", 3),
+                };
+                (format!("{}{}{} {kind}", own[0], own[1], own[2]), category)
+            })
+            .collect();
+        let examples: Vec<Example<'_>> = names
+            .iter()
+            .map(|(name, category)| Example {
+                row: row(name, -500),
+                category: *category,
+            })
+            .collect();
+        let model = train(&examples, 1).unwrap();
+        assert!(model.sharpness > 1.5, "sharpness {}", model.sharpness);
+        let picks = model.predict(row("", 900_000));
+        for (pick, share) in picks.iter().zip([0.59, 0.30, 0.11]) {
+            assert!((pick.probability - share).abs() < 0.02, "{picks:?}");
+        }
+    }
+
+    #[test]
     fn fewer_than_two_categories_is_nothing_to_learn() {
         assert_eq!(train(&[], 1), None);
         let one = Example {
@@ -752,6 +792,14 @@ mod tests {
             with(20, &(u64::MAX / 16).to_le_bytes()),
             Err(ModelError::Damaged)
         );
-        assert_eq!(with(28, &f32::NAN.to_le_bytes()), Err(ModelError::Damaged));
+        for sharpness in [f32::NAN, -1.0, 1e30] {
+            assert_eq!(with(28, &sharpness.to_le_bytes()), Err(ModelError::Damaged));
+        }
+        // How rare an unknown feature is, then the last weight.
+        assert_eq!(with(32, &0_f32.to_le_bytes()), Err(ModelError::Damaged));
+        assert_eq!(
+            with(bytes.len() - 4, &f32::MAX.to_le_bytes()),
+            Err(ModelError::Damaged)
+        );
     }
 }

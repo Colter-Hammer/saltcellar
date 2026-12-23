@@ -88,7 +88,7 @@ For payees with no usable history: a character n-gram TF-IDF + logistic regressi
 - **Features:** 3- to 5-character pieces of each word (word edges included, case and punctuation dropped, digit runs of 4 or more read as one id mark), kept apart for payee and description; the amount's direction and its power-of-two size band. A feature needs 2 rows to count, and the 20,000 most common are kept, which caps a stored model at about 3 MB for 36 categories.
 - **Learns from** single-category rows only: no splits, transfers or uncategorized rows, and no hidden categories. Fewer than two categories give no model.
 - **Confidence** is calibrated on payees held out of training (1 in 5), since those it's asked about are new. A row with nothing familiar in it falls back to how common each category is.
-- **Stored** as versioned bytes. A model from another version, or a damaged one, is refused and needs a retrain. The same rows in the same order with the same seed give the same bytes.
+- **Stored** as versioned bytes. A model from another version, or a truncated or malformed one, is refused and needs a retrain. The same rows in the same order with the same seed give the same bytes.
 
 ### 7. Decide
 
