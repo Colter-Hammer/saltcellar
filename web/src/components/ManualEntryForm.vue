@@ -24,6 +24,8 @@ const props = defineProps<{
   /** The server's errors, by field, if it refused the last save. */
   refused?: EntryErrors | undefined
   saving?: boolean
+  /** The row is split: saving puts it all in the category or transfer chosen here. */
+  split?: boolean
 }>()
 const emit = defineEmits<{ save: [entry: ManualEntry]; cancel: [] }>()
 
@@ -143,6 +145,9 @@ const select = 'w-full rounded-md border bg-background px-3 py-2'
           Transfer to…
         </label>
       </div>
+      <p v-if="split" class="text-sm text-muted-foreground">
+        This is split. Saving replaces the split with what you choose here.
+      </p>
       <template v-if="fields.lands === 'category'">
         <CategoryPicker
           v-model="fields.categoryId"

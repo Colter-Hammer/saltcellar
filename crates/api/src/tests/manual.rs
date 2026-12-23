@@ -232,3 +232,23 @@ async fn a_category_cant_be_set_on_a_transfer_or_from_nothing() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(feedback(&app).await, []);
 }
+
+#[tokio::test]
+async fn editing_a_split_row_puts_it_all_in_the_category_chosen() {
+    let app = ledger().await;
+    let (_, row) = call(&app, "POST", "/api/v1/transactions", &groceries()).await;
+    let uri = format!("/api/v1/transactions/{}", row["id"]);
+    let split = json!({ "lines": [
+        { "category_id": 1, "amount_minor": -1000 }, { "category_id": 2, "amount_minor": -250 },
+    ]});
+    let (status, row) = call(&app, "PUT", &format!("{uri}/splits"), &split).await;
+    assert_eq!(status, StatusCode::OK, "{row}");
+    assert_eq!(row["split"], true);
+
+    let mut changed = groceries();
+    changed["amount_minor"] = json!(-900);
+    let (status, row) = call(&app, "PUT", &uri, &changed).await;
+    assert_eq!(status, StatusCode::OK, "{row}");
+    assert_eq!((&row["split"], &row["splits"]), (&json!(false), &json!([])));
+    assert_eq!(row["category"], "Groceries");
+}

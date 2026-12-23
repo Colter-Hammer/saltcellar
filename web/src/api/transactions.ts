@@ -89,6 +89,32 @@ export function useSetCategory() {
   })
 }
 
+export type SplitLineEntry = components['schemas']['SplitLineEntry']
+
+/**
+ * `PUT /api/v1/transactions/{id}/splits`: splits it into lines adding up to its amount, in place of
+ * any it had. The lists, details and undecided groups reload afterwards, whether it worked or not;
+ * a refusal throws an ApiError.
+ */
+export function useSetSplits() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, lines }: { id: number; lines: SplitLineEntry[] }) =>
+      call(
+        client.PUT('/api/v1/transactions/{id}/splits', {
+          params: { path: { id } },
+          body: { lines },
+        }),
+      ),
+    onSettled: () =>
+      Promise.all(
+        ['transactions', 'undecided'].map((key) =>
+          queryClient.invalidateQueries({ queryKey: [key] }),
+        ),
+      ),
+  })
+}
+
 export type TransactionChange = components['schemas']['TransactionChange']
 
 /**

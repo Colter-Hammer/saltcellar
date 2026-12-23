@@ -1097,8 +1097,8 @@ export interface paths {
         };
         get?: never;
         /**
-         * `PUT /api/v1/transactions/{id}/splits`: replaces a split transaction's lines, as fixing an
-         *     `amount_changed_split` flag does; the flag goes. Review takes this over in milestone 3.
+         * `PUT /api/v1/transactions/{id}/splits`: splits a transaction, or replaces its split's lines; an
+         *     `amount_changed_split` flag goes.
          */
         put: operations["setTransactionSplits"];
         post?: never;
@@ -2300,7 +2300,7 @@ export interface components {
             category_id: number;
             memo: string | null;
         };
-        /** @description A split line as the household fixes it. */
+        /** @description A split line as the household sets it. */
         SplitLineEntry: {
             /**
              * Format: int64
@@ -5915,7 +5915,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The split transaction. */
+                /** @description The transaction. */
                 id: number;
             };
             cookie?: never;
@@ -5926,7 +5926,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The transaction, its split fixed. */
+            /** @description The transaction, split. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5953,7 +5953,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description `not_split`: it isn't split. */
+            /** @description `transfer_leg`: a transfer has no category. */
             409: {
                 headers: {
                     [name: string]: unknown;

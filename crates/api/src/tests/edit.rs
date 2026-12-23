@@ -101,3 +101,99 @@ async fn the_new_filters_list_their_rows() {
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+/// `ledger`, with two more categories, and row 3 a transfer leg.
+async fn split_ledger() -> App {
+    let app = ledger().await;
+    sqlx::query(
+        r"INSERT INTO categories (id, group_id, name) VALUES (2, 1, 'Dining out'), (3, 1, 'Snacks');
+          INSERT INTO accounts (id, name, type, role) VALUES (2, 'Savings', 'savings', 'budgeted');
+          INSERT INTO transactions (id, account_id, date, amount_minor, raw_description,
+              categorized_by, source, dedupe_key)
+            VALUES (3, 1, '2026-01-04', -500, 'MOVE', 'transfer', 'import', 'c');
+          INSERT INTO transfers (from_account_id, to_account_id, from_txn_id, matched_by)
+            VALUES (1, 2, 3, 'import');",
+    )
+    .execute(&app.pool)
+    .await
+    .unwrap();
+    app
+}
+
+fn lines(amounts: &[(i64, i64)]) -> Value {
+    let lines: Vec<Value> = amounts
+        .iter()
+        .map(|(category, amount)| json!({ "category_id": category, "amount_minor": amount }))
+        .collect();
+    json!({ "lines": lines })
+}
+
+#[tokio::test]
+async fn splitting_a_row_moves_it_to_its_lines_categories() {
+    let app = split_ledger().await;
+    let uri = "/api/v1/transactions/2/splits";
+    let (status, row) = call(&app, "PUT", uri, &lines(&[(1, -50), (2, -30), (3, -20)])).await;
+    assert_eq!(status, StatusCode::OK, "{row}");
+    assert_eq!(row["split"], true);
+    assert_eq!(row["split_categories"], 3);
+    assert_eq!(row["category"], Value::Null);
+    let reason = row["categorization_reason"].as_str().unwrap();
+    assert!(reason.starts_with("Set by "), "{reason}");
+    // It counts per line, once each, and in each line's category filter.
+    let counted: Vec<(i64, i64)> = sqlx::query_as(
+        "SELECT category_id, amount_minor FROM v_category_lines WHERE txn_id = 2 ORDER BY 1",
+    )
+    .fetch_all(&app.pool)
+    .await
+    .unwrap();
+    assert_eq!(counted, [(1, -50), (2, -30), (3, -20)]);
+    assert_eq!(ids(&app, "category=2").await, [2]);
+    assert_eq!(ids(&app, "auto_categorized=true").await, Vec::<i64>::new());
+    let feedback: Vec<(Option<i64>, Option<String>, Option<i64>)> = sqlx::query_as(
+        "SELECT previous_category_id, previous_by, final_category_id FROM categorization_feedback",
+    )
+    .fetch_all(&app.pool)
+    .await
+    .unwrap();
+    assert_eq!(feedback, [(Some(1), Some("history".to_owned()), None)]);
+}
+
+#[tokio::test]
+async fn a_split_that_doesnt_fit_changes_nothing() {
+    let app = split_ledger().await;
+    for (id, body, expected) in [
+        (
+            2,
+            lines(&[(1, -50), (2, -40)]),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            2,
+            lines(&[(1, -50), (99, -50)]),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (2, lines(&[]), StatusCode::UNPROCESSABLE_ENTITY),
+        (3, lines(&[(1, -200), (2, -300)]), StatusCode::CONFLICT),
+        (99, lines(&[(1, -50)]), StatusCode::NOT_FOUND),
+    ] {
+        let uri = format!("/api/v1/transactions/{id}/splits");
+        let (status, refused) = call(&app, "PUT", &uri, &body).await;
+        assert_eq!(status, expected, "{refused}");
+    }
+    let (_, row) = call(&app, "GET", "/api/v1/transactions/2", &Value::Null).await;
+    assert_eq!(
+        (&row["split"], &row["category_id"]),
+        (&json!(false), &json!(1))
+    );
+    let (_, leg) = call(&app, "GET", "/api/v1/transactions/3", &Value::Null).await;
+    assert_eq!(leg["split"], false);
+}
+
+#[tokio::test]
+async fn one_line_in_the_category_it_has_changes_nothing() {
+    let app = split_ledger().await;
+    let uri = "/api/v1/transactions/2/splits";
+    let (status, _) = call(&app, "PUT", uri, &lines(&[(1, -100)])).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(ids(&app, "auto_categorized=true").await, [2]);
+}

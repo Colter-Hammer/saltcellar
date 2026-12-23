@@ -19,8 +19,10 @@ import { ApiError } from '@/api/client'
 import { useHousehold } from '@/api/household'
 import {
   type ManualEntry,
+  type SplitLineEntry,
   type TransactionRow,
   useManualEdits,
+  useSetSplits,
   useTransactions,
 } from '@/api/transactions'
 import DroppedList from '@/components/DroppedList.vue'
@@ -116,20 +118,22 @@ async function enter(entry: ManualEntry) {
 }
 
 // Undo after deleting a manual row.
-const undoable = ref<ManualEntry>()
+const undoable = ref<{ entry: ManualEntry; lines: SplitLineEntry[] }>()
+const setSplits = useSetSplits()
 
-function deleted(entry: ManualEntry) {
-  undoable.value = entry
+function deleted(entry: ManualEntry, lines: SplitLineEntry[]) {
+  undoable.value = { entry, lines }
   close()
 }
 
 async function undo() {
-  const entry = undoable.value
+  const gone = undoable.value
   undoable.value = undefined
-  if (!entry) return
+  if (!gone) return
   problem.value = ''
   try {
-    await manual.create(entry)
+    const row = await manual.create(gone.entry)
+    if (gone.lines.length > 0) await setSplits.mutateAsync({ id: row.id, lines: gone.lines })
   } catch (error) {
     problem.value = error instanceof ApiError ? error.message : "Couldn't undo."
   }
@@ -224,7 +228,9 @@ onMounted(() => {
 onBeforeUnmount(() => observer?.disconnect())
 
 function onKey(event: KeyboardEvent) {
-  if (event.key !== 'Escape') return
+  // An open sheet, like the split's, takes Escape for itself.
+  if (event.key !== 'Escape' || globalThis.document.querySelector('[role=dialog][data-state=open]'))
+    return
   if (entering.value) entering.value = false
   else if (selected.value !== null) close()
 }

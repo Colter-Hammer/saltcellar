@@ -100,7 +100,11 @@ export function entryOf(row: Transaction): ManualEntry {
     date: row.date,
     amount_minor: row.amount_minor,
     payee: row.payee,
-    category_id: row.transfer_account_id === null ? row.category_id : null,
+    // A split goes in whole, in its first line's category, then is split again.
+    category_id:
+      row.transfer_account_id === null
+        ? (row.category_id ?? row.splits[0]?.category_id ?? null)
+        : null,
     transfer_account_id: row.transfer_account_id,
     memo: row.memo,
     tags: row.tags,

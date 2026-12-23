@@ -147,6 +147,10 @@ describe('a transaction read back', () => {
     })
     const transfer = { ...row, category_id: null, transfer_account_id: 2 }
     expect(entryOf(transfer)).toMatchObject({ category_id: null, transfer_account_id: 2 })
+    const line = { category_id: 6, category: 'Snacks', amount_minor: -123450, memo: null }
+    const split = { ...row, category_id: null, split: true, splits: [line] }
+    expect(entryOf(split).category_id).toBe(6)
+    expect(entryOf({ ...row, category_id: null }).category_id).toBeNull()
   })
 })
 

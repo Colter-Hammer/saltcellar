@@ -371,8 +371,6 @@ async fn fixing_a_split_whose_amount_changed_clears_its_flag() {
     .await
     .unwrap();
     assert_eq!(recorded, [(tab, None, Some(92))]);
-    let (status, _) = call(&app, "PUT", &uri, &one).await;
-    assert_eq!(status, StatusCode::CONFLICT);
 }
 
 /// The hotel hold, edited by the household, dropped after two syncs without it.

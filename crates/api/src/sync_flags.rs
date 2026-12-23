@@ -109,7 +109,7 @@ pub async fn resolve(
     crate::transactions::get(State(state), Id(kept)).await
 }
 
-/// A split line as the household fixes it.
+/// A split line as the household sets it.
 #[derive(Deserialize, ToSchema)]
 pub struct SplitLineEntry {
     category_id: i64,
@@ -126,19 +126,19 @@ pub struct SplitEntry {
     lines: Vec<SplitLineEntry>,
 }
 
-/// `PUT /api/v1/transactions/{id}/splits`: replaces a split transaction's lines, as fixing an
-/// `amount_changed_split` flag does; the flag goes. Review takes this over in milestone 3.
+/// `PUT /api/v1/transactions/{id}/splits`: splits a transaction, or replaces its split's lines; an
+/// `amount_changed_split` flag goes.
 #[utoipa::path(
     put,
     path = "/api/v1/transactions/{id}/splits",
     operation_id = "setTransactionSplits",
-    params(("id" = i64, Path, description = "The split transaction.")),
+    params(("id" = i64, Path, description = "The transaction.")),
     request_body = SplitEntry,
     responses(
-        (status = 200, description = "The transaction, its split fixed.", body = Transaction),
+        (status = 200, description = "The transaction, split.", body = Transaction),
         (status = 401, description = "`login_required`: no live session.", body = ErrorEnvelope),
         (status = 404, description = "`not_found`: there's no such transaction.", body = ErrorEnvelope),
-        (status = 409, description = "`not_split`: it isn't split.", body = ErrorEnvelope),
+        (status = 409, description = "`transfer_leg`: a transfer has no category.", body = ErrorEnvelope),
         (status = 422, description = "`validation_failed`: `lines` don't add up to the amount, or name a category there isn't.", body = ErrorEnvelope),
     ),
 )]
@@ -166,14 +166,19 @@ pub async fn set_splits(
             BTreeMap::from([("lines".to_owned(), message.to_owned())]),
         )
     };
-    db::set_splits(&state.pool, id, &lines, current.login.user_id, state.now())
+    let author = db::Author {
+        user_id: current.login.user_id,
+        display_name: &current.login.display_name,
+        at: state.now(),
+    };
+    db::set_splits(&state.pool, id, &lines, &author)
         .await
         .map_err(|error| match error {
             db::SplitError::NotFound => not_found(),
-            db::SplitError::NotSplit => ApiError::new(
+            db::SplitError::TransferLeg => ApiError::new(
                 StatusCode::CONFLICT,
-                "not_split",
-                "This transaction isn't split.",
+                "transfer_leg",
+                "A transfer has no category.",
             ),
             db::SplitError::DontAddUp => invalid("The lines must add up to the amount."),
             db::SplitError::NoSuchCategory => invalid("Choose a category for every line."),

@@ -2,7 +2,8 @@
 // What a person can change on any transaction, saved together
 // (docs/spec/m3-categorization-review.md#transactions-editing-arrives): category, payee, memo,
 // tags and exclude from budget. Only what was changed is sent. A split row or a transfer leg has
-// no category to set *(agent)*. A typed payee is this row's alone: no payee is renamed. Give it the
+// no category to set *(agent)*; a split's lines, or splitting a row, are in the split sheet, saved on
+// their own. A typed payee is this row's alone: no payee is renamed. Give it the
 // transaction's id as its key, so another row starts afresh.
 import { computed, ref, watch } from 'vue'
 import { ApiError } from '@/api/client'
@@ -15,7 +16,9 @@ import {
 } from '@/api/transactions'
 import CategoryPicker from '@/components/CategoryPicker.vue'
 import FormField from '@/components/FormField.vue'
+import SplitSheet from '@/components/SplitSheet.vue'
 import { splitTags } from '@/lib/manual'
+import { categoryLabel } from '@/lib/transactions'
 
 const props = defineProps<{ transaction: Transaction }>()
 
@@ -57,7 +60,10 @@ const editable = computed(
   () => !props.transaction.split && props.transaction.transfer_account_id === null,
 )
 const categoryChanged = computed(
-  () => fields.value.category !== '' && fields.value.category !== current.value.category,
+  () =>
+    editable.value &&
+    fields.value.category !== '' &&
+    fields.value.category !== current.value.category,
 )
 const change = computed<TransactionChange>(() => {
   const { payee, memo, tags, excluded } = fields.value
@@ -103,7 +109,25 @@ async function save() {
   <form aria-label="Changes" class="flex flex-col items-start gap-2" @submit.prevent="save">
     <div v-if="editable" class="flex w-full flex-col gap-1">
       <span class="text-muted-foreground" aria-hidden="true">Category</span>
-      <CategoryPicker v-model="fields.category" label="Category" placeholder="Choose a category…" />
+      <div class="flex items-center gap-2">
+        <CategoryPicker
+          v-model="fields.category"
+          label="Category"
+          placeholder="Choose a category…"
+        />
+        <SplitSheet :transaction="transaction">
+          <button type="button" class="rounded-md border px-3 py-1">Split</button>
+        </SplitSheet>
+      </div>
+    </div>
+    <div v-else-if="transaction.split" class="flex w-full flex-col gap-1">
+      <span class="text-muted-foreground">Category</span>
+      <div class="flex items-center gap-2">
+        <span>{{ categoryLabel(transaction) }}</span>
+        <SplitSheet :transaction="transaction">
+          <button type="button" class="rounded-md border px-3 py-1">Edit split</button>
+        </SplitSheet>
+      </div>
     </div>
     <div class="flex w-full flex-col gap-2">
       <FormField

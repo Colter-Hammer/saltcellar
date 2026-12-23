@@ -56,16 +56,9 @@ describe('useFlagActions', () => {
     }
   })
 
-  it('fixes a split, and restores a dropped row with a JSON POST', async () => {
-    answer(200, '{"id":7}')
-    const { result } = inApp(useFlagActions)
-    const lines = [{ category_id: 1, amount_minor: -500 }]
-    await result.fixSplit(7, lines)
-    expect(sent().method).toBe('PUT')
-    expect(new URL(sent().url).pathname).toBe('/api/v1/transactions/7/splits')
-    expect(await sent().json()).toEqual({ lines })
-
+  it('restores a dropped row with a JSON POST', async () => {
     answer(200, '{"id":9}')
+    const { result } = inApp(useFlagActions)
     expect(await result.restore(3)).toEqual({ id: 9 })
     expect(new URL(sent().url).pathname).toBe('/api/v1/dropped/3/restore')
     expect(sent().headers.get('Content-Type')).toBe('application/json')
