@@ -187,6 +187,53 @@ async fn importing_after_a_sync_lands_actuals_fields_on_the_synced_rows_without_
 }
 
 #[tokio::test]
+async fn importing_leaves_a_memo_and_tags_a_person_emptied() {
+    let (_server, app) = claimed_app(Scenario::Steady).await;
+    synced(&app).await;
+    let goes_to = categories(&app).await;
+    let grocer: i64 = sqlx::query_scalar(
+        "SELECT id FROM transactions WHERE external_id = 'TRN-demo-groc-1'",
+    )
+    .fetch_one(&app.pool)
+    .await
+    .unwrap();
+    for body in [
+        json!({ "memo": "mine", "tags": ["mine"], "payee": "My Grocer" }),
+        json!({ "memo": "", "tags": [] }),
+    ] {
+        let request = axum::http::Request::builder()
+            .method("PATCH")
+            .uri(format!("/api/v1/transactions/{grocer}"))
+            .header(axum::http::header::CONTENT_TYPE, "application/json")
+            .body(axum::body::Body::from(body.to_string()))
+            .unwrap();
+        let (status, edited) = send(app.router.clone(), with(&app.cookie, request)).await;
+        assert_eq!(status, StatusCode::OK, "{edited}");
+    }
+
+    let plan = overlap_plan(&app).await;
+    let body = json!({
+        "file_name": "overlap.zip",
+        "accounts": as_started(&plan),
+        "categories": goes_to,
+    });
+    let (status, done) = commit(&app, plan["id"].as_str().unwrap(), &body).await;
+    assert_eq!(status, StatusCode::CREATED, "{done}");
+    let (status, run) = sync_now(&app).await;
+    assert_eq!(status, StatusCode::OK, "{run}");
+    let kept: (Option<String>, String, i64) = sqlx::query_as(
+        "SELECT t.memo, p.name,
+                (SELECT COUNT(*) FROM transaction_tags x WHERE x.transaction_id = t.id)
+         FROM transactions t JOIN payees p ON p.id = t.payee_id WHERE t.id = ?",
+    )
+    .bind(grocer)
+    .fetch_one(&app.pool)
+    .await
+    .unwrap();
+    assert_eq!(kept, (None, "My Grocer".to_owned(), 0));
+}
+
+#[tokio::test]
 async fn a_second_import_adds_nothing_and_undo_restores_the_synced_rows_exactly() {
     let (_server, app) = claimed_app(Scenario::Steady).await;
     let checking = synced(&app).await;

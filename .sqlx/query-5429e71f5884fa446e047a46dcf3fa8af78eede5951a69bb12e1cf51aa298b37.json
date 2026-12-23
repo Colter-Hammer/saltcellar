@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE transactions SET updated_at = ?, updated_by = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "5429e71f5884fa446e047a46dcf3fa8af78eede5951a69bb12e1cf51aa298b37"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE transactions SET exclude_from_budget = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "54b138511f29b35eae7581ce5f7d4eb10c6254c7fbf2fe5d2dc78d14f78b62e4"
+}

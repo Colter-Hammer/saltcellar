@@ -63,7 +63,8 @@ export function sourceLabel(source: Transaction['source']): string {
 /**
  * The list's search and filters, named as the API's query names them. The address carries them
  * the same way, `/transactions?account=3&from=2026-01-01`, so a link reproduces the view *(agent)*.
- * `category` is an id or `uncategorized`; `undecided` and `needs_a_look` are `true` when set.
+ * `category` is an id or `uncategorized`; `undecided`, `needs_a_look`, `auto_categorized` and
+ * `imported_uncategorized` are `true` when set.
  * `dropped` (`true`) shows Recently dropped by bank in place of the list *(agent)*.
  */
 const FILTER_KEYS = [
@@ -75,6 +76,8 @@ const FILTER_KEYS = [
   'tag',
   'undecided',
   'needs_a_look',
+  'auto_categorized',
+  'imported_uncategorized',
   'dropped',
 ] as const
 export type FilterKey = (typeof FILTER_KEYS)[number]

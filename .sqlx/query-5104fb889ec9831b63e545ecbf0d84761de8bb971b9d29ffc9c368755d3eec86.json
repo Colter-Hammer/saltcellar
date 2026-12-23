@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE transactions\n           SET account_id = ?, date = ?, amount_minor = ?, payee_id = ?, raw_description = ?,\n               memo = ?, memo_edited = 1, tags_edited = 1, category_id = ?, categorized_by = 'user',\n               categorization_reason = ?,\n               dedupe_key = ?, updated_at = ?, updated_by = ?\n           WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 12
+    },
+    "nullable": []
+  },
+  "hash": "5104fb889ec9831b63e545ecbf0d84761de8bb971b9d29ffc9c368755d3eec86"
+}

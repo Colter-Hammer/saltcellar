@@ -9,6 +9,7 @@ mod connection;
 mod connection_accounts;
 mod csv_import;
 mod dropped;
+mod edit;
 mod household;
 mod imports;
 mod manual;
@@ -62,6 +63,7 @@ pub use csv_import::{
     csv_matched_rows, import_account_exists, import_accounts, import_mappings, plan_csv_import,
 };
 pub use dropped::{DroppedRow, RestoreError, dropped_rows, restore_dropped};
+pub use edit::edit_transaction;
 pub use household::{Household, household};
 pub use imports::{
     ActualCommit, Batch, Committed, CommittedAccount, ImportError, Overlaps, UndoError, Undone,

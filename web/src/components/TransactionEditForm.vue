@@ -1,53 +1,123 @@
 <script setup lang="ts">
 // What a person can change on any transaction, saved together
-// (docs/spec/m3-categorization-review.md#transactions-editing-arrives): so far its category. A
-// split row or a transfer leg has none to set, so it shows nothing for them *(agent)*. Give it the
+// (docs/spec/m3-categorization-review.md#transactions-editing-arrives): category, payee, memo,
+// tags and exclude from budget. Only what was changed is sent. A split row or a transfer leg has
+// no category to set *(agent)*. A typed payee is this row's alone: no payee is renamed. Give it the
 // transaction's id as its key, so another row starts afresh.
 import { computed, ref, watch } from 'vue'
 import { ApiError } from '@/api/client'
-import { type Transaction, useSetCategory } from '@/api/transactions'
+import {
+  type Transaction,
+  type TransactionChange,
+  useEditTransaction,
+  usePayees,
+  useSetCategory,
+} from '@/api/transactions'
 import CategoryPicker from '@/components/CategoryPicker.vue'
+import FormField from '@/components/FormField.vue'
+import { splitTags } from '@/lib/manual'
 
 const props = defineProps<{ transaction: Transaction }>()
 
 const setCategory = useSetCategory()
-const current = computed(() => String(props.transaction.category_id ?? ''))
-const category = ref('')
-watch(current, (value) => (category.value = value), { immediate: true })
+const edit = useEditTransaction()
+const payees = usePayees()
+
+/** What the row has now, as the fields show it. */
+const current = computed(() => ({
+  category: String(props.transaction.category_id ?? ''),
+  payee: props.transaction.payee ?? '',
+  memo: props.transaction.memo ?? '',
+  tags: props.transaction.tags.join(' '),
+  excluded: props.transaction.excluded,
+}))
+const fields = ref({ ...current.value })
+// A field follows the row when the row's value changes, keeping what's typed in the others.
+for (const key of ['category', 'payee', 'memo', 'tags', 'excluded'] as const) {
+  watch(
+    () => current.value[key],
+    (value) => Object.assign(fields.value, { [key]: value }),
+  )
+}
+
 const editable = computed(
   () => !props.transaction.split && props.transaction.transfer_account_id === null,
 )
-const changed = computed(() => category.value !== '' && category.value !== current.value)
+const categoryChanged = computed(
+  () => fields.value.category !== '' && fields.value.category !== current.value.category,
+)
+const change = computed<TransactionChange>(() => {
+  const { payee, memo, tags, excluded } = fields.value
+  const names = splitTags(tags).map((tag) => tag.replace(/^#/, ''))
+  const same = [...new Set(names)].sort().join(' ') === [...props.transaction.tags].sort().join(' ')
+  return {
+    ...(payee.trim() !== current.value.payee && { payee: payee.trim() }),
+    ...(memo.trim() !== current.value.memo.trim() && { memo: memo.trim() }),
+    ...(!same && { tags: names }),
+    ...(excluded !== current.value.excluded && { excluded }),
+  }
+})
+const changed = computed(() => categoryChanged.value || Object.keys(change.value).length > 0)
+
 const failure = ref('')
+const errors = ref<Readonly<Record<string, string>>>({})
+const saving = computed(() => setCategory.isPending.value || edit.isPending.value)
 
 async function save() {
   failure.value = ''
+  errors.value = {}
+  const { id } = props.transaction
+  // The details go first: they're what can be refused for how they're typed.
+  const category = categoryChanged.value ? Number(fields.value.category) : undefined
   try {
-    await setCategory.mutateAsync({
-      id: props.transaction.id,
-      categoryId: Number(category.value),
-    })
+    if (Object.keys(change.value).length > 0) {
+      await edit.mutateAsync({ id, change: change.value })
+    }
+    if (category !== undefined) await setCategory.mutateAsync({ id, categoryId: category })
   } catch (error) {
+    if (error instanceof ApiError && error.code === 'validation_failed') errors.value = error.fields
     failure.value = error instanceof ApiError ? error.message : 'Something went wrong.'
   }
 }
 </script>
 
 <template>
-  <form
-    v-if="editable"
-    aria-label="Changes"
-    class="flex flex-col items-start gap-2"
-    @submit.prevent="save"
-  >
-    <div class="flex w-full flex-col gap-1">
+  <form aria-label="Changes" class="flex flex-col items-start gap-2" @submit.prevent="save">
+    <div v-if="editable" class="flex w-full flex-col gap-1">
       <span class="text-muted-foreground" aria-hidden="true">Category</span>
-      <CategoryPicker v-model="category" label="Category" placeholder="Choose a category…" />
+      <CategoryPicker v-model="fields.category" label="Category" placeholder="Choose a category…" />
     </div>
+    <div class="flex w-full flex-col gap-2">
+      <FormField
+        v-model="fields.payee"
+        name="change-payee"
+        label="Payee"
+        list="change-payees"
+        autocomplete="off"
+        hint="Changes this transaction only."
+        :error="errors.payee"
+      />
+      <datalist id="change-payees">
+        <option v-for="payee in payees.data.value ?? []" :key="payee.id" :value="payee.name" />
+      </datalist>
+      <FormField v-model="fields.memo" name="change-memo" label="Memo" :error="errors.memo" />
+      <FormField
+        v-model="fields.tags"
+        name="change-tags"
+        label="Tags"
+        hint="Separate them with spaces or commas."
+        autocomplete="off"
+        :error="errors.tags"
+      />
+    </div>
+    <label class="inline-flex min-h-11 items-center gap-2 lg:min-h-0">
+      <input v-model="fields.excluded" type="checkbox" class="size-4" />
+      Exclude from budgets
+    </label>
     <button
       type="submit"
       class="rounded-md bg-primary px-3 py-1 text-primary-foreground disabled:opacity-50"
-      :disabled="!changed || setCategory.isPending.value"
+      :disabled="!changed || saving"
     >
       Save
     </button>

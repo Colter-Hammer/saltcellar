@@ -423,13 +423,14 @@ impl Writer<'_> {
     /// unless the household set the category, it's a transfer leg or it's split already; its
     /// notes, if it has none; its payee, unless the household entered the row or edited it; and
     /// the notes' tags. It keeps its amount, date, status
-    /// and text. What it had is recorded in `prior_fields` for Undo.
+    /// and text. A memo or tags a person set by hand stay as they are, even emptied. What it had is recorded in `prior_fields` for Undo.
     async fn fill(&mut self, id: i64, row: &Row) -> Result<(), ImportError> {
         let had = sqlx::query!(
             r#"SELECT category_id, categorized_by, categorization_reason, memo, payee_id,
                  EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)
                    AS "split!: bool",
-                 (source = 'manual' OR updated_by IS NOT NULL) AS "households!: bool"
+                 (source = 'manual' OR updated_by IS NOT NULL) AS "households!: bool",
+                 memo_edited AS "memo_edited!: bool", tags_edited AS "tags_edited!: bool"
                FROM transactions t WHERE t.id = ?"#,
             id
         )
@@ -445,6 +446,7 @@ impl Writer<'_> {
             had.split,
         );
         let memo = match had.memo.as_deref().map(str::trim) {
+            _ if had.memo_edited => had.memo.clone(),
             Some(memo) if !memo.is_empty() => had.memo.clone(),
             _ => row.memo.clone().or_else(|| had.memo.clone()),
         };
@@ -467,7 +469,8 @@ impl Writer<'_> {
         .execute(&mut *self.tx)
         .await?;
         self.split_lines(id, lines).await?;
-        let tags_added = self.add_tags(id, &row.tags).await?;
+        let tags: &[String] = if had.tags_edited { &[] } else { &row.tags };
+        let tags_added = self.add_tags(id, tags).await?;
         let prior = serde_json::json!({
             "category_id": had.category_id,
             "categorized_by": had.categorized_by,

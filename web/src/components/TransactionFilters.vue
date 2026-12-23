@@ -3,7 +3,8 @@
 // search runs on the server as you stop typing, or at once on Enter *(agent)*. Each chip is a
 // pick-one list that reads "Any …" until set, and shows what it's set to after; the dates chip
 // opens a from and a to day; From Actual, undecided toggles *(agent)*. The parent keeps them in
-// the address. Imported, uncategorized joins the chips in milestone 3. Needs a look toggles the
+// the address. Auto-categorized and
+// Imported, uncategorized toggle the same way. Needs a look toggles the
 // rows with a sync flag; Recently dropped by bank shows the dropped rows instead of the list, so it
 // clears the other filters when it turns on *(agent)*
 // (docs/spec/m2-bank-data.md#sync-health-in-the-ui).
@@ -73,6 +74,8 @@ const datesOpen = ref(false)
 
 const undecided = computed(() => props.filter.undecided === 'true')
 const needsALook = computed(() => props.filter.needs_a_look === 'true')
+const autoCategorized = computed(() => props.filter.auto_categorized === 'true')
+const importedUncategorized = computed(() => props.filter.imported_uncategorized === 'true')
 const dropped = computed(() => props.filter.dropped === 'true')
 
 function toggleDropped() {
@@ -168,6 +171,22 @@ const on = 'border-primary bg-primary/10 font-medium'
         @click="set('undecided', undecided ? undefined : 'true')"
       >
         From Actual, undecided
+      </button>
+      <button
+        type="button"
+        :class="[chip, autoCategorized && on]"
+        :aria-pressed="autoCategorized"
+        @click="set('auto_categorized', autoCategorized ? undefined : 'true')"
+      >
+        Auto-categorized
+      </button>
+      <button
+        type="button"
+        :class="[chip, importedUncategorized && on]"
+        :aria-pressed="importedUncategorized"
+        @click="set('imported_uncategorized', importedUncategorized ? undefined : 'true')"
+      >
+        Imported, uncategorized
       </button>
       <button
         type="button"

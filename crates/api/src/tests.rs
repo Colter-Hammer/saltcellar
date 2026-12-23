@@ -1231,6 +1231,7 @@ mod bank;
 mod categories;
 mod connection_accounts;
 mod csv_import;
+mod edit;
 mod import;
 mod import_overlap;
 mod manual;

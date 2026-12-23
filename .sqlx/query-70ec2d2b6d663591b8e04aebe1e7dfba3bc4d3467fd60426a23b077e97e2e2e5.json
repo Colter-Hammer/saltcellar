@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE transactions SET memo = ?, memo_edited = 1 WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "70ec2d2b6d663591b8e04aebe1e7dfba3bc4d3467fd60426a23b077e97e2e2e5"
+}

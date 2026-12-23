@@ -45,6 +45,8 @@ interface FakeServer {
   undecided: { actual_category: string; ids: number[] }[]
   /** The category each `POST /api/v1/undecided/move` and `PUT …/category` was sent. */
   decided: { actual_category?: string; id?: number; category_id: number }[]
+  /** What each `PATCH /api/v1/transactions/{id}` was sent. */
+  edits: Record<string, unknown>[]
   /** The import batches, as `GET /api/v1/imports` lists them. */
   batches: ImportBatch[]
   /** How many rows of the batches were edited since: Undo asks first while it's not 0. */
@@ -110,6 +112,7 @@ async function answer(request: Request): Promise<Response> {
   if (path.startsWith('/api/v1/imports') && !path.startsWith('/api/v1/imports/actual')) {
     return imports(request, path)
   }
+  if (path === '/api/v1/payees') return Response.json({ payees: [] })
   if (path.startsWith('/api/v1/transactions')) return transactions(request, path)
   if (path === '/api/v1/tags') {
     return Response.json({
@@ -319,6 +322,16 @@ async function transactions(request: Request, path: string): Promise<Response> {
     server.transactions = server.transactions.filter((t) => t !== found)
     return new Response(null, { status: 204 })
   }
+  const changing = server.transactions.find((t) => `/api/v1/transactions/${String(t.id)}` === path)
+  if (changing !== undefined && request.method === 'PATCH') {
+    const change = (await request.json()) as Record<string, unknown>
+    if (Array.isArray(change.tags) && change.tags.includes('no!')) {
+      return invalid({ tags: 'Use letters, digits, - and _ in a tag.' })
+    }
+    server.edits.push({ id: changing.id, ...change })
+    Object.assign(changing, change)
+    return Response.json(changing)
+  }
   const excluding = server.transactions.find(
     (t) => `/api/v1/transactions/${String(t.id)}/excluded` === path,
   )
@@ -488,6 +501,7 @@ beforeEach(() => {
     transactions: [],
     undecided: [],
     decided: [],
+    edits: [],
     batches: [],
     edited: 0,
     undone: [],
@@ -2012,7 +2026,10 @@ describe('Transactions', () => {
     await button('Exclude from budgets instead').trigger('click')
     await flushPromises()
     expect(server.transactions.find((t) => t.id === 2)?.excluded).toBe(true)
-    expect(wrapper.find('aside [role="alertdialog"]').exists()).toBe(false)
+    // The lists and payees reload before it closes.
+    await vi.waitFor(() => {
+      expect(wrapper.find('aside [role="alertdialog"]').exists()).toBe(false)
+    })
     expect(wrapper.get('aside dl').text()).toContain('Excluded')
 
     // Already excluded: the warning only offers to delete or cancel.
@@ -2101,6 +2118,8 @@ describe('Transactions', () => {
     expect(chips.map((b) => b.text())).toEqual([
       'Jan 1, 2026 – Jan 31, 2026',
       'From Actual, undecided',
+      'Auto-categorized',
+      'Imported, uncategorized',
       'Needs a look',
       'Recently dropped by bank',
       'Clear all',
@@ -2357,8 +2376,41 @@ describe('From Actual, undecided', () => {
     for (const path of ['/transactions/3', '/transactions/2']) {
       const { wrapper } = await open(path)
       expect(wrapper.find('aside dl').exists()).toBe(true)
-      expect(wrapper.find('aside form').exists()).toBe(false)
+      expect(wrapper.find('aside form select').exists()).toBe(false)
+      expect(wrapper.find('aside input[name="change-payee"]').exists()).toBe(true)
     }
+  })
+
+  it('saves only the details that changed', async () => {
+    server.transactions = [{ ...row(2, 'Bakery', -500), tags: ['trip'], memo: null }]
+    const { wrapper } = await open('/transactions/2')
+    const form = wrapper.get('aside form')
+    const save = () => form.get<HTMLButtonElement>('button[type=submit]').element
+    // The same tags typed another way aren't a change.
+    await form.get('#change-tags').setValue('#trip')
+    expect(save().disabled).toBe(true)
+    await form.get('#change-payee').setValue(' Fake Bakery ')
+    await form.get('#change-memo').setValue('buns')
+    await form.get('#change-tags').setValue('trip, gift')
+    await form.get('input[type="checkbox"]').setValue(true)
+    await form.trigger('submit')
+    await flushPromises()
+    expect(server.edits).toEqual([
+      { id: 2, payee: 'Fake Bakery', memo: 'buns', tags: ['trip', 'gift'], excluded: true },
+    ])
+    expect(server.decided).toEqual([])
+    await vi.waitFor(() => {
+      expect(save().disabled).toBe(true)
+    })
+  })
+
+  it('shows a refused tag beside the field', async () => {
+    server.transactions = [{ ...row(2, 'Bakery', -500), memo: null }]
+    const { wrapper } = await open('/transactions/2')
+    await wrapper.get('#change-tags').setValue('no!')
+    await wrapper.get('aside form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('#change-tags-error').text()).toBe('Use letters, digits, - and _ in a tag.')
   })
 
   it('says why a category was refused', async () => {

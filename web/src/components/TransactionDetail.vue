@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // A transaction in full (docs/spec/m1-ledger-import.md#transactions): what the list shows, plus
 // what the bank sent, the split lines, memo, status, source, how it got its category and the
-// import it came in with. What a person can change in any row, its category, is edited in
+// import it came in with. What a person can change in any row is edited in
 // TransactionEditForm (docs/spec/m3-categorization-review.md#transactions-editing-arrives). A manual row no bank row has adopted
 // carries the manual badge, and Edit (the entry form, in place of the details) and Delete, which
 // is immediate: the screen offers Undo (docs/spec/m2-bank-data.md#manual-entry). A row from the

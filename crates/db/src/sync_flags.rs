@@ -140,7 +140,8 @@ async fn merge(
 ) -> Result<(), Error> {
     let from = sqlx::query!(
         r#"SELECT account_id, external_id, payee_id, memo,
-             exclude_from_budget AS "excluded!: bool"
+             exclude_from_budget AS "excluded!: bool",
+             memo_edited AS "memo_edited!: bool", tags_edited AS "tags_edited!: bool"
            FROM transactions WHERE id = ?"#,
         other
     )
@@ -174,6 +175,7 @@ async fn merge(
         "UPDATE transactions
          SET payee_id = coalesce(?1, payee_id), memo = coalesce(?2, memo),
              exclude_from_budget = max(exclude_from_budget, ?3),
+             memo_edited = max(memo_edited, ?7), tags_edited = max(tags_edited, ?8),
              possible_duplicate_of = NULL,
              sync_flag = CASE
                WHEN EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = ?6)
@@ -187,7 +189,9 @@ async fn merge(
         from.excluded,
         at,
         user_id,
-        survivor
+        survivor,
+        from.memo_edited,
+        from.tags_edited
     )
     .execute(&mut **tx)
     .await?;

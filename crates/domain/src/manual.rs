@@ -140,6 +140,63 @@ pub fn check(typed: &Typed<'_>) -> Result<Entry, FieldErrors> {
     }
 }
 
+/// Changes to any transaction's details, checked. `None` leaves a field as it is; an empty payee
+/// or memo clears it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Details {
+    /// Trimmed.
+    pub payee: Option<String>,
+    /// Trimmed.
+    pub memo: Option<String>,
+    /// Without `#`, once each, in the order typed.
+    pub tags: Option<Vec<String>>,
+    pub excluded: Option<bool>,
+}
+
+/// `typed` checked, as a manual entry's payee, memo and tags are.
+///
+/// # Errors
+/// The fields that can't be written as typed, each with what to do about it.
+pub fn check_details(typed: &Details) -> Result<Details, FieldErrors> {
+    let mut errors = FieldErrors::new();
+    let payee = text(
+        typed.payee.as_deref(),
+        "payee",
+        PAYEE_MAX_CHARS,
+        &mut errors,
+    );
+    let memo = text(typed.memo.as_deref(), "memo", MEMO_MAX_CHARS, &mut errors);
+    let tags = typed.tags.as_deref().and_then(|tags| {
+        tag_names(tags)
+            .map_err(|message| errors.insert("tags", message))
+            .ok()
+    });
+    if errors.is_empty() {
+        Ok(Details {
+            payee,
+            memo,
+            tags,
+            excluded: typed.excluded,
+        })
+    } else {
+        Err(errors)
+    }
+}
+
+/// `typed` trimmed, noting it in `errors` when it's over `most` characters.
+fn text(
+    typed: Option<&str>,
+    field: &'static str,
+    most: usize,
+    errors: &mut FieldErrors,
+) -> Option<String> {
+    let text = typed?.trim();
+    if text.chars().count() > most {
+        errors.insert(field, format!("Use at most {most} characters."));
+    }
+    Some(text.to_owned())
+}
+
 fn trimmed(text: Option<&str>) -> Option<String> {
     text.map(str::trim)
         .filter(|text| !text.is_empty())
@@ -213,6 +270,37 @@ mod tests {
             }
         );
         assert_eq!(entry.raw_description(), "Corner Market");
+    }
+
+    #[test]
+    fn details_are_trimmed_and_checked_and_absent_ones_stay() {
+        let typed = Details {
+            payee: Some("  ".to_owned()),
+            memo: Some(" lunch ".to_owned()),
+            tags: Some(vec!["#trip".to_owned(), "trip".to_owned()]),
+            excluded: None,
+        };
+        assert_eq!(
+            check_details(&typed).unwrap(),
+            Details {
+                payee: Some(String::new()),
+                memo: Some("lunch".to_owned()),
+                tags: Some(vec!["trip".to_owned()]),
+                excluded: None,
+            }
+        );
+        assert_eq!(check_details(&Details::default()), Ok(Details::default()));
+        let bad = Details {
+            payee: Some("x".repeat(PAYEE_MAX_CHARS + 1)),
+            memo: Some("x".repeat(MEMO_MAX_CHARS + 1)),
+            tags: Some(vec!["no spaces".to_owned()]),
+            excluded: None,
+        };
+        let errors = check_details(&bad).unwrap_err();
+        assert_eq!(
+            errors.keys().copied().collect::<Vec<_>>(),
+            ["memo", "payee", "tags"]
+        );
     }
 
     #[test]

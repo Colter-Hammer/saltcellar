@@ -104,7 +104,8 @@ pub async fn update_manual_transaction(
     sqlx::query!(
         r#"UPDATE transactions
            SET account_id = ?, date = ?, amount_minor = ?, payee_id = ?, raw_description = ?,
-               memo = ?, category_id = ?, categorized_by = 'user', categorization_reason = ?,
+               memo = ?, memo_edited = 1, tags_edited = 1, category_id = ?, categorized_by = 'user',
+               categorization_reason = ?,
                dedupe_key = ?, updated_at = ?, updated_by = ?
            WHERE id = ?"#,
         entry.account_id,
@@ -254,7 +255,10 @@ impl Fields {
 }
 
 /// The payee called exactly `name`, added if there's none.
-async fn payee_id(tx: &mut sqlx::SqliteConnection, name: &str) -> Result<i64, ManualError> {
+pub(crate) async fn payee_id(
+    tx: &mut sqlx::SqliteConnection,
+    name: &str,
+) -> Result<i64, sqlx::Error> {
     sqlx::query!(
         "INSERT INTO payees (name) VALUES (?) ON CONFLICT (name) DO NOTHING",
         name
