@@ -31,7 +31,8 @@ async function setUp(status: number) {
       return () => null
     },
   })
-  mount(Host, { global: { plugins: [[VueQueryPlugin, { queryClient: new QueryClient() }]] } })
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  mount(Host, { global: { plugins: [[VueQueryPlugin, { queryClient }]] } })
   await flushPromises()
   if (used === undefined) throw new Error('the host never ran its setup')
   return { ...used, sent }
@@ -51,6 +52,14 @@ describe('useSetReviewMode', () => {
   it('throws on a refusal and reloads what the server has', async () => {
     const { set, payees } = await setUp(404)
     await expect(set.mutateAsync({ id: 1, mode: 'never' })).rejects.toThrow('Gone.')
+    await flushPromises()
+    expect(payees.data.value?.[0]?.review_mode).toBe('auto')
+  })
+
+  it('puts the old setting back when the server is out of reach', async () => {
+    const { set, payees } = await setUp(204)
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+    await expect(set.mutateAsync({ id: 1, mode: 'never' })).rejects.toThrow()
     await flushPromises()
     expect(payees.data.value?.[0]?.review_mode).toBe('auto')
   })
