@@ -28,6 +28,7 @@ pub mod sync_schedule;
 pub mod throttle;
 mod timezone;
 pub mod transactions;
+pub mod transfers;
 
 pub use currency::{CURRENCIES, Currency, UnknownCurrency};
 pub use date::{Date, DateError};

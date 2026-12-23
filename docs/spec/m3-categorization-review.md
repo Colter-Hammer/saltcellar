@@ -40,6 +40,11 @@ Rows the Actual import marked as Transfer count as transfer-like text. A Transfe
 - **Pending legs** pair at once; the pair carries over when the row posts and goes when the pending row vanishes.
 - **Lone legs:** a transfer-like row with no partner yet waits out of Review for up to 5 days (`awaiting_transfer_until`), counted as Uncategorized meanwhile, then goes on through the pipeline.
 - **One-legged transfers** (into a balances-only account): matched only by a **mark as transfer to account X** rule, never guessed. The first time a description names a balances-only account (its last four digits or its institution's name), the app suggests that rule (`one_legged_transfer`).
+- *(agent)* The rules are `domain::transfers`. Its finer points:
+  - **Last four digits** count only as exactly four digits ending a word ("0022", "xxxx0022"), not as the end of a longer (reference) number or the year of a full date. A leg may name its own account. Digits that two accounts share neither prove a pair nor rule it out.
+  - **Phrases** match as whole words, whatever the case and punctuation. Bare "autopay" and "card payment" aren't on the list: bills and purchases say them too.
+  - **Several candidates:** a ruled-out pair isn't a candidate. A row is in at most one Transfer candidate (one `transfers` row), picked by a named account first, then transfer-like text, then the closest dates, then the oldest rows. A transfer-like row left over waits as a lone leg; any other goes on through the pipeline.
+  - **The wait** runs through the row's own date plus 5 days, not from when it arrived, so old imported rows don't wait. A lone Transfer-marked row has no limit: it waits for the household. Manual rows never wait, and zero amounts are never transfers.
 - **Card payments:** checking → a tracked card is a transfer like any other; a payment to a card the app doesn't track stays spending.
 - **A leg changes or vanishes:** an automatic pair unpairs and the surviving leg is detected again; a confirmed (by a person) or manual pair is kept and flagged **amounts no longer match** (`mismatch_flag`).
 
