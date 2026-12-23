@@ -152,8 +152,8 @@ impl From<sqlx::Error> for ImportError {
 /// new rows with their payees, aliases, tags and split lines, what it fills on the rows that were
 /// there already (recorded in `prior_fields` for Undo), the transfers linking new legs, each
 /// account's opening balance and balance snapshot, and the import batch recording it all, so it
-/// can be undone. Last, the pipeline runs over the rows it left uncategorized. The rows are matched again inside the transaction. On any failure nothing is
-/// written.
+/// can be undone. The rows are matched again inside the transaction. Last, the pipeline runs over the rows
+/// it left uncategorized. On any failure nothing is written.
 ///
 /// # Errors
 /// [`ImportError::NotWaiting`] for a bank account to track that isn't waiting any more;

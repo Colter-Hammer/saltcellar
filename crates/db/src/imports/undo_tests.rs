@@ -88,6 +88,46 @@ async fn undoing_restores_the_fields_a_batch_filled_on_a_matched_row() {
     assert_eq!(undone_at.as_deref(), Some("2026-10-30T12:00:00.000Z"));
 }
 
+/// The leftover pass may put a matched row out of Review, or in a category; undo takes both back.
+#[tokio::test]
+async fn undoing_restores_whether_a_matched_leftover_was_quiet() {
+    for was_quiet in [false, true] {
+        let (_dir, pool) = set_up().await;
+        let (batch, txn, _) = matched_row(&pool).await;
+        sqlx::query(
+            "UPDATE transactions SET category_id = NULL, categorized_by = NULL, date = '2020-01-01',
+                 review_quiet = ? WHERE id = ?",
+        )
+        .bind(was_quiet)
+        .bind(txn)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE import_batch_rows SET source_disposition = 'uncategorized'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(crate::categorize_leftovers(&pool).await.unwrap(), 1);
+        let state = "SELECT review_quiet, categorization_reason FROM transactions WHERE id = ?";
+        let (quiet, reason): (bool, Option<String>) = sqlx::query_as(state)
+            .bind(txn)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!((quiet, reason.as_deref()), (true, Some("no payee")));
+
+        undo_import(&pool, batch, false, AT.parse().unwrap())
+            .await
+            .unwrap();
+        let (quiet, reason): (bool, Option<String>) = sqlx::query_as(state)
+            .bind(txn)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!((quiet, reason), (was_quiet, None));
+    }
+}
+
 #[tokio::test]
 async fn an_undone_batch_cant_be_undone_again_and_a_missing_one_isnt_there() {
     let (_dir, pool) = set_up().await;

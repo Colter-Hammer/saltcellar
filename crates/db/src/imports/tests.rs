@@ -748,3 +748,38 @@ async fn a_payee_two_imports_used_goes_with_the_last_of_them() {
     undo_import(&pool, second, true, at).await.unwrap();
     assert_eq!(payee_names(&pool).await, Vec::<String>::new());
 }
+
+#[tokio::test]
+async fn a_commit_runs_the_pipeline_over_the_rows_it_leaves_uncategorized() {
+    let (_dir, pool) = set_up().await;
+    let (user, category) = login_and_category(&pool).await;
+    let mut plan = full_plan(category);
+    // Dated before the mapped row that is its payee's only history, which is in by then.
+    let mut leftover = row("t4", "2025-02-01", -300);
+    leftover.payee = Some("Corner Grocer".to_owned());
+    let old = row("t5", "2025-02-02", -400);
+    plan.accounts[0].rows.extend([leftover, old]);
+    commit(&pool, &plan, user).await.unwrap();
+
+    let filed: Vec<(String, Option<i64>, Option<String>, bool)> = sqlx::query_as(
+        "SELECT ib.import_ref, t.category_id, t.categorization_reason, t.review_quiet
+         FROM transactions t JOIN import_batch_rows ib ON ib.transaction_id = t.id
+         WHERE ib.import_ref IN ('t4', 't5') ORDER BY 1",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        filed,
+        [
+            (
+                "t4".into(),
+                Some(category),
+                Some("1 of 1 → Groceries".into()),
+                false
+            ),
+            ("t5".into(), None, Some("no payee".into()), true),
+        ]
+    );
+    assert_eq!(crate::categorize_leftovers(&pool).await.unwrap(), 0);
+}

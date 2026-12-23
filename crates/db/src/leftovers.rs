@@ -45,6 +45,16 @@ pub(crate) async fn run(tx: &mut SqliteConnection) -> Result<u64, Error> {
     .await?;
     let mut seen = 0;
     for row in rows {
+        // A row the import matched gets its flag back when the import is undone.
+        sqlx::query!(
+            "UPDATE import_batch_rows
+             SET prior_fields = json_set(prior_fields, '$.review_quiet',
+                 (SELECT review_quiet FROM transactions WHERE id = ?1))
+             WHERE transaction_id = ?1 AND outcome = 'matched' AND prior_fields IS NOT NULL",
+            row.id
+        )
+        .execute(&mut *tx)
+        .await?;
         crate::pipeline::categorize_new_row(tx, row.id).await?;
         sqlx::query!(
             "UPDATE transactions
