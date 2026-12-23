@@ -361,6 +361,15 @@ async fn fixing_a_split_whose_amount_changed_clears_its_flag() {
         (row["split"].clone(), row["category"].clone()),
         (json!(false), json!("Groceries"))
     );
+    // That gave the row a category, which is recorded like any other change.
+    let recorded: Vec<(i64, Option<i64>, Option<i64>)> = sqlx::query_as(
+        "SELECT transaction_id, previous_category_id, final_category_id
+         FROM categorization_feedback",
+    )
+    .fetch_all(&app.pool)
+    .await
+    .unwrap();
+    assert_eq!(recorded, [(tab, None, Some(92))]);
     let (status, _) = call(&app, "PUT", &uri, &one).await;
     assert_eq!(status, StatusCode::CONFLICT);
 }
