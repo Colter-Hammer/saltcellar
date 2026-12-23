@@ -2399,9 +2399,9 @@
     "/api/v1/payees": {
       "get": {
         "tags": [
-          "manual"
+          "payees"
         ],
-        "summary": "`GET /api/v1/payees`: every payee, for the entry form's payee field.",
+        "summary": "`GET /api/v1/payees`: every payee, with its review setting.",
         "operationId": "getPayees",
         "responses": {
           "200": {
@@ -2416,6 +2416,72 @@
           },
           "401": {
             "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payees/{id}/review-mode": {
+      "put": {
+        "tags": [
+          "payees"
+        ],
+        "summary": "`PUT /api/v1/payees/{id}/review-mode`: sets a payee's review setting.",
+        "operationId": "setPayeeReviewMode",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The payee.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewModeChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The setting is saved."
+          },
+          "400": {
+            "description": "`invalid_body`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such payee.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6381,10 +6447,10 @@
       },
       "Payee": {
         "type": "object",
-        "description": "A payee, as the entry form offers it.",
         "required": [
           "id",
-          "name"
+          "name",
+          "review_mode"
         ],
         "properties": {
           "id": {
@@ -6393,6 +6459,9 @@
           },
           "name": {
             "type": "string"
+          },
+          "review_mode": {
+            "$ref": "#/components/schemas/PayeeReviewMode"
           }
         }
       },
@@ -6411,6 +6480,15 @@
             "description": "By name, ignoring case."
           }
         }
+      },
+      "PayeeReviewMode": {
+        "type": "string",
+        "description": "How a payee's new transactions are categorized: the normal way, always to Review, or never.",
+        "enum": [
+          "auto",
+          "always",
+          "never"
+        ]
       },
       "Profile": {
         "type": "object",
@@ -6493,6 +6571,17 @@
         "properties": {
           "action": {
             "$ref": "#/components/schemas/FlagAction"
+          }
+        }
+      },
+      "ReviewModeChange": {
+        "type": "object",
+        "required": [
+          "review_mode"
+        ],
+        "properties": {
+          "review_mode": {
+            "$ref": "#/components/schemas/PayeeReviewMode"
           }
         }
       },

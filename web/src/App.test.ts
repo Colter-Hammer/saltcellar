@@ -979,12 +979,13 @@ describe('logging out', () => {
 })
 
 describe('Settings', () => {
-  it('lists Profile, Categories, Bank connection & sync and Imports, and opens Profile', async () => {
+  it('lists Profile, Categories, Rules & payees, Bank connection & sync and Imports, and opens Profile', async () => {
     const { router, wrapper } = await open('/settings')
     const links = wrapper.get('main').findAll('a')
     expect(links.map((a) => [a.text(), a.attributes('href')])).toEqual([
       ['Profile', '/settings/profile'],
       ['Categories', '/categories'],
+      ['Rules & payees', '/settings/rules'],
       ['Bank connection & sync', '/settings/bank'],
       ['Imports', '/settings/imports'],
     ])

@@ -1237,6 +1237,7 @@ mod manual;
 mod manual_adoption;
 mod matching;
 mod ofx_import;
+mod payees;
 mod schedule;
 mod sync;
 mod sync_flags;

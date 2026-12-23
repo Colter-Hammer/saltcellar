@@ -155,26 +155,6 @@ pub async fn delete_manual_transaction(pool: &SqlitePool, id: i64) -> Result<(),
     Ok(())
 }
 
-/// A payee the household has, for the entry form.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Payee {
-    pub id: i64,
-    pub name: String,
-}
-
-/// Every payee, by name (ignoring case).
-///
-/// # Errors
-/// If the database fails.
-pub async fn payees(pool: &SqlitePool) -> Result<Vec<Payee>, Error> {
-    Ok(sqlx::query_as!(
-        Payee,
-        r#"SELECT id AS "id!: i64", name FROM payees ORDER BY name COLLATE NOCASE, id"#
-    )
-    .fetch_all(pool)
-    .await?)
-}
-
 /// Whether row `id` is a manual one no bank row has adopted.
 async fn check_editable(tx: &mut sqlx::SqliteConnection, id: i64) -> Result<(), ManualError> {
     let found = sqlx::query!(
@@ -348,6 +328,7 @@ mod tests {
     use domain::manual::Lands;
 
     use super::*;
+    use crate::payees;
     use crate::tests::migrated;
 
     async fn ledger() -> (tempfile::TempDir, SqlitePool) {
