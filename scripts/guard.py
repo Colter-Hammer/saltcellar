@@ -16,7 +16,9 @@ The denylist is personal, so it never lives in the repo. It is read from the pat
 BUDGET_LEAK_DENYLIST, default ~/.config/budget-leak-denylist.txt. One term per line, matched
 case-insensitively as a whole word (no letter or digit on either side; a space matches any run of
 whitespace). A line starting with `re:` is a regex instead. Lines starting with `#` are comments.
-There are no excluded paths. With LEAK_GUARD_REDACT=1 findings name the denylist line instead of
+There are no excluded paths. The one exemption is a `Co-authored-by:` line in an existing commit's
+message (GitHub adds them when it squashes) whose exact name and email already author a commit on
+origin/main, so the line says nothing that isn't public. With LEAK_GUARD_REDACT=1 findings name the denylist line instead of
 the term, for logs that leave the PC.
 
 Standard library only, so it runs before any project dependency is installed.
@@ -50,6 +52,9 @@ ALWAYS_DENIED = [
     (re.compile(r"\.(bak|backup)$", re.IGNORECASE), "backups are never committed"),
     (re.compile(r"(^|/)(data|backups?)/"), "data/ and backup folders are never committed"),
 ]
+
+CO_AUTHOR = re.compile(r"co-authored-by:\s*(.+?)\s*", re.IGNORECASE)
+PUBLIC_REF = "refs/remotes/origin/main"
 
 PUSH_REVS = ["--branches", "--tags", "--not", "--remotes"]
 HISTORY_REVS = ["--all"]
@@ -157,14 +162,33 @@ def commits_in(scope: str) -> list[str]:
     return git("rev-list", *revs_for(scope)).decode().split()
 
 
+def public_authors() -> set[str]:
+    """Every `Name <email>` that authors a commit on origin/main; empty when there's no such ref."""
+    if not git("for-each-ref", PUBLIC_REF):
+        return set()
+    # A local replace ref could put an author there that was never pushed.
+    log = ["--no-replace-objects", "log", "--encoding=UTF-8", "--format=%an <%ae>", PUBLIC_REF]
+    return set(git(*log).decode(errors="replace").splitlines())
+
+
+def blank_public_co_authors(body: str, public: set[str]) -> str:
+    """The message with already-public co-author lines emptied, so line numbers still hold."""
+    lines = []
+    for line in body.split("\n"):
+        match = CO_AUTHOR.fullmatch(line)
+        lines.append("" if match and match.group(1) in public else line)
+    return "\n".join(lines)
+
+
 def messages_in(scope: str) -> list[tuple[str, str]]:
     if scope == "staged":
         return []
-    out = git("log", "-z", "--format=%H%n%B", *revs_for(scope)).decode(errors="replace")
+    out = git("log", "-z", "--encoding=UTF-8", "--format=%H%n%B", *revs_for(scope)).decode(errors="replace")
+    public = public_authors()
     messages = []
     for entry in filter(None, out.split("\0")):
         sha, _, body = entry.partition("\n")
-        messages.append((f"commit {sha[:10]} message", body))
+        messages.append((f"commit {sha[:10]} message", blank_public_co_authors(body, public)))
     return messages
 
 

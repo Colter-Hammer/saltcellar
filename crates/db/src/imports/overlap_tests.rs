@@ -351,6 +351,66 @@ async fn synced_rows_take_actuals_category_notes_and_payee_and_undo_restores_the
 }
 
 #[tokio::test]
+async fn decide_later_and_transfer_clear_an_auto_applied_category_and_undo_restores_it() {
+    for disposition in [Disposition::Undecided, Disposition::Transfer] {
+        let (_dir, pool) = set_up().await;
+        let setup = synced(&pool).await;
+        for (id, by) in [
+            ("TRN-groc-1", "history"),
+            ("TRN-fuel-1", "user"),
+            ("TRN-cafe-1", "rule"),
+        ] {
+            sqlx::query(
+                "UPDATE transactions SET category_id = ?, categorized_by = ?,
+                     categorization_reason = 'why' WHERE external_id = ?",
+            )
+            .bind(setup.fuel)
+            .bind(by)
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let ids = ["TRN-groc-1", "TRN-fuel-1", "TRN-cafe-1"];
+        let mut before = Vec::new();
+        for id in ids {
+            before.push(fields(&pool, id).await);
+        }
+        let mut plan = actual_plan(&setup);
+        for row in &mut plan.accounts[0].rows {
+            row.disposition = disposition.clone();
+        }
+
+        let committed = commit(&pool, &plan, setup.user, &HashSet::new()).await;
+
+        for id in ["TRN-groc-1", "TRN-cafe-1"] {
+            let row = fields(&pool, id).await;
+            assert_eq!((row.4, row.5, row.6), (None, None, None), "{disposition:?}");
+        }
+        let person = fields(&pool, "TRN-fuel-1").await;
+        assert_eq!(
+            (person.4, person.5.as_deref(), person.6.as_deref()),
+            (Some(setup.fuel), Some("user"), Some("why")),
+            "{disposition:?}"
+        );
+
+        undo_import(
+            &pool,
+            committed.batch_id,
+            true,
+            "2026-10-28T12:00:00Z".parse().unwrap(),
+        )
+        .await
+        .unwrap();
+        let mut after = Vec::new();
+        for id in ids {
+            after.push(fields(&pool, id).await);
+        }
+        assert_eq!(after, before, "{disposition:?}");
+    }
+}
+
+#[tokio::test]
 async fn a_second_import_of_the_same_export_adds_nothing() {
     let (_dir, pool) = set_up().await;
     let setup = synced(&pool).await;

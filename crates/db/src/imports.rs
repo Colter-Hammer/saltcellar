@@ -771,7 +771,7 @@ struct Category {
 
 /// The category a row there already ends up with, and the split lines it gains: Actual's mapped
 /// category or split, unless the household set the category, it's a transfer leg or it's `split`
-/// already.
+/// already. Actual's "Decide later" and "Transfer" clear an auto-applied category.
 fn filled_category(
     disposition: &Disposition,
     had: Category,
@@ -790,6 +790,11 @@ fn filled_category(
         ),
         Disposition::Split { lines, reason } if !keeps => {
             (None, Some("import".to_owned()), Some(reason.clone()), lines)
+        }
+        Disposition::Undecided | Disposition::Transfer
+            if matches!(had.by.as_deref(), Some("history" | "rule")) =>
+        {
+            (None, None, None, &[])
         }
         _ => (had.id, had.by, had.reason, &[]),
     }

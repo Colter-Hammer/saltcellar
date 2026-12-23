@@ -1,0 +1,45 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT category_id, categorized_by,\n             EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)\n               AS \"split!: bool\"\n           FROM transactions t WHERE payee_id = ? AND id <> ?\n           ORDER BY date, id",
+  "describe": {
+    "columns": [
+      {
+        "name": "category_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "category_id"
+          }
+        }
+      },
+      {
+        "name": "categorized_by",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "categorized_by"
+          }
+        }
+      },
+      {
+        "name": "split!: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "ae823e63218af08a33132c50ecbd8bab292ccc9b63a99cbe1cd830358d9afb1d"
+}

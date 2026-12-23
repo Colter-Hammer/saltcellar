@@ -232,6 +232,47 @@ async fn sync_now_updates_what_the_bank_changed_and_nothing_the_household_set() 
 }
 
 #[tokio::test]
+async fn a_sync_auto_applies_from_clean_history_and_leaves_the_rest_with_a_reason() {
+    let (_server, app) = claimed_app(Scenario::Steady).await;
+    // The household has filed this payee once, by hand, in another account.
+    for sql in [
+        "INSERT INTO category_groups (id, name) VALUES (90, 'Food')",
+        "INSERT INTO categories (id, group_id, name) VALUES (91, 90, 'Groceries')",
+        "INSERT INTO accounts (id, name, type, role) VALUES (50, 'Wallet', 'cash', 'budgeted')",
+        "INSERT INTO payees (id, name) VALUES (92, 'Demo Grocer')",
+        "INSERT INTO transactions (account_id, date, amount_minor, payee_id, raw_description,
+           category_id, categorized_by, source, dedupe_key)
+         VALUES (50, '2026-09-01', -500, 92, 'Demo Grocer', 91, 'user', 'manual', 'seed')",
+    ] {
+        sqlx::query(sql).execute(&app.pool).await.unwrap();
+    }
+    track(&app, "ACT-demo-checking", false).await;
+
+    let filed: Vec<(String, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT external_id, categorized_by, categorization_reason FROM transactions
+         WHERE external_id IN ('TRN-demo-groc-1', 'TRN-demo-rent-1') ORDER BY external_id",
+    )
+    .fetch_all(&app.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        filed,
+        [
+            (
+                "TRN-demo-groc-1".to_owned(),
+                Some("history".to_owned()),
+                Some("1 of 1 → Groceries".to_owned())
+            ),
+            (
+                "TRN-demo-rent-1".to_owned(),
+                None,
+                Some("new payee".to_owned())
+            ),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn a_balances_only_account_gets_no_rows_and_a_deleted_row_stays_deleted() {
     let (server, app) = claimed_app(Scenario::Steady).await;
     let card = track(&app, "ACT-demo-card", true).await;
