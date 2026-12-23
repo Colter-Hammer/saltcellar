@@ -103,10 +103,10 @@ describe('usePayeeAliases', () => {
   it('reads a payee’s spellings', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (request: Request) =>
+      vi.fn((request: Request) =>
         new URL(request.url).pathname === '/api/v1/payees/7/aliases'
-          ? Response.json({ aliases: ['demo stall'] })
-          : new Response(null, { status: 404 }),
+          ? Promise.resolve(Response.json({ aliases: ['demo stall'] }))
+          : Promise.resolve(new Response(null, { status: 404 })),
       ),
     )
     const aliases = inSetup(() => usePayeeAliases(7), new QueryClient())
