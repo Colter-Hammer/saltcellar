@@ -191,12 +191,11 @@ async fn importing_leaves_a_memo_and_tags_a_person_emptied() {
     let (_server, app) = claimed_app(Scenario::Steady).await;
     synced(&app).await;
     let goes_to = categories(&app).await;
-    let grocer: i64 = sqlx::query_scalar(
-        "SELECT id FROM transactions WHERE external_id = 'TRN-demo-groc-1'",
-    )
-    .fetch_one(&app.pool)
-    .await
-    .unwrap();
+    let grocer: i64 =
+        sqlx::query_scalar("SELECT id FROM transactions WHERE external_id = 'TRN-demo-groc-1'")
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
     for body in [
         json!({ "memo": "mine", "tags": ["mine"], "payee": "My Grocer" }),
         json!({ "memo": "", "tags": [] }),

@@ -48,6 +48,7 @@ pub struct TransactionPage {
 
 /// Which transactions the list shows: every one when it's the default. Each filter set narrows it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)] // Each is a filter chip of its own.
 pub struct Filter {
     /// Payee, raw description or memo containing the text (ignoring ASCII case), or the amount
     /// either way round.
@@ -248,6 +249,7 @@ pub async fn set_excluded(
 ///
 /// The sets the filters look in (payees, tags, split lines, undecided import rows) are read once
 /// each with `IN (SELECT …)`, not per row, so a filter costs one pass over the transactions.
+#[allow(clippy::too_many_lines)] // One query and its binds.
 async fn rows(
     pool: &SqlitePool,
     only: Option<i64>,
@@ -802,7 +804,7 @@ mod tests {
         )
         .await;
         assert_eq!(listed, uncategorized);
-        assert!(!listed.is_empty());
+        assert_ne!(listed, Vec::<i64>::new());
     }
 
     #[tokio::test]

@@ -14,7 +14,9 @@ const file = {
   ),
 }
 
-test('each detail is edited and kept, and the two new filters list their rows', async ({ page }) => {
+test('each detail is edited and kept, and the two new filters list their rows', async ({
+  page,
+}) => {
   await page.goto('/accounts')
   await page.getByRole('button', { name: 'New account' }).click()
   const account = page.getByRole('form', { name: 'New account' })

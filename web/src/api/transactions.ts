@@ -14,8 +14,7 @@ type ListQuery = NonNullable<operations['getTransactions']['parameters']['query'
  * dropped by bank instead of the list.
  */
 function listQuery(filter: TransactionFilter): ListQuery {
-  const { account, tag, undecided, needs_a_look, auto_categorized, imported_uncategorized } =
-    filter
+  const { account, tag, undecided, needs_a_look, auto_categorized, imported_uncategorized } = filter
   const text = (['q', 'category', 'from', 'to'] as const).flatMap((key) => {
     const value = filter[key]
     return value === undefined ? [] : [[key, value]]
@@ -101,9 +100,7 @@ export function useEditTransaction() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({ id, change }: { id: number; change: TransactionChange }) =>
-      call(
-        client.PATCH('/api/v1/transactions/{id}', { params: { path: { id } }, body: change }),
-      ),
+      call(client.PATCH('/api/v1/transactions/{id}', { params: { path: { id } }, body: change })),
     onSettled: () =>
       Promise.all(
         ['transactions', 'payees', 'tags', 'undecided'].map((key) =>

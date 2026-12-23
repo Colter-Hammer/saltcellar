@@ -265,12 +265,12 @@ pub(crate) async fn payee_id(
     )
     .execute(&mut *tx)
     .await?;
-    Ok(sqlx::query_scalar!(
+    sqlx::query_scalar!(
         r#"SELECT id AS "id!: i64" FROM payees WHERE name = ?"#,
         name
     )
     .fetch_one(&mut *tx)
-    .await?)
+    .await
 }
 
 /// Row `id`'s tags and, for a transfer, its one-leg transfer: money out goes from its account to
