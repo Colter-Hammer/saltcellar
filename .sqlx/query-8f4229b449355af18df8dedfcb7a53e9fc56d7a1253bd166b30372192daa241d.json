@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT categorized_by,\n             (category_id IS NULL AND NOT EXISTS\n               (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id))\n               AS \"bare!: bool\"\n           FROM transactions t WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "categorized_by",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "categorized_by"
+          }
+        }
+      },
+      {
+        "name": "bare!: bool",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "8f4229b449355af18df8dedfcb7a53e9fc56d7a1253bd166b30372192daa241d"
+}

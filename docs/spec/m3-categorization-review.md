@@ -25,7 +25,7 @@ Fold the bank's text into a payee spelling: strip processor prefixes (`SQ *`, `T
 - A known spelling (a `payee_aliases` hit) → its payee.
 - An unknown spelling → a new payee is created automatically.
 - A look-alike of an existing payee (same leading word(s) after normalization, or a small edit distance *(agent)*) → the review card shows "Same as <payee>? Merge". Never merged automatically. Merging repoints the aliases, so the spelling becomes an alias of the kept payee.
-- New rows from sync and file imports go through one `db` call, `payee_for_new_row`, so later pipeline steps join in one place. A payee it creates gets its look-alikes recorded in `payee_look_alikes` (payee, look-alike) for the merge prompt *(agent)*; a payee of exactly the same name that already exists is reused, never replaced.
+- New rows from sync and file imports get their payee from one `db` call, `payee_for_new_row`, then run the rest of the pipeline (`db`'s `pipeline`, whose step list is where later steps join). A payee it creates gets its look-alikes recorded in `payee_look_alikes` (payee, look-alike) for the merge prompt *(agent)*; a payee of exactly the same name that already exists is reused, never replaced.
 - Spellings that should land on the starter always-review payees (numbered checks → Check, ATM and teller withdrawals → Cash Withdrawal, and the listed merchants' common bank spellings) are built-in normalizer patterns *(agent)*.
 
 ### 2. Transfer detection
@@ -94,6 +94,10 @@ For payees with no usable history: a character n-gram TF-IDF + logistic regressi
 
 - A rule's set category, or a history vote ≥ 90%, auto-applies: `categorized_by = 'rule'` or `'history'`, with a reason ("rule: <name>", "9 of 10 → Groceries"). Auto-applied rows skip Review; Transactions gets an **Auto-categorized** filter for spot-checks.
 - Everything else stays uncategorized and enters Review with its suggestions and the reason it's there.
+- *(agent)* The pipeline runs once, when the row is first inserted: not again when it posts, or when later history changes. The vote counts every other row of the payee as it is then, rows later in date and rows earlier in the same file included. Applying a category doesn't count as an edit of the row, and an applied row older than 90 days isn't quiet.
+- *(agent)* The payee review setting is its own step ahead of rules, so an always-review payee is never auto-categorized, not even by a rule. A payee with no usable history (no categorized past row) passes on to later steps; if none decides, the row still waits with the vote's reason ("new payee").
+- *(agent)* A hidden category, or one in a hidden group, is never auto-applied from history: the row waits, "usual category is hidden: Groceries". Its votes stay in the tally, so one correction doesn't look like clean history.
+- *(agent)* An Actual import matching a row under **Decide later** or **Transfer** clears a `history` or `rule` category (never a `user` one); undoing the import restores it.
 
 ### User choices win
 
