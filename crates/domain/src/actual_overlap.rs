@@ -68,15 +68,13 @@ pub fn overlap(rows: &[Row], stored: &[StoredRow], synced_from: Option<Date>) ->
             let seen = by_actual
                 .get(row.import_ref.as_str())
                 .filter(|id| !taken.contains(*id))
-                .map(|id| Overlap::Seen(*id));
+                .map(|id| (*id, Overlap::Seen(*id)));
             let same = || {
                 let id = by_bank_id.get(row.external_id.as_deref()?)?;
-                (!taken.contains(id)).then_some(Overlap::SameId(*id))
+                (!taken.contains(id)).then_some((*id, Overlap::SameId(*id)))
             };
-            let outcome = seen.or_else(same)?;
-            if let Overlap::Seen(id) | Overlap::SameId(id) = outcome {
-                taken.insert(id);
-            }
+            let (id, outcome) = seen.or_else(same)?;
+            taken.insert(id);
             Some(outcome)
         })
         .collect();

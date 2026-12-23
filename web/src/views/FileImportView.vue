@@ -60,9 +60,7 @@ const done = ref<CsvImportDone | null>(null)
 const kind = ref<'csv' | 'ofx'>('csv')
 const ofxRead = ref<OfxRead | null>(null)
 // The account the file's digits chose is still the one chosen.
-const preselected = computed(
-  () => ofxRead.value !== null && ofxRead.value.account_id === accountId.value,
-)
+const preselected = computed(() => ofxRead.value?.account_id === accountId.value)
 // An OFX file has no mapping step.
 const steps = computed(() =>
   [
@@ -309,8 +307,8 @@ const buttonClass = 'inline-flex items-center rounded-md border px-3 py-2 disabl
         class="flex flex-col gap-3 rounded-xl border p-3"
       >
         <p class="text-sm">
-          <span class="font-medium">{{ fileName }}</span
-          >: {{ describeOfxRead(ofxRead, formatting) }}.
+          <span class="font-medium">{{ fileName }}</span>:
+          {{ describeOfxRead(ofxRead, formatting) }}.
         </p>
         <p v-if="accountId === null" class="text-sm text-muted-foreground">
           {{

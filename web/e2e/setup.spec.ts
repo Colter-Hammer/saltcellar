@@ -9,7 +9,7 @@ test.use({ locale: 'en-US', timezoneId: 'Asia/Tokyo' })
 
 /** Taps the list on `label`, types `query` and taps the option named `option`. */
 async function choose(page: Page, label: string, query: string, option: string) {
-  const field = page.getByLabel(label)
+  const field = page.getByRole('combobox', { name: label })
   await field.click()
   await field.fill(query)
   await page.getByRole('option', { name: option }).click()
@@ -34,9 +34,9 @@ test('a fresh install is claimed with the setup code from the log', async ({ pag
   await page.getByLabel('Setup code').fill(code)
   await page.getByRole('button', { name: 'Continue' }).click()
 
-  await expect(page.getByLabel('Currency')).toHaveValue('US Dollar (USD)')
-  await expect(page.getByLabel('Timezone')).toHaveValue('Asia/Tokyo')
-  await page.getByLabel('Currency').click()
+  await expect(page.getByRole('combobox', { name: 'Currency' })).toHaveValue('US Dollar (USD)')
+  await expect(page.getByRole('combobox', { name: 'Timezone' })).toHaveValue('Asia/Tokyo')
+  await page.getByRole('combobox', { name: 'Currency' }).click()
   await expect(page.getByRole('option', { name: 'Euro (EUR)' })).toBeVisible()
   await choose(page, 'Currency', 'euro', 'Euro (EUR)')
   await choose(page, 'Timezone', 'berlin', 'Europe/Berlin')

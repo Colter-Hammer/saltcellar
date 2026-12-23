@@ -172,10 +172,7 @@ pub fn fetch(access: &AccessUrl, window: Window) -> Result<Feed, FetchError> {
 /// As [`fetch`].
 pub fn fetch_with_body(access: &AccessUrl, window: Window) -> Result<(Feed, String), FetchError> {
     let (base, login) = split(access).ok_or(FetchError::BadAnswer)?;
-    let end = window
-        .end
-        .map(|end| format!("&end-date={end}"))
-        .unwrap_or_default();
+    let end = window.end.map_or_default(|end| format!("&end-date={end}"));
     let url = format!(
         "{base}/accounts?version=2&pending=1&start-date={}{end}",
         window.start

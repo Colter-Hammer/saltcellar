@@ -29,7 +29,7 @@ async function bridge(request: APIRequestContext, path: string): Promise<string>
 }
 
 async function choose(page: Page, label: string, query: string, option: string) {
-  const field = page.getByLabel(label)
+  const field = page.getByRole('combobox', { name: label })
   await field.click()
   await field.fill(query)
   await page.getByRole('option', { name: option }).click()
