@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT review_mode FROM payees WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "review_mode",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payees",
+            "name": "review_mode"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9e22427e2e19fe838b33e56904e0f53b69255f172207570d776e448bbd210968"
+}

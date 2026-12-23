@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT payee_id AS \"payee_id!: i64\" FROM transactions t\n           WHERE t.id = ? AND t.payee_id IS NOT NULL\n             AND t.category_id IS NULL AND t.categorized_by IS NULL\n             AND NOT EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)",
+  "describe": {
+    "columns": [
+      {
+        "name": "payee_id!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "payee_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "1f5adeb653ced5e05cea8be2d132ed8c25da8cea7e7b4fcff49543012ff021c5"
+}

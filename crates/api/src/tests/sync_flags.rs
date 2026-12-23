@@ -183,10 +183,11 @@ async fn keeping_both_possible_duplicates_only_clears_the_flag() {
         (StatusCode::CONFLICT, &json!("not_flagged"))
     );
 
+    // The new row was categorized from the older one's when it arrived.
     let (status, kept) = resolve(&app, flagged, "keep_both").await;
     assert_eq!(status, StatusCode::OK, "{kept}");
     assert_eq!(kept["sync_flag"], Value::Null);
-    assert_eq!(kept["category"], Value::Null);
+    assert_eq!(kept["category"], "Eating out");
     assert_eq!(transaction(&app, older).await.0, StatusCode::OK);
     assert_eq!(
         resolve(&app, 9999, "keep_both").await.0,

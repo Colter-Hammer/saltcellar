@@ -14,6 +14,7 @@ mod imports;
 mod manual;
 mod new_row_payees;
 mod payees;
+mod pipeline;
 mod profile;
 mod reset;
 mod sync;

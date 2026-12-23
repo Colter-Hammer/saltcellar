@@ -8,7 +8,8 @@
 //!
 //! Merging *(agent)*: the flagged row, the newer one with the bank's id and amount, survives. It
 //! takes the household's fields from the row it points at (category or split lines or transfer,
-//! payee, memo, tags, exclude-from-budget), and that row is deleted; a bank id it had goes into
+//! payee, memo, tags, exclude-from-budget; an auto-applied category never replaces one a person
+//! gave the survivor), and that row is deleted; a bank id it had goes into
 //! `deleted_bank_rows`, so sync never brings it back. Split lines that no longer add up flag the
 //! survivor `amount_changed_split`. Another row flagged a possible duplicate of the deleted one
 //! points at the oldest other row it could be instead (same account, amount and status, dated
@@ -221,6 +222,16 @@ async fn take_category(
     .fetch_one(&mut **tx)
     .await?;
     let moves_transfer = from.transfer && !survivor_transfer;
+    // A category the app applied never replaces one a person gave the survivor.
+    let set_by_person = sqlx::query_scalar!(
+        r#"SELECT categorized_by IS 'user' AS "user!: bool" FROM transactions WHERE id = ?"#,
+        survivor
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    if set_by_person && matches!(from.categorized_by.as_deref(), Some("history" | "rule")) {
+        return Ok(());
+    }
     if from.category_id.is_some() || from.split || moves_transfer {
         sqlx::query!(
             "DELETE FROM transaction_splits WHERE transaction_id = ?",
