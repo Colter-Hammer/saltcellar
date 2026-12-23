@@ -4,13 +4,14 @@ import { expect, test, type Page } from '@playwright/test'
 
 test.use({ locale: 'en-US' })
 
-/** How many the badge in navigation `name` says wait; 0 without one. */
-async function badge(page: Page, name: string): Promise<number> {
+const counted = async (page: Page) =>
+  ((await (await page.request.get('/api/v1/review/count')).json()) as { count: number }).count
+
+/** The badge in navigation `name` says `count` wait, or isn't there for none. */
+async function expectBadge(page: Page, name: string, count: number) {
   const link = page.getByRole('navigation', { name }).getByRole('link', { name: 'Review' })
-  await expect(link).toBeVisible()
-  await page.waitForLoadState('networkidle')
-  const waiting = link.getByText(/^\d+ waiting$/)
-  return (await waiting.count()) === 0 ? 0 : Number.parseInt((await waiting.textContent()) ?? '')
+  if (count === 0) await expect(link).not.toContainText('waiting')
+  else await expect(link.getByText(`${String(count)} waiting`, { exact: true })).toBeAttached()
 }
 
 test('the badge counts the waiting rows and follows a pick', async ({ page }) => {
@@ -21,7 +22,8 @@ test('the badge counts the waiting rows and follows a pick', async ({ page }) =>
   await account.getByLabel("What's in it today?").fill('100')
   await account.getByRole('button', { name: 'Create account' }).click()
   await expect(account).toBeHidden()
-  const before = await badge(page, 'Sidebar')
+  const before = await counted(page)
+  await expectBadge(page, 'Sidebar', before)
 
   await page.goto('/import/file')
   await page.getByLabel('Account').selectOption({ label: 'Fake review account' })
@@ -38,7 +40,7 @@ test('the badge counts the waiting rows and follows a pick', async ({ page }) =>
   if (await mapping.isVisible()) await mapping.getByRole('button', { name: 'Preview' }).click()
   await preview.getByRole('button', { name: 'Import' }).click()
   await expect(page.getByRole('region', { name: 'Imported' })).toBeVisible()
-  expect(await badge(page, 'Sidebar')).toBe(before + 2)
+  await expectBadge(page, 'Sidebar', before + 2)
 
   await page
     .getByRole('navigation', { name: 'Sidebar' })
@@ -60,10 +62,10 @@ test('the badge counts the waiting rows and follows a pick', async ({ page }) =>
   await form.getByLabel('Category', { exact: true }).selectOption({ index: 1 })
   await form.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByLabel('Details')).toContainText('Set by')
-  expect(await badge(page, 'Sidebar')).toBe(before + 1)
+  await expectBadge(page, 'Sidebar', before + 1)
 
   await page.setViewportSize({ width: 412, height: 839 })
   await page.goto('/review')
-  expect(await badge(page, 'Tabs')).toBe(before + 1)
+  await expectBadge(page, 'Tabs', before + 1)
   await expect(waiting.filter({ hasText: 'Demo Review Books' })).toHaveCount(0)
 })

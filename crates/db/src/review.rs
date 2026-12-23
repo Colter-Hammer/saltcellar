@@ -2,6 +2,8 @@
 //! oldest first, each with why it waits, its payee's review setting and its suggestions. The
 //! suggestions are worked out when asked for, so a pick just made counts in the next row's.
 
+use std::collections::HashMap;
+
 use domain::history_vote::{ReviewMode, Tally};
 use domain::transactions::Cursor;
 
@@ -84,6 +86,8 @@ pub async fn review_inbox(
     found.truncate(limit as usize);
 
     let mut items = Vec::with_capacity(found.len());
+    // A waiting row has no vote, so all of a payee's get the same suggestions.
+    let mut by_payee: HashMap<i64, Vec<Suggestion>> = HashMap::new();
     for waiting in found {
         // Gone since the query above: it isn't waiting any more.
         let Some(row) = rows(pool, Some(waiting.id), &Filter::default(), None, 1)
@@ -92,11 +96,20 @@ pub async fn review_inbox(
         else {
             continue;
         };
+        let suggestions = match waiting.payee_id {
+            None => Vec::new(),
+            Some(payee) => {
+                if let Some(known) = by_payee.get(&payee) {
+                    known.clone()
+                } else {
+                    let found = suggestions(pool, payee, waiting.id).await?;
+                    by_payee.insert(payee, found.clone());
+                    found
+                }
+            }
+        };
         items.push(ReviewItem {
-            suggestions: match waiting.payee_id {
-                Some(payee) => suggestions(pool, payee, waiting.id).await?,
-                None => Vec::new(),
-            },
+            suggestions,
             row,
             payee_id: waiting.payee_id,
             review_mode: waiting

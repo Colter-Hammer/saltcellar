@@ -18,5 +18,7 @@ WHERE t.category_id IS NULL
                   WHERE ib.transaction_id = t.id AND b.undone_at IS NULL
                     AND ib.source_disposition = 'undecided');
 
--- The view looks a row's imports up by the row, for the badge on every screen *(agent)*.
+-- The view looks a row's split lines and imports up by the row, and the badge asks on every
+-- screen: without these it reads both tables through for each waiting row *(agent)*.
+CREATE INDEX idx_splits_txn ON transaction_splits(transaction_id);
 CREATE INDEX idx_import_rows_txn ON import_batch_rows(transaction_id);
