@@ -3211,6 +3211,24 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "auto_categorized",
+            "in": "query",
+            "description": "`true` for only the rows a rule or payee history categorized: **Auto-categorized**.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "imported_uncategorized",
+            "in": "query",
+            "description": "`true` for only the old imported rows left uncategorized: **Imported, uncategorized**.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -3225,7 +3243,7 @@
             }
           },
           "400": {
-            "description": "`invalid_page`: `after` isn't a cursor this API wrote, or `limit` is out of range. `invalid_filter`: `account`, `category`, `from`, `to`, `tag`, `undecided`, `actual_category` or `needs_a_look` can't be read.",
+            "description": "`invalid_page`: `after` isn't a cursor this API wrote, or `limit` is out of range. `invalid_filter`: `account`, `category`, `from`, `to`, `tag`, `undecided`, `actual_category`, `needs_a_look`, `auto_categorized` or `imported_uncategorized` can't be read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3473,6 +3491,77 @@
           },
           "409": {
             "description": "`not_manual`: it came from a file and has no bank id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "transactions"
+        ],
+        "summary": "`PATCH /api/v1/transactions/{id}`: changes any transaction's payee, memo, tags or exclusion\nfrom budgets. What's set stays through syncs and re-imports.",
+        "operationId": "editTransaction",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The transaction.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransactionChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The transaction, changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Transaction"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: there's no such transaction.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: a bad tag, or a payee or memo too long, named in `fields`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7081,6 +7170,43 @@
           }
         ],
         "description": "A transaction in full."
+      },
+      "TransactionChange": {
+        "type": "object",
+        "description": "Changes to a transaction's details; a field left out stays as it is.",
+        "properties": {
+          "excluded": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "True: left out of budgets."
+          },
+          "memo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Empty for none."
+          },
+          "payee": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "This row's payee, by name: an existing payee's exactly, or a new one, added. No payee is\nrenamed, and no other row changes. Empty for none."
+          },
+          "tags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "All its tags, with or without `#`: letters, digits, `-` and `_`."
+          }
+        }
       },
       "TransactionPage": {
         "type": "object",

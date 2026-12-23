@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT g.name FROM transaction_tags tt JOIN tags g ON g.id = tt.tag_id\n         WHERE tt.transaction_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "name",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tags",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "67c4b1dac828f7acee49de57d3b92d6d7b9f38adc8fdf6d180e87642266861e8"
+}

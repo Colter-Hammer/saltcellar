@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE transactions SET payee_id = ?, payee_edited = 1 WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "dd5728f18e3232dacdcc2894e1e7852f417c879664cf8a15c16b53c9b6e70041"
+}

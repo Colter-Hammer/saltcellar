@@ -5,7 +5,7 @@
 
 use axum::extract::{Extension, Query, State};
 use axum::http::StatusCode;
-use axum::routing::put;
+use axum::routing::{patch, put};
 use axum::{Json, Router};
 use domain::transactions::{CategoryFilter, Cursor, Search, Source, Status, SyncFlag};
 use serde::{Deserialize, Serialize};
@@ -188,6 +188,12 @@ pub struct PageQuery {
     /// `true` for only the rows with a sync flag: **Needs a look**.
     #[param(value_type = Option<bool>)]
     needs_a_look: Option<String>,
+    /// `true` for only the rows a rule or payee history categorized: **Auto-categorized**.
+    #[param(value_type = Option<bool>)]
+    auto_categorized: Option<String>,
+    /// `true` for only the old imported rows left uncategorized: **Imported, uncategorized**.
+    #[param(value_type = Option<bool>)]
+    imported_uncategorized: Option<String>,
 }
 
 /// A filter parameter that can't be read.
@@ -210,6 +216,15 @@ fn read_id(text: Option<&str>) -> Result<Option<i64>, ApiError> {
     .transpose()
 }
 
+/// A switch parameter: off unless `true`.
+fn read_flag(text: Option<&str>) -> Result<bool, ApiError> {
+    match text {
+        None | Some("false") => Ok(false),
+        Some("true") => Ok(true),
+        Some(_) => Err(invalid_filter()),
+    }
+}
+
 /// `text`, if given, as a day.
 fn read_day(text: Option<&str>) -> Result<Option<domain::Date>, ApiError> {
     text.map(|text| text.parse().map_err(|_| invalid_filter()))
@@ -227,16 +242,8 @@ impl PageQuery {
         if self.actual_category.is_some() && self.undecided.as_deref() != Some("true") {
             return Err(invalid_filter());
         }
-        let undecided = match self.undecided.as_deref() {
-            None | Some("false") => false,
-            Some("true") => true,
-            Some(_) => return Err(invalid_filter()),
-        };
-        let needs_a_look = match self.needs_a_look.as_deref() {
-            None | Some("false") => false,
-            Some("true") => true,
-            Some(_) => return Err(invalid_filter()),
-        };
+        let undecided = read_flag(self.undecided.as_deref())?;
+        let needs_a_look = read_flag(self.needs_a_look.as_deref())?;
         let mut filter = db::Filter {
             search: None,
             account_id: read_id(self.account.as_deref())?,
@@ -247,6 +254,8 @@ impl PageQuery {
             undecided,
             actual_category: self.actual_category.clone(),
             needs_a_look,
+            auto_categorized: read_flag(self.auto_categorized.as_deref())?,
+            imported_uncategorized: read_flag(self.imported_uncategorized.as_deref())?,
         };
         if let Some(text) = self.q.as_deref().filter(|text| !text.trim().is_empty()) {
             // Behind the setup gate, so the household exists unless the database lost it.
@@ -264,6 +273,7 @@ pub(crate) fn edit_routes() -> Router<AppState> {
     Router::new()
         .route("/transactions/{id}/category", put(set_category))
         .route("/transactions/{id}/excluded", put(set_excluded))
+        .route("/transactions/{id}", patch(edit))
 }
 
 /// `GET /api/v1/transactions`: a page of the transactions the search and filters pick, newest
@@ -275,7 +285,7 @@ pub(crate) fn edit_routes() -> Router<AppState> {
     params(PageQuery),
     responses(
         (status = 200, description = "A page of transactions.", body = TransactionPage),
-        (status = 400, description = "`invalid_page`: `after` isn't a cursor this API wrote, or `limit` is out of range. `invalid_filter`: `account`, `category`, `from`, `to`, `tag`, `undecided`, `actual_category` or `needs_a_look` can't be read.", body = ErrorEnvelope),
+        (status = 400, description = "`invalid_page`: `after` isn't a cursor this API wrote, or `limit` is out of range. `invalid_filter`: `account`, `category`, `from`, `to`, `tag`, `undecided`, `actual_category`, `needs_a_look`, `auto_categorized` or `imported_uncategorized` can't be read.", body = ErrorEnvelope),
         (status = 401, description = "`login_required`: no live session.", body = ErrorEnvelope),
     ),
 )]
@@ -547,5 +557,77 @@ pub async fn set_category(
                 db::CategorizeError::Db(error) => error.into(),
             }
         })?;
+    get(State(state), Id(id)).await
+}
+
+/// Changes to a transaction's details; a field left out stays as it is.
+#[derive(Deserialize, ToSchema)]
+pub struct TransactionChange {
+    /// This row's payee, by name: an existing payee's exactly, or a new one, added. No payee is
+    /// renamed, and no other row changes. Empty for none.
+    #[serde(default)]
+    payee: Option<String>,
+    /// Empty for none.
+    #[serde(default)]
+    memo: Option<String>,
+    /// All its tags, with or without `#`: letters, digits, `-` and `_`.
+    #[serde(default)]
+    tags: Option<Vec<String>>,
+    /// True: left out of budgets.
+    #[serde(default)]
+    excluded: Option<bool>,
+}
+
+/// `PATCH /api/v1/transactions/{id}`: changes any transaction's payee, memo, tags or exclusion
+/// from budgets. What's set stays through syncs and re-imports.
+#[utoipa::path(
+    patch,
+    path = "/api/v1/transactions/{id}",
+    operation_id = "editTransaction",
+    params(("id" = i64, Path, description = "The transaction.")),
+    request_body = TransactionChange,
+    responses(
+        (status = 200, description = "The transaction, changed.", body = Transaction),
+        (status = 401, description = "`login_required`: no live session.", body = ErrorEnvelope),
+        (status = 404, description = "`not_found`: there's no such transaction.", body = ErrorEnvelope),
+        (status = 422, description = "`validation_failed`: a bad tag, or a payee or memo too long, named in `fields`.", body = ErrorEnvelope),
+    ),
+)]
+pub async fn edit(
+    State(state): State<AppState>,
+    Extension(current): Extension<Current>,
+    Id(id): Id,
+    Body(body): Body<TransactionChange>,
+) -> Result<Json<Transaction>, ApiError> {
+    let details = domain::manual::check_details(&domain::manual::Details {
+        payee: body.payee,
+        memo: body.memo,
+        tags: body.tags,
+        excluded: body.excluded,
+    })
+    .map_err(|errors| {
+        ApiError::validation(
+            "Check the transaction.",
+            errors
+                .into_iter()
+                .map(|(field, message)| (field.to_owned(), message))
+                .collect(),
+        )
+    })?;
+    let found = db::edit_transaction(
+        &state.pool,
+        id,
+        &details,
+        current.login.user_id,
+        state.now(),
+    )
+    .await?;
+    if !found {
+        return Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            "not_found",
+            "There's no such transaction.",
+        ));
+    }
     get(State(state), Id(id)).await
 }

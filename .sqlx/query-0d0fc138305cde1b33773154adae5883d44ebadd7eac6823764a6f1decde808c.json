@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE transactions\n           SET account_id = ?1, date = ?2, amount_minor = ?3, payee_id = ?4, raw_description = ?5,\n               memo = ?6, category_id = ?7, categorized_by = 'user', categorization_reason = ?8,\n               dedupe_key = ?9, updated_at = ?10, updated_by = ?11,\n               payee_edited = max(payee_edited, payee_id IS NOT ?4),\n               memo_edited = max(memo_edited, coalesce(memo, '') <> coalesce(?6, ''))\n           WHERE id = ?12",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 12
+    },
+    "nullable": []
+  },
+  "hash": "0d0fc138305cde1b33773154adae5883d44ebadd7eac6823764a6f1decde808c"
+}

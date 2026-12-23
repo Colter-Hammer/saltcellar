@@ -14,7 +14,7 @@ type ListQuery = NonNullable<operations['getTransactions']['parameters']['query'
  * dropped by bank instead of the list.
  */
 function listQuery(filter: TransactionFilter): ListQuery {
-  const { account, tag, undecided, needs_a_look } = filter
+  const { account, tag, undecided, needs_a_look, auto_categorized, imported_uncategorized } = filter
   const text = (['q', 'category', 'from', 'to'] as const).flatMap((key) => {
     const value = filter[key]
     return value === undefined ? [] : [[key, value]]
@@ -25,6 +25,10 @@ function listQuery(filter: TransactionFilter): ListQuery {
     ...(tag !== undefined && { tag: Number(tag) }),
     ...(undecided !== undefined && { undecided: undecided === 'true' }),
     ...(needs_a_look !== undefined && { needs_a_look: needs_a_look === 'true' }),
+    ...(auto_categorized !== undefined && { auto_categorized: auto_categorized === 'true' }),
+    ...(imported_uncategorized !== undefined && {
+      imported_uncategorized: imported_uncategorized === 'true',
+    }),
   }
 }
 
@@ -79,6 +83,27 @@ export function useSetCategory() {
     onSettled: () =>
       Promise.all(
         ['transactions', 'undecided'].map((key) =>
+          queryClient.invalidateQueries({ queryKey: [key] }),
+        ),
+      ),
+  })
+}
+
+export type TransactionChange = components['schemas']['TransactionChange']
+
+/**
+ * `PATCH /api/v1/transactions/{id}`: changes its payee, memo, tags or exclusion from budgets. The
+ * lists, details, payees and tags reload afterwards, whether it worked or not; a refusal throws an
+ * ApiError.
+ */
+export function useEditTransaction() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, change }: { id: number; change: TransactionChange }) =>
+      call(client.PATCH('/api/v1/transactions/{id}', { params: { path: { id } }, body: change })),
+    onSettled: () =>
+      Promise.all(
+        ['transactions', 'payees', 'tags', 'undecided'].map((key) =>
           queryClient.invalidateQueries({ queryKey: [key] }),
         ),
       ),
