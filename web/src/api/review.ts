@@ -1,5 +1,8 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/vue-query'
 import { call, client } from './client'
+import type { components } from './generated/schema'
+
+export type ReviewItem = components['schemas']['ReviewItem']
 
 // Under `transactions`, so whatever reloads those reloads Review and its badge too *(agent)*.
 const REVIEW = ['transactions', 'review']

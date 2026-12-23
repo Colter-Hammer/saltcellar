@@ -45,6 +45,8 @@ interface FakeServer {
   undecided: { actual_category: string; ids: number[] }[]
   /** The transactions waiting in Review: their ids. */
   reviewing: number[]
+  /** What Review suggests for each of them. */
+  suggestions: { category_id: number; category: string; confidence: number }[]
   /** The category each `POST /api/v1/undecided/move` and `PUT …/category` was sent. */
   decided: { actual_category?: string; id?: number; category_id: number }[]
   /** What each `PATCH /api/v1/transactions/{id}` was sent. */
@@ -253,7 +255,7 @@ function review(path: string): Response {
         payee_id: null,
         review_mode: null,
         reason: 'new payee',
-        suggestions: [],
+        suggestions: server.suggestions,
       })),
     next_cursor: null,
   })
@@ -287,6 +289,7 @@ async function transactions(request: Request, path: string): Promise<Response> {
     const found = server.transactions.find((t) => t.id === id)
     if (found === undefined) return error(404, 'not_found', 'There are no such undecided rows.')
     server.decided.push({ id, category_id })
+    server.reviewing = server.reviewing.filter((other) => other !== id)
     Object.assign(found, {
       category_id,
       category: 'Groceries',
@@ -523,6 +526,7 @@ beforeEach(() => {
     transactions: [],
     undecided: [],
     reviewing: [],
+    suggestions: [],
     decided: [],
     edits: [],
     batches: [],
@@ -558,7 +562,7 @@ async function open(path: string) {
   const queryClient = new QueryClient()
   const wrapper = mount(App, { global: { plugins: [router, [VueQueryPlugin, { queryClient }]] } })
   await flushPromises()
-  return { router, wrapper }
+  return { queryClient, router, wrapper }
 }
 
 function links(wrapper: Awaited<ReturnType<typeof open>>['wrapper'], nav: string) {
@@ -2305,16 +2309,70 @@ describe('From Actual, undecided', () => {
       .findAll('a')
       .map((a) => a.text())
 
-  it('lists what waits in Review and why, or says nothing does', async () => {
-    const { wrapper } = await open('/review')
-    expect(wrapper.get('main').text()).toContain('Nothing to review.')
-    wrapper.unmount()
-    server.transactions = [row(2, 'Bakery', -725)]
-    server.reviewing = [2]
-    const again = await open('/review')
-    const [item] = again.wrapper.get('main').findAll('li')
-    expect(item?.text()).toContain('new payee')
-    expect(item?.get('a').attributes('href')).toBe('/transactions/2')
+  describe('Review', () => {
+    const payee = (wrapper: Awaited<ReturnType<typeof open>>['wrapper']) =>
+      wrapper.get('article h2').text()
+    const suggested = { category_id: 11, category: 'Groceries', confidence: 66 }
+
+    it('shows one waiting row and why, and a pick brings up the next, then says so', async () => {
+      server.reviewing = [3, 2]
+      server.suggestions = [suggested]
+      const { wrapper } = await open('/review')
+      const card = wrapper.get('article')
+      expect(payee(wrapper)).toBe('Pet Shop')
+      expect(card.text()).toContain('PET SHOP')
+      expect(card.text()).toContain('Checking')
+      expect(card.text()).toContain('new payee')
+      expect(card.get('a').attributes('href')).toBe('/transactions/3')
+      const button = card.get('[role="group"] button')
+      expect(button.text()).toBe('Groceries66% confidence')
+
+      // A second press while the first saves does nothing.
+      await button.trigger('click')
+      await button.trigger('click')
+      await flushPromises()
+      expect(server.decided).toEqual([{ id: 3, category_id: 11 }])
+      expect(payee(wrapper)).toBe('Bakery')
+
+      await wrapper.get('article [role="group"] button').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('article').exists()).toBe(false)
+      expect(wrapper.get('main').text()).toContain('Nothing to review.')
+    })
+
+    it('keeps its card when an older row turns up', async () => {
+      server.reviewing = [2]
+      const { queryClient, wrapper } = await open('/review')
+      expect(payee(wrapper)).toBe('Bakery')
+      server.reviewing = [3, 2]
+      await queryClient.invalidateQueries()
+      await flushPromises()
+      expect(payee(wrapper)).toBe('Bakery')
+    })
+
+    it('says why a pick failed and keeps the row, or moves on when the row is gone', async () => {
+      server.reviewing = [3, 2]
+      server.suggestions = [suggested]
+      const { wrapper } = await open('/review')
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((request: Request) =>
+          request.method === 'PUT' ? error(409, 'refused', 'Not now.') : answer(request),
+        ),
+      )
+      await wrapper.get('article [role="group"] button').trigger('click')
+      await flushPromises()
+      expect(payee(wrapper)).toBe('Pet Shop')
+      expect(wrapper.get('article [role="alert"]').text()).toBe('Not now.')
+
+      serverUp()
+      server.transactions = server.transactions.filter(({ id }) => id !== 3)
+      await wrapper.get('article [role="group"] button').trigger('click')
+      await flushPromises()
+      expect(server.decided).toEqual([])
+      expect(payee(wrapper)).toBe('Bakery')
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    })
   })
 
   it('is listed under More and in the sidebar while rows wait, and not after', async () => {
