@@ -78,7 +78,7 @@ async fn a_synced_card_payment_shows_as_a_transfer_and_never_waits_in_review() {
     .execute(&app.pool)
     .await
     .unwrap();
-    let syncing = app.state.sync_lock.lock().await;
+    let syncing = app.state.rows_lock.lock().await;
     crate::schedule::tick(&app.state).await.unwrap();
     assert!(lone_wait(&app).await.is_some());
     drop(syncing);

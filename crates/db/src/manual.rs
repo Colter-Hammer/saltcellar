@@ -149,22 +149,36 @@ pub async fn update_manual_transaction(
     .execute(&mut *tx)
     .await?;
     // Its transfer is written afresh, and finds the leg it had again if they still match.
+    // A typed transfer turned into a category isn't suggested again; a candidate still is.
+    let taken_back =
+        typed_transfer(&mut tx, id).await? && matches!(entry.lands, Lands::Category(_));
     crate::transfers::unpair(&mut tx, id).await?;
     write_transfer(&mut tx, id, entry, author).await?;
-    pair_up(&mut tx, Some(id), author.at).await?;
+    pair_up(&mut tx, taken_back.then_some(id), author.at).await?;
     tx.commit().await?;
     Ok(())
 }
 
+/// Whether manual row `id` was entered as **Transfer to…**.
+async fn typed_transfer(tx: &mut sqlx::SqliteConnection, id: i64) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM transfers WHERE matched_by = 'manual'
+             AND (from_txn_id = ?1 OR to_txn_id = ?1)) AS "typed!: bool""#,
+        id
+    )
+    .fetch_one(tx)
+    .await
+}
+
 /// Fills the missing leg of a transfer just written, and runs the pipeline over the row a pair that
-/// came apart left. That row isn't paired with `edited` again: the household just saw it.
+/// came apart left. That row isn't paired with `not_a_leg` again.
 async fn pair_up(
     tx: &mut sqlx::SqliteConnection,
-    edited: Option<i64>,
+    not_a_leg: Option<i64>,
     now: jiff::Timestamp,
 ) -> Result<(), Error> {
     let today = crate::pipeline::today(tx, now).await?;
-    crate::pipeline::run_without(tx, today, edited).await?;
+    crate::pipeline::run_without(tx, today, not_a_leg).await?;
     Ok(())
 }
 
@@ -181,14 +195,7 @@ pub async fn delete_manual_transaction(
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     check_editable(&mut tx, id).await?;
     // The Transfer to… it made was this entry's word alone, so it goes and lets its other leg go.
-    let made_it = sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM transfers WHERE matched_by = 'manual'
-             AND (from_txn_id = ?1 OR to_txn_id = ?1)) AS "made_it!: bool""#,
-        id
-    )
-    .fetch_one(&mut *tx)
-    .await?;
-    if made_it {
+    if typed_transfer(&mut tx, id).await? {
         crate::transfers::unpair(&mut tx, id).await?;
     }
     // Tags go with it (ON DELETE CASCADE); a bank row flagged as maybe this

@@ -134,7 +134,7 @@ pub(crate) async fn run_without(
 ) -> Result<u64, Error> {
     let day = today.to_string();
     // Their wait over, these go straight on: a partner would have found them when it came.
-    let mut left = sqlx::query_scalar!(
+    let expired = sqlx::query_scalar!(
         r#"UPDATE transactions SET awaiting_transfer_until = NULL, categorization_reason = NULL
            WHERE awaiting_transfer_until < ? AND awaiting_transfer_until IS NOT NULL
              AND category_id IS NULL AND categorized_by IS NULL AND needs_pipeline = 0
@@ -143,7 +143,6 @@ pub(crate) async fn run_without(
     )
     .fetch_all(&mut *tx)
     .await?;
-    let expired = left.len();
     crate::transfers::fill_missing_legs(tx).await?;
     let fresh = sqlx::query_scalar!(
         r#"SELECT t.id AS "id!: i64"
@@ -163,8 +162,19 @@ pub(crate) async fn run_without(
     )
     .execute(&mut *tx)
     .await?;
-    if !fresh.is_empty() {
-        left.extend(crate::transfers::find(tx, &fresh, today, not_a_leg).await?);
+    let mut left = if fresh.is_empty() {
+        Vec::new()
+    } else {
+        crate::transfers::find(tx, &fresh, today, not_a_leg).await?
+    };
+    // One a new row just paired with is settled, and one under Decide later isn't the app's.
+    for &id in &expired {
+        let open = sqlx::query_scalar!("SELECT id FROM v_possible_legs WHERE id = ?", id)
+            .fetch_optional(&mut *tx)
+            .await?;
+        if open.is_some() {
+            left.push(id);
+        }
     }
     for id in left {
         categorize_new_row(tx, id).await?;
@@ -177,7 +187,7 @@ pub(crate) async fn run_without(
         .execute(&mut *tx)
         .await?;
     }
-    Ok((expired + fresh.len()) as u64)
+    Ok((expired.len() + fresh.len()) as u64)
 }
 
 /// The steps after transfer detection on row `id`, which has its payee. A row that already has a

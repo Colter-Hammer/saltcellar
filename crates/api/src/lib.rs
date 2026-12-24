@@ -172,6 +172,9 @@ pub struct AppState {
     clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     /// Held while a bank sync runs: one at a time.
     sync_lock: Arc<tokio::sync::Mutex<()>>,
+    /// Held while a sync writes its accounts' rows and runs the pipeline over them, so nothing pairs
+    /// a transfer with only some of the accounts in.
+    rows_lock: Arc<tokio::sync::Mutex<()>>,
     /// The retry and catch-up waiting to run, and the scheduled slot already handled.
     schedule: Arc<std::sync::Mutex<schedule::Pending>>,
 }
@@ -205,6 +208,7 @@ impl AppState {
             uploads: Arc::new(import::Uploads::new(data_dir)),
             clock: Arc::new(Timestamp::now),
             sync_lock: Arc::new(tokio::sync::Mutex::new(())),
+            rows_lock: Arc::new(tokio::sync::Mutex::new(())),
             schedule: Arc::default(),
         })
     }

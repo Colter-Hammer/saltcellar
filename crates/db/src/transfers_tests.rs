@@ -846,3 +846,65 @@ async fn upgrading_marks_the_uncategorized_rows_there_already() {
             .unwrap();
     assert_eq!(marked, [41, 43]);
 }
+
+#[tokio::test]
+async fn editing_a_candidates_memo_keeps_it_a_candidate() {
+    let (_dir, pool) = ledger().await;
+    let id = add_manual_transaction(&pool, &entry(Lands::Category(2)), &author())
+        .await
+        .unwrap();
+    sync(&pool, CARD, &payment()[1].1).await;
+    let memo = Entry {
+        memo: Some("Card".to_owned()),
+        ..entry(Lands::Category(2))
+    };
+    update_manual_transaction(&pool, id, &memo, &author())
+        .await
+        .unwrap();
+    let found = transfers(&pool).await;
+    assert_eq!(
+        found,
+        [(None, Some("in".to_owned()), "suggested".to_owned(), false)]
+    );
+    assert_eq!(counted(&pool).await, []);
+}
+
+#[tokio::test]
+async fn a_wait_that_ends_as_a_partner_comes_isnt_categorized_too() {
+    let (_dir, pool) = ledger().await;
+    exec(
+        &pool,
+        "INSERT INTO transactions (id, account_id, date, amount_minor, payee_id, raw_description,
+             source, external_id, dedupe_key, awaiting_transfer_until, needs_pipeline)
+           VALUES (51, 1, '2026-10-20', -900, 1, 'PMT', 'provider', 'out', 'a', '2026-10-25', 0),
+                  (52, 2, '2026-10-21', 900, NULL, 'X', 'provider', 'in1', 'b', NULL, 1),
+                  (53, 2, '2026-10-22', 900, NULL, 'Y', 'provider', 'in2', 'c', NULL, 1);",
+    )
+    .await;
+    run_pipeline(&pool, at("2026-10-27T09:00:00Z"))
+        .await
+        .unwrap();
+    assert_eq!(transfers(&pool).await, [pair("out", "in1", "suggested")]);
+    assert_eq!(filed(&pool, "out").await, NONE);
+}
+
+#[tokio::test]
+async fn a_wait_that_ends_under_decide_later_leaves_the_row_to_the_household() {
+    let (_dir, pool) = ledger().await;
+    exec(
+        &pool,
+        "INSERT INTO import_batches (id, format, file_name, added, matched, skipped)
+           VALUES (1, 'actual', 'fake.zip', 0, 1, 0);
+         INSERT INTO transactions (id, account_id, date, amount_minor, payee_id, raw_description,
+             source, external_id, dedupe_key, awaiting_transfer_until)
+           VALUES (51, 1, '2026-10-20', -900, 1, 'PMT', 'provider', 'out', 'a', '2026-10-25');
+         INSERT INTO import_batch_rows
+             (batch_id, transaction_id, outcome, import_ref, source_disposition)
+           VALUES (1, 51, 'matched', 'a', 'undecided');",
+    )
+    .await;
+    run_pipeline(&pool, at("2026-10-27T09:00:00Z"))
+        .await
+        .unwrap();
+    assert_eq!(filed(&pool, "out").await, NONE);
+}
