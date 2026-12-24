@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT u.previous_by, u.previous_reason, u.previous_updated_at, u.previous_updated_by,\n             u.decided_at\n         FROM review_undos u JOIN transactions t ON t.id = u.transaction_id\n         WHERE t.id = ? AND u.user_id = ? AND t.updated_by = u.user_id\n           AND t.updated_at = u.decided_at\n           AND NOT EXISTS (SELECT 1 FROM transfers tr\n                           WHERE tr.from_txn_id = t.id OR tr.to_txn_id = t.id)",
+  "describe": {
+    "columns": [
+      {
+        "name": "previous_by",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "review_undos",
+            "name": "previous_by"
+          }
+        }
+      },
+      {
+        "name": "previous_reason",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "review_undos",
+            "name": "previous_reason"
+          }
+        }
+      },
+      {
+        "name": "previous_updated_at",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "review_undos",
+            "name": "previous_updated_at"
+          }
+        }
+      },
+      {
+        "name": "previous_updated_by",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "review_undos",
+            "name": "previous_updated_by"
+          }
+        }
+      },
+      {
+        "name": "decided_at",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "review_undos",
+            "name": "decided_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      true,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "f350facb67329d32ee294ba4890690de14c215960ee84165e3d9f032f8685a85"
+}

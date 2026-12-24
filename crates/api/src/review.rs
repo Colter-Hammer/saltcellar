@@ -1,15 +1,16 @@
 //! The Review inbox (docs/spec/m3-categorization-review.md#review): the transactions waiting for a
-//! person to categorize them, oldest first, and how many there are for the tab's badge.
+//! person to categorize them, oldest first, how many there are for the tab's badge, and Undo.
 
-use axum::extract::{Query, State};
+use axum::extract::{Extension, Query, State};
 use axum::http::StatusCode;
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
-use crate::error::ErrorEnvelope;
+use crate::error::{ErrorEnvelope, Id};
 use crate::payees::PayeeReviewMode;
+use crate::session::Current;
 use crate::transactions::TransactionRow;
 use crate::{ApiError, AppState};
 
@@ -22,6 +23,7 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/review", get(inbox))
         .route("/review/count", get(count))
+        .route("/review/{id}/undo", post(undo))
 }
 
 /// A category to suggest for a waiting transaction.
@@ -151,4 +153,41 @@ pub async fn count(State(state): State<AppState>) -> Result<Json<ReviewCount>, A
     Ok(Json(ReviewCount {
         count: u32::try_from(count).unwrap_or(u32::MAX),
     }))
+}
+
+/// `POST /api/v1/review/{id}/undo`: takes back the category or split the login gave a transaction
+/// that waited in Review; it waits again, exactly as before.
+#[utoipa::path(
+    post,
+    path = "/api/v1/review/{id}/undo",
+    operation_id = "undoReview",
+    params(("id" = i64, Path, description = "The transaction.")),
+    responses(
+        (status = 204, description = "It's as it was."),
+        (status = 401, description = "`login_required`: no live session.", body = ErrorEnvelope),
+        (status = 404, description = "`not_found`: there's no such transaction.", body = ErrorEnvelope),
+        (status = 409, description = "`cant_undo`: it had a category before, someone else decided it, or it changed since.", body = ErrorEnvelope),
+    ),
+)]
+pub async fn undo(
+    State(state): State<AppState>,
+    Extension(current): Extension<Current>,
+    Id(id): Id,
+) -> Result<StatusCode, ApiError> {
+    db::undo_review(&state.pool, id, current.login.user_id)
+        .await
+        .map_err(|error| match error {
+            db::ReviewUndoError::NotFound => ApiError::new(
+                StatusCode::NOT_FOUND,
+                "not_found",
+                "There's no such transaction.",
+            ),
+            db::ReviewUndoError::CantUndo => ApiError::new(
+                StatusCode::CONFLICT,
+                "cant_undo",
+                "This transaction changed since, so that can't be undone.",
+            ),
+            db::ReviewUndoError::Db(error) => error.into(),
+        })?;
+    Ok(StatusCode::NO_CONTENT)
 }

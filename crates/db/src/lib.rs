@@ -20,6 +20,7 @@ mod pipeline;
 mod profile;
 mod reset;
 mod review;
+mod review_undo;
 mod sync;
 mod sync_flags;
 mod sync_health;
@@ -88,6 +89,7 @@ pub use profile::{
 };
 pub use reset::{UseReset, issue_password_reset, password_reset, use_password_reset};
 pub use review::{ReviewItem, ReviewPage, Suggestion, review_count, review_inbox};
+pub use review_undo::{ReviewUndoError, undo_review};
 pub use sqlx::SqlitePool;
 pub use sync::{
     AccountResult, FeedLink, RunEnd, SyncRun, SyncTrigger, finish_sync_run, latest_sync_run,
@@ -269,6 +271,7 @@ mod tests {
                 "payee_look_alikes",
                 "payee_merged_names",
                 "payees",
+                "review_undos",
                 "sessions",
                 "settings",
                 "sync_account_results",

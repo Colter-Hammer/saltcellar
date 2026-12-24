@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM categorization_feedback\n         WHERE transaction_id = ? AND user_id = ? AND created_at = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "7734a1346b625f67f18efe0931ea0030296abd3c79c58219631e4c950ca72ab3"
+}

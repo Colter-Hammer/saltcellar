@@ -134,6 +134,16 @@ The **Review inbox** is every uncategorized transaction on a budgeted account th
 
 *(agent)* A pick is saved as the person's own choice (`PUT /api/v1/transactions/{id}/category`), and the next card comes once the inbox has reloaded, so its suggestions count the pick just made. A card stays put when a sync brings an older transaction (as long as it's still among the 20 oldest), and a new card's suggestions ignore presses for their first 0.4 seconds, so a double press can't categorize the next one. A pick that fails says why on the card. The picker is a sheet on a phone and a dialog on a desktop: the categories under their groups, found by any words of either name ("food gro"), hidden ones left out; the first match is highlighted, the arrows move and Enter picks. After a pick the focus goes to the next card's payee. **Open the transaction** leads to its detail in Transactions.
 
+*(agent)* The controls around the pick:
+
+- **Skip** lasts while Review is open: reloading or leaving the screen forgets it. Skipped ones come back after every other, those further down the inbox included, in the order they were skipped; the only one left can't be skipped.
+- **Undo** takes back the last pick, split or skip, one step, and says which. The transaction is on the card again. A pick or split is undone exactly: reason, last change and split lines as before, and its feedback row goes (`POST /api/v1/review/{id}/undo`, from what `review_undos` kept). `409 cant_undo` when the row changed since or someone else decided it. The checkbox is undone by unticking it, and a merge can't be undone.
+- The **progress bar** counts the picks and splits made since Review was opened, out of those and what still waits. A skip doesn't count.
+- **Split** opens the split sheet; saving brings up the next card.
+- **Always review <payee>** saves as soon as it's ticked, and this transaction stays. Unticking puts back the setting it had when ticked here, else Auto.
+- **Same as <payee>? Merge** offers the closest look-alike and asks first, as on Rules & payees. The transaction then shows under the kept payee, with its suggestions.
+- **Transfer** stays hidden until the Transfers screen is there.
+
 **Split sheet** (bottom sheet on phone, dialog on desktop): lines of category + amount, a **Rest** button filling the remainder into a line, a running **Remaining** total; Save stays disabled until the lines sum to the transaction amount.
 
 *(agent)* The sheet opens from **Split** beside the category in a transaction's detail, or **Edit split** on a split row, on any row that isn't a transfer leg; **Fix the split** opens it too. A row that isn't split starts with two lines, the first in the category it has. Amounts are typed in the transaction's direction, a minus for a line going the other way; Remaining reads the same way, with a minus once the lines are over; and each line takes an optional memo. No line may be zero. What Save still waits for is said in words. Saving gives the row the reason "Set by <name>" and records feedback when it had a category (`PUT /api/v1/transactions/{id}/splits`, `409 transfer_leg` for a leg); one line leaves the row unsplit in that category. **Edit** on a manual row puts all of it in the category or transfer chosen there, replacing a split, and says so; Undo after deleting a split manual row brings its lines back.

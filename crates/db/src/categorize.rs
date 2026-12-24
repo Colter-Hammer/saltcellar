@@ -68,6 +68,7 @@ pub async fn set_category(
     if row.transfer {
         return Err(CategorizeError::TransferLeg);
     }
+    crate::review_undo::keep(&mut tx, id, decision.user_id, decision.at).await?;
     assign(&mut tx, id, decision).await?;
     tx.commit().await?;
     Ok(())

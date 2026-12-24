@@ -1,23 +1,41 @@
 <script setup lang="ts">
 // Review's big card (docs/spec/m3-categorization-review.md#review): one waiting transaction, why
 // it's here, its suggestions as large buttons with their confidence, and Other category for the
-// rest. It only says what was picked; the screen saves it.
-import { computed, onBeforeUnmount, ref } from 'vue'
+// rest. Below them Split and Skip, and the payee's Always review; a look-alike payee is offered for
+// merging, which asks first. It only says what was chosen; the screen does it.
+import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef } from 'vue'
+import type { Payee } from '@/api/payees'
 import type { ReviewItem } from '@/api/review'
+import type { SplitLineEntry } from '@/api/transactions'
 import CategorySheet from '@/components/CategorySheet.vue'
+import MergeConfirm from '@/components/MergeConfirm.vue'
 import GroupMark from '@/components/GroupMark.vue'
 import Money from '@/components/Money.vue'
+import SplitSheet from '@/components/SplitSheet.vue'
 import { formatDate, useFormatting } from '@/lib/format'
 import { payeeLabel } from '@/lib/transactions'
 
 const props = defineProps<{
   item: ReviewItem
-  /** A pick is being saved: the buttons wait, but keep the focus. */
+  /** Its payee, once the payees have loaded. */
+  payee: Payee | undefined
+  /** The payee it looks like, to merge into. */
+  lookAlike: Payee | undefined
+  /** Something is being saved: the buttons wait, but keep the focus. */
   saving: boolean
-  /** Why the last pick for this one wasn't saved. */
+  /** There's another to skip to. */
+  canSkip: boolean
+  /** Saves a split; throws when it wasn't. */
+  split: (lines: SplitLineEntry[]) => Promise<void>
+  /** Why the last change to this one wasn't saved. */
   failure?: string | undefined
 }>()
-const emit = defineEmits<{ pick: [categoryId: number] }>()
+const emit = defineEmits<{
+  pick: [categoryId: number]
+  skip: []
+  alwaysReview: [on: boolean]
+  merge: []
+}>()
 
 const formatting = useFormatting()
 
@@ -30,6 +48,25 @@ onBeforeUnmount(() => {
   globalThis.clearTimeout(timer)
 })
 const waits = computed(() => props.saving || settling.value)
+
+// Opening the merge's confirmation moves the focus there; cancelling moves it back.
+const confirming = ref(false)
+const confirmation = useTemplateRef<{ show: () => void }>('confirmation')
+const opener = useTemplateRef<HTMLButtonElement>('opener')
+async function confirm(open: boolean) {
+  confirming.value = open
+  await nextTick()
+  if (open) confirmation.value?.show()
+  else opener.value?.focus()
+}
+
+/** The box shows the payee's setting, not the press, until that has changed. */
+function tick(event: Event) {
+  const box = event.target as HTMLInputElement
+  const wanted = box.checked
+  box.checked = !wanted
+  if (!props.saving) emit('alwaysReview', wanted)
+}
 
 function pickSuggestion(categoryId: number) {
   if (!waits.value) emit('pick', categoryId)
@@ -68,6 +105,30 @@ function pickSuggestion(categoryId: number) {
       </p>
     </header>
 
+    <template v-if="payee && lookAlike">
+      <MergeConfirm
+        v-if="confirming"
+        ref="confirmation"
+        :from="payee"
+        :into="lookAlike"
+        :busy="saving"
+        @merge="emit('merge')"
+        @cancel="confirm(false)"
+      />
+      <p v-else class="flex flex-wrap items-center gap-2 text-sm">
+        Same as {{ lookAlike.name }}?
+        <button
+          ref="opener"
+          type="button"
+          class="min-h-row-touch rounded-md border px-3 py-1 font-medium hover:bg-accent lg:min-h-0"
+          :aria-label="`Merge ${payee.name} into ${lookAlike.name}`"
+          @click="confirm(true)"
+        >
+          Merge
+        </button>
+      </p>
+    </template>
+
     <div role="group" aria-label="Pick a category" class="flex flex-col gap-2">
       <button
         v-for="suggestion in item.suggestions"
@@ -99,6 +160,43 @@ function pickSuggestion(categoryId: number) {
         </button>
       </CategorySheet>
     </div>
+
+    <div class="flex gap-2">
+      <SplitSheet
+        :transaction="{ ...item.transaction, splits: [] }"
+        :save="split"
+        :disabled="saving"
+      >
+        <button
+          type="button"
+          class="min-h-row-touch flex-1 rounded-md border px-3 py-2 hover:bg-accent"
+          :class="{ 'opacity-50': saving }"
+          :aria-disabled="saving"
+        >
+          Split
+        </button>
+      </SplitSheet>
+      <button
+        type="button"
+        class="min-h-row-touch flex-1 rounded-md border px-3 py-2 hover:bg-accent disabled:opacity-50"
+        :class="{ 'opacity-50': saving }"
+        :disabled="!canSkip"
+        :aria-disabled="saving"
+        @click="saving || emit('skip')"
+      >
+        Skip
+      </button>
+    </div>
+
+    <label v-if="payee" class="flex min-h-row-touch items-center gap-2 lg:min-h-0">
+      <input
+        type="checkbox"
+        class="size-4 shrink-0"
+        :checked="payee.review_mode === 'always'"
+        @change="tick"
+      />
+      <span class="min-w-0 break-words">Always review {{ payee.name }}</span>
+    </label>
 
     <p v-if="failure" role="alert" class="text-destructive">{{ failure }}</p>
 

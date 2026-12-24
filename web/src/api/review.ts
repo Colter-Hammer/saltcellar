@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/vue-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { call, client } from './client'
 import type { components } from './generated/schema'
 
@@ -31,5 +31,29 @@ export function useReviewInbox() {
       ),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
+  })
+}
+
+/**
+ * `POST /api/v1/review/{id}/undo`: takes back the category or split just given to a transaction,
+ * which waits in Review again as before. The lists and undecided groups reload afterwards, whether
+ * it worked or not; a refusal throws an ApiError.
+ */
+export function useUndoReview() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) =>
+      call(
+        client.POST('/api/v1/review/{id}/undo', {
+          params: { path: { id } },
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    onSettled: () =>
+      Promise.all(
+        ['transactions', 'undecided'].map((key) =>
+          queryClient.invalidateQueries({ queryKey: [key] }),
+        ),
+      ),
   })
 }
