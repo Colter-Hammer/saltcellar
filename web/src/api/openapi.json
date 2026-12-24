@@ -4288,6 +4288,205 @@
         }
       }
     },
+    "/api/v1/transfers": {
+      "get": {
+        "tags": [
+          "transfers"
+        ],
+        "summary": "`GET /api/v1/transfers`: the Transfer candidates and the recent matched transfers.",
+        "operationId": "getTransfers",
+        "responses": {
+          "200": {
+            "description": "Both lists.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/transfers/{id}/confirm": {
+      "post": {
+        "tags": [
+          "transfers"
+        ],
+        "summary": "`POST /api/v1/transfers/{id}/confirm`: makes a Transfer candidate a transfer. Neither side counts\nas spending or has a category.",
+        "operationId": "confirmTransfer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The transfer.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "It's a transfer."
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: there's no such transfer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`transfer_changed`: it's confirmed already.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/transfers/{id}/reject": {
+      "post": {
+        "tags": [
+          "transfers"
+        ],
+        "summary": "`POST /api/v1/transfers/{id}/reject`: a Transfer candidate isn't one. Each side is categorized\nor waits in Review like any new transaction, and the two are never paired again.",
+        "operationId": "rejectTransfer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The transfer.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The pair is gone."
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: there's no such transfer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`transfer_changed`: it's confirmed already.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/transfers/{id}/unmatch": {
+      "post": {
+        "tags": [
+          "transfers"
+        ],
+        "summary": "`POST /api/v1/transfers/{id}/unmatch`: a matched transfer isn't one after all, as for a rejected\ncandidate.",
+        "operationId": "unmatchTransfer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The transfer.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The pair is gone."
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: there's no such transfer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`transfer_changed`: it's only a candidate.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/undecided": {
       "get": {
         "tags": [
@@ -7965,6 +8164,117 @@
           "not_seen_at_bank",
           "amount_changed_split"
         ]
+      },
+      "Transfer": {
+        "type": "object",
+        "description": "Money moved between two of the household's accounts, or maybe so.",
+        "required": [
+          "id",
+          "from_account",
+          "to_account",
+          "from",
+          "to",
+          "mismatch"
+        ],
+        "properties": {
+          "from": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TransferLeg",
+                "description": "The transaction in `from_account`; null when it's gone."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "from_account": {
+            "type": "string",
+            "description": "The account the money left."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "mismatch": {
+            "type": "boolean",
+            "description": "Its two sides no longer match, or one is gone."
+          },
+          "to": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TransferLeg",
+                "description": "The transaction in `to_account`; null when it's gone."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "to_account": {
+            "type": "string",
+            "description": "The account it entered."
+          }
+        }
+      },
+      "TransferLeg": {
+        "type": "object",
+        "description": "One side of a transfer.",
+        "required": [
+          "transaction_id",
+          "date",
+          "amount_minor",
+          "payee",
+          "raw_description"
+        ],
+        "properties": {
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "In minor units: negative is money out."
+          },
+          "date": {
+            "type": "string",
+            "description": "`YYYY-MM-DD`."
+          },
+          "payee": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "raw_description": {
+            "type": "string"
+          },
+          "transaction_id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "TransferList": {
+        "type": "object",
+        "description": "What the Transfers screen lists.",
+        "required": [
+          "candidates",
+          "matched"
+        ],
+        "properties": {
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Transfer"
+            },
+            "description": "Possible transfers to confirm or reject, newest first."
+          },
+          "matched": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Transfer"
+            },
+            "description": "Matched transfers: those that no longer match first, then the 50 newest."
+          }
+        }
       },
       "UndecidedGroup": {
         "type": "object",

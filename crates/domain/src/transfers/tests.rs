@@ -59,9 +59,12 @@ fn marked(leg: Leg) -> Leg {
 
 /// What's found among `legs`, which mustn't depend on their order.
 fn run(legs: &[Leg]) -> Detection {
-    let found = detect(legs, &accounts(), date(TODAY));
+    let found = detect(legs, &accounts(), &BTreeSet::new(), date(TODAY));
     let reversed: Vec<Leg> = legs.iter().rev().cloned().collect();
-    assert_eq!(detect(&reversed, &accounts(), date(TODAY)), found);
+    assert_eq!(
+        detect(&reversed, &accounts(), &BTreeSet::new(), date(TODAY)),
+        found
+    );
     found
 }
 
@@ -259,7 +262,12 @@ fn the_year_of_a_date_isnt_an_account() {
             },
         ),
     ] {
-        let found = detect(&payment(text, "DEMO"), &accounts, date(TODAY));
+        let found = detect(
+            &payment(text, "DEMO"),
+            &accounts,
+            &BTreeSet::new(),
+            date(TODAY),
+        );
         assert_eq!(found, expected, "{text}");
     }
 }
@@ -268,7 +276,7 @@ fn the_year_of_a_date_isnt_an_account() {
 fn digits_two_accounts_share_neither_prove_nor_rule_out() {
     let mut accounts = accounts();
     accounts.push(account(5, Some("0022")));
-    let detect = |legs: &[Leg]| detect(legs, &accounts, date(TODAY));
+    let detect = |legs: &[Leg]| detect(legs, &accounts, &BTreeSet::new(), date(TODAY));
     assert_eq!(detect(&payment("DEMO 0022", "DEMO")), weak(&[(1, 2)]));
     assert_eq!(detect(&payment("PMT 0022", "DEMO")), strong(&[(1, 2)]));
 }
@@ -367,4 +375,16 @@ fn a_marked_leg_alone_waits_for_the_household_however_old() {
             wait: Wait::Household
         }]
     );
+}
+
+#[test]
+fn a_rejected_pair_is_never_found_again_and_is_no_rival() {
+    let rejected = BTreeSet::from([Pair { from: 1, to: 2 }]);
+    let find = |legs: &[Leg]| detect(legs, &accounts(), &rejected, date(TODAY));
+    let mut legs = payment("DEMO", "DEMO").to_vec();
+    assert_eq!(find(&legs), Detection::default());
+
+    // The real other side is the only candidate left, so its text is enough.
+    legs.push(leg(3, SAVINGS, "2026-03-08", 12_500, "PMT"));
+    assert_eq!(find(&legs), strong(&[(1, 3)]));
 }

@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT from_txn_id AS \"from!: i64\", to_txn_id AS \"to!: i64\" FROM rejected_transfers",
+  "describe": {
+    "columns": [
+      {
+        "name": "from!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "rejected_transfers",
+            "name": "from_txn_id"
+          }
+        }
+      },
+      {
+        "name": "to!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "rejected_transfers",
+            "name": "to_txn_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      null,
+      false
+    ]
+  },
+  "hash": "df7425ce51b4e7b28b7f1dceae5b396ccc119be4fc19045a44634187656b63ed"
+}

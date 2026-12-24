@@ -16,7 +16,7 @@ use crate::Error;
 /// How far from a new row its partner's own rivals can be: twice the matcher's five days.
 const REACH_DAYS: i32 = 10;
 
-const MATCHED: &str = "matched transfer";
+pub(crate) const MATCHED: &str = "matched transfer";
 const SUGGESTED: &str = "possible transfer, not confirmed yet";
 
 /// The transfer a row is a leg of.
@@ -201,19 +201,31 @@ pub(crate) async fn fill_missing_legs(tx: &mut SqliteConnection) -> Result<(), E
 /// Looks for the transfers the rows `fresh` are legs of, among every row they could pair with, and
 /// writes what it finds: a strong pair confirmed, a weak one as a Transfer candidate, and how long
 /// a transfer-like row with no partner waits for one. The rows left for the rest of the pipeline
-/// come back in order. Row `not_a_leg` is left out.
+/// come back in order. The rows `not_legs` are left out, but one Actual marked Transfer still waits for
+/// the household.
 pub(crate) async fn find(
     tx: &mut SqliteConnection,
     fresh: &[i64],
     today: Date,
-    not_a_leg: Option<i64>,
+    not_legs: &[i64],
 ) -> Result<Vec<i64>, Error> {
     let mut legs = possible_legs(tx, fresh).await?;
-    legs.retain(|leg| Some(leg.id) != not_a_leg);
-    let accounts = accounts(tx).await?;
-    let found = detect(&legs, &accounts, today);
     let is_fresh: BTreeSet<i64> = fresh.iter().copied().collect();
     let mut settled = BTreeSet::new();
+    for leg in &legs {
+        if leg.marked_transfer && not_legs.contains(&leg.id) && is_fresh.contains(&leg.id) {
+            let wait_on = Lone {
+                id: leg.id,
+                wait: Wait::Household,
+            };
+            wait(tx, wait_on).await?;
+            settled.insert(leg.id);
+        }
+    }
+    legs.retain(|leg| !not_legs.contains(&leg.id));
+    let accounts = accounts(tx).await?;
+    let rejected = rejected(tx).await?;
+    let found = detect(&legs, &accounts, &rejected, today);
     for (pairs, confirmed) in [(&found.strong, true), (&found.weak, false)] {
         for pair in pairs {
             // Two rows that were both here before had their turn.
@@ -272,6 +284,18 @@ async fn possible_legs(tx: &mut SqliteConnection, fresh: &[i64]) -> Result<Vec<L
             })
         })
         .collect()
+}
+
+/// The pairs the household said aren't transfers.
+async fn rejected(tx: &mut SqliteConnection) -> Result<BTreeSet<Pair>, sqlx::Error> {
+    Ok(sqlx::query_as!(
+        Pair,
+        r#"SELECT from_txn_id AS "from!: i64", to_txn_id AS "to!: i64" FROM rejected_transfers"#
+    )
+    .fetch_all(tx)
+    .await?
+    .into_iter()
+    .collect())
 }
 
 /// Every household account, with the last four digits its name ends in, or else those of the name

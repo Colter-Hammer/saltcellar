@@ -167,6 +167,14 @@ Transactions become editable: category (or split), payee (rename or pick another
 
 Under Money (desktop sidebar) and More (phone). Sections: **Transfer candidates** (suggested pairs, each with Confirm / Not a transfer), **Lone legs** (Pick a category / Transfer to a balances-only account), and recent matched transfers with **Unmatch** *(agent)*.
 
+*(agent)* The screen's finer points:
+
+- **Confirm** makes the pair a person's: neither side has a category any more, a manual row's typed one included, and a later change flags the pair rather than taking it apart.
+- **Not a transfer** and **Unmatch** send each leg through the pipeline's steps after transfer detection, so neither waits for another partner. A row Actual marked Transfer stays in Review instead, never categorized by the app. The pair is remembered (`rejected_transfers`): the two are never paired again and don't count as each other's rivals, so either can still pair with its real other side.
+- **Recent transfers** lists the 50 newest with both sides in the app, whoever matched them. Those flagged `mismatch_flag` come first, all of them, saying "The amounts no longer match" or "One side is gone".
+- Each side opens its transaction. There's no Undo: a wrong Confirm is unmatched here; after a wrong Not a transfer, the two rows are categorized like any others.
+- `GET /api/v1/transfers` lists both; `POST /api/v1/transfers/{id}/confirm`, `/reject` and `/unmatch` decide, with `409 transfer_changed` when the pair was decided since.
+
 ## Rules & payees
 
 **Settings › Rules & payees.** Suggested rules first (Accept / Dismiss), then rules (name, conditions summary, actions, enabled toggle; edit, delete), then payees (search; review setting; merge; aliases).

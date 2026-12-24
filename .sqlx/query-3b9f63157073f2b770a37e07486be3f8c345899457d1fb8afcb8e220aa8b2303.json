@@ -1,0 +1,182 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT tr.id AS \"id!: i64\", fa.name AS from_account, ta.name AS to_account,\n             tr.mismatch_flag AS \"mismatch!: bool\",\n             f.id AS \"from_id?: i64\", f.date AS \"from_date?\", f.amount_minor AS \"from_amount?: i64\",\n             fp.name AS \"from_payee?\", f.raw_description AS \"from_text?\",\n             t.id AS \"to_id?: i64\", t.date AS \"to_date?\", t.amount_minor AS \"to_amount?: i64\",\n             tp.name AS \"to_payee?\", t.raw_description AS \"to_text?\"\n           FROM transfers tr\n           JOIN accounts fa ON fa.id = tr.from_account_id\n           JOIN accounts ta ON ta.id = tr.to_account_id\n           LEFT JOIN transactions f ON f.id = tr.from_txn_id\n           LEFT JOIN payees fp ON fp.id = f.payee_id\n           LEFT JOIN transactions t ON t.id = tr.to_txn_id\n           LEFT JOIN payees tp ON tp.id = t.payee_id\n           WHERE tr.state = ?1\n             AND (tr.mismatch_flag = 1 OR (f.id IS NOT NULL AND t.id IS NOT NULL))\n           ORDER BY tr.mismatch_flag DESC,\n             max(coalesce(f.date, t.date), coalesce(t.date, f.date)) DESC, tr.id DESC\n           LIMIT CASE WHEN ?1 = 'suggested' THEN -1\n             ELSE ?2 + (SELECT count(*) FROM transfers WHERE mismatch_flag = 1) END",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transfers",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "from_account",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "to_account",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "mismatch!: bool",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transfers",
+            "name": "mismatch_flag"
+          }
+        }
+      },
+      {
+        "name": "from_id?: i64",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "from_date?",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "date"
+          }
+        }
+      },
+      {
+        "name": "from_amount?: i64",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "amount_minor"
+          }
+        }
+      },
+      {
+        "name": "from_payee?",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payees",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "from_text?",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "raw_description"
+          }
+        }
+      },
+      {
+        "name": "to_id?: i64",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "to_date?",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "date"
+          }
+        }
+      },
+      {
+        "name": "to_amount?: i64",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "amount_minor"
+          }
+        }
+      },
+      {
+        "name": "to_payee?",
+        "ordinal": 12,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payees",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "to_text?",
+        "ordinal": 13,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "raw_description"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "3b9f63157073f2b770a37e07486be3f8c345899457d1fb8afcb8e220aa8b2303"
+}

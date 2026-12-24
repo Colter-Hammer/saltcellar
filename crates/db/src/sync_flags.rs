@@ -191,6 +191,17 @@ async fn merge(
         .await?;
     }
     repoint(tx, other, survivor).await?;
+    // What isn't a transfer stays so for the row that's kept.
+    sqlx::query!(
+        "UPDATE OR IGNORE rejected_transfers
+         SET from_txn_id = CASE WHEN from_txn_id = ?1 THEN ?2 ELSE from_txn_id END,
+             to_txn_id = CASE WHEN to_txn_id = ?1 THEN ?2 ELSE to_txn_id END
+         WHERE from_txn_id = ?1 OR to_txn_id = ?1",
+        other,
+        survivor
+    )
+    .execute(&mut **tx)
+    .await?;
     crate::synced_rows::remove(tx, other).await?;
     sqlx::query!(
         "UPDATE transactions

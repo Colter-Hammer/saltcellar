@@ -53,7 +53,7 @@ test.describe('phone', () => {
     await tabs.getByRole('link', { name: 'Accounts' }).click()
     await expect(heading(page)).toHaveText('Accounts')
 
-    for (const screen of ['Categories', 'Import from Actual', 'Settings']) {
+    for (const screen of ['Transfers', 'Categories', 'Import from Actual', 'Settings']) {
       await tabs.getByRole('link', { name: 'More' }).click()
       await expect(heading(page)).toHaveText('More')
       await page.getByRole('main').getByRole('link', { name: screen }).click()
@@ -71,6 +71,7 @@ test.describe('phone', () => {
       ['/review', 'Review'],
       ['/accounts', 'Accounts'],
       ['/more', 'More'],
+      ['/transfers', 'Transfers'],
       ['/categories', 'Categories'],
       ['/import', 'Import from Actual'],
       ['/settings', 'Settings'],
@@ -96,6 +97,7 @@ test.describe('desktop', () => {
     for (const screen of [
       'Review',
       'Accounts',
+      'Transfers',
       'Categories',
       'Import from Actual',
       'Settings',

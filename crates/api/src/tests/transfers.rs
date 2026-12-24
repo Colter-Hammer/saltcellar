@@ -1,11 +1,12 @@
 //! Transfer detection over a fake sync: the strong pair, the weak one and the lone leg of the
 //! `card-payment` scenario.
 
+use axum::http::StatusCode;
 use serde_json::Value;
 use simplefin_fake::Scenario;
 
 use super::sync::{claimed_app, sync_now, track};
-use super::{App, get, send, with};
+use super::{App, get, post, send, with};
 
 async fn read(app: &App, uri: &str) -> Value {
     send(app.router.clone(), with(&app.cookie, get(uri)))
@@ -93,4 +94,50 @@ async fn lone_wait(app: &App) -> Option<String> {
     .fetch_one(&app.pool)
     .await
     .unwrap()
+}
+
+#[tokio::test]
+async fn candidates_are_listed_confirmed_rejected_and_unmatched() {
+    let (server, app) = claimed_app(Scenario::Steady).await;
+    for account in ["ACT-demo-checking", "ACT-demo-card", "ACT-demo-savings"] {
+        track(&app, account, false).await;
+    }
+    server.set_scenario(Scenario::CardPayment);
+    sync_now(&app).await;
+    let waiting = read(&app, "/api/v1/review/count").await["count"]
+        .as_i64()
+        .unwrap();
+
+    let list = read(&app, "/api/v1/transfers").await;
+    let candidate = &list["candidates"][0];
+    assert_eq!(candidate["from"]["amount_minor"], -6_000);
+    assert_eq!(candidate["to"]["amount_minor"], 6_000);
+    assert_eq!(candidate["mismatch"], false);
+    assert_eq!(list["candidates"].as_array().unwrap().len(), 1);
+    assert_eq!(list["matched"].as_array().unwrap().len(), 1);
+
+    let act = |transfer: &Value, action: &str| {
+        let uri = format!("/api/v1/transfers/{}/{action}", transfer["id"]);
+        send(
+            app.router.clone(),
+            with(&app.cookie, post(&uri, &serde_json::json!({}))),
+        )
+    };
+    let (status, body) = act(candidate, "unmatch").await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["error"]["code"], "transfer_changed");
+    assert_eq!(act(candidate, "confirm").await.0, StatusCode::NO_CONTENT);
+    assert_eq!(act(candidate, "reject").await.0, StatusCode::CONFLICT);
+    let list = read(&app, "/api/v1/transfers").await;
+    assert_eq!(list["candidates"], serde_json::json!([]));
+    assert_eq!(list["matched"].as_array().unwrap().len(), 2);
+
+    assert_eq!(act(candidate, "unmatch").await.0, StatusCode::NO_CONTENT);
+    let (status, body) = act(candidate, "unmatch").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(body["error"]["code"], "not_found");
+    let now = read(&app, "/api/v1/review/count").await["count"]
+        .as_i64()
+        .unwrap();
+    assert!(now > waiting, "{now} waiting, {waiting} before");
 }

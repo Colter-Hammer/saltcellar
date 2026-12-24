@@ -636,6 +636,7 @@ describe('the app shell', () => {
       'Transactions',
       'Review',
       'Accounts',
+      'Transfers',
       'Categories',
       'Import from Actual',
       'Import a file',
@@ -661,7 +662,7 @@ describe('the app shell', () => {
         .get('main')
         .findAll('a')
         .map((a) => a.text()),
-    ).toEqual(['Categories', 'Import from Actual', 'Import a file', 'Settings'])
+    ).toEqual(['Transfers', 'Categories', 'Import from Actual', 'Import a file', 'Settings'])
   })
 
   it('marks More as the current tab on the screens it lists', async () => {
@@ -2687,6 +2688,7 @@ describe('From Actual, undecided', () => {
   it('is listed under More and in the sidebar while rows wait, and not after', async () => {
     const { wrapper } = await open('/more')
     expect(labels(wrapper)).toEqual([
+      'Transfers',
       'Categories',
       'Import from Actual',
       'Import a file',
@@ -2697,6 +2699,7 @@ describe('From Actual, undecided', () => {
     server.undecided = []
     const empty = await open('/more')
     expect(labels(empty.wrapper)).toEqual([
+      'Transfers',
       'Categories',
       'Import from Actual',
       'Import a file',

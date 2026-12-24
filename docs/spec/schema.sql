@@ -454,6 +454,14 @@ CREATE TABLE transfers (
   CHECK (from_txn_id IS NOT NULL OR to_txn_id IS NOT NULL)
 ) STRICT;
 
+-- M3. Pairs the household said aren't transfers, never paired again *(agent)*.
+CREATE TABLE rejected_transfers (
+  from_txn_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+  to_txn_id   INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+  PRIMARY KEY (from_txn_id, to_txn_id)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX idx_rejected_transfers_to ON rejected_transfers(to_txn_id);
+
 -- ───────────────────────── Categorization (M3) ─────────────────────────
 
 CREATE TABLE rules (

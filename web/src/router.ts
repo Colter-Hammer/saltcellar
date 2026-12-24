@@ -20,6 +20,7 @@ import ReviewView from '@/views/ReviewView.vue'
 import SettingsView from '@/views/SettingsView.vue'
 import SetupView from '@/views/SetupView.vue'
 import TransactionsView from '@/views/TransactionsView.vue'
+import TransfersView from '@/views/TransfersView.vue'
 import UndecidedView from '@/views/UndecidedView.vue'
 
 declare module 'vue-router' {
@@ -52,6 +53,7 @@ export function createAppRouter(history: RouterHistory): Router {
         meta: { title: 'Account', tab: 'accounts' },
       },
       { path: '/more', component: MoreView, meta: { title: 'More', tab: 'more' } },
+      { path: '/transfers', component: TransfersView, meta: { title: 'Transfers', tab: 'more' } },
       {
         path: '/categories',
         component: CategoriesView,

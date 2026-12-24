@@ -28,6 +28,7 @@ mod sync_health;
 #[cfg(test)]
 mod tests;
 mod transactions;
+mod transfers;
 mod undecided;
 
 use std::path::Path;
@@ -101,6 +102,10 @@ pub use simplefin::{ClaimPolicy, SecretKey};
         review::inbox,
         review::count,
         review::undo,
+        transfers::list,
+        transfers::confirm,
+        transfers::reject,
+        transfers::unmatch,
         undecided::list,
         undecided::move_group,
         transactions::set_category,
@@ -341,6 +346,7 @@ pub fn router(state: AppState) -> Router {
         .merge(transactions::edit_routes())
         .merge(sync_flags::routes())
         .merge(review::routes())
+        .merge(transfers::routes())
         .route("/undecided", get(undecided::list))
         .route("/undecided/move", post(undecided::move_group))
         .route("/tags", get(transactions::tags))

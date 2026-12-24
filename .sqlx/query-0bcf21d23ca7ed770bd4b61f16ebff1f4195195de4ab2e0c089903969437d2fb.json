@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO rejected_transfers (from_txn_id, to_txn_id) VALUES (?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "0bcf21d23ca7ed770bd4b61f16ebff1f4195195de4ab2e0c089903969437d2fb"
+}
