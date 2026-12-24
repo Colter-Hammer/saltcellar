@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE transfers\n             SET from_txn_id = CASE WHEN ?1 THEN ?2 ELSE from_txn_id END,\n                 to_txn_id = CASE WHEN ?1 THEN to_txn_id ELSE ?2 END, mismatch_flag = 0\n             WHERE id = ?3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "6615a95d3dd91cc1684e639cfda7b105ecd37d99223dda3879a4a652852e0efc"
+}

@@ -1,24 +1,25 @@
 //! The leftover pass (docs/spec/m1-ledger-import.md#mapping): the pipeline, once, over the rows an
-//! Actual import left uncategorized because Actual had no category for them.
+//! Actual import left uncategorized because Actual had no category for them, or because their
+//! category was mapped to Transfer.
 //!
 //! It runs at the end of an import's commit, when every row's payee history is in, and at startup
 //! for imports made before the app had a pipeline. A row it has seen carries a
 //! `categorization_reason`, whatever came of it, so it never sees one twice *(agent)*.
 
+use domain::Date;
 use sqlx::SqliteConnection;
 
 use crate::{Error, SqlitePool};
 
-/// The reason on a leftover row with no payee to have a history *(agent)*.
-const NO_PAYEE: &str = "no payee";
-
-/// Runs the leftover pass over every import, in one transaction; returns how many rows it saw.
+/// Runs the leftover pass over every import, and the pipeline over any other row waiting for it at
+/// `now`, in one transaction; returns how many rows it saw.
 ///
 /// # Errors
 /// If the database fails or holds a value the app can't read; nothing is written then.
-pub async fn categorize_leftovers(pool: &SqlitePool) -> Result<u64, Error> {
+pub async fn categorize_leftovers(pool: &SqlitePool, now: jiff::Timestamp) -> Result<u64, Error> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    let seen = run(&mut tx).await?;
+    let today = crate::pipeline::today(&mut tx, now).await?;
+    let seen = run(&mut tx, today).await?;
     tx.commit().await?;
     Ok(seen)
 }
@@ -26,24 +27,20 @@ pub async fn categorize_leftovers(pool: &SqlitePool) -> Result<u64, Error> {
 /// The pass itself, oldest row first. Rows a person, a rule, a split or a transfer has settled
 /// aren't leftovers. One still uncategorized, dated more than 90 days before its import, goes quiet:
 /// out of Review, under **Imported, uncategorized**.
-pub(crate) async fn run(tx: &mut SqliteConnection) -> Result<u64, Error> {
+pub(crate) async fn run(tx: &mut SqliteConnection, today: Date) -> Result<u64, Error> {
     let rows = sqlx::query!(
         r#"SELECT t.id AS "id!: i64", max(t.date < date(b.imported_at, '-90 days')) AS "old!: bool"
            FROM import_batch_rows ib
            JOIN import_batches b ON b.id = ib.batch_id AND b.undone_at IS NULL
            JOIN transactions t ON t.id = ib.transaction_id
-           WHERE ib.source_disposition = 'uncategorized'
+           WHERE ib.source_disposition IN ('uncategorized', 'transfer')
              AND t.category_id IS NULL AND t.categorized_by IS NULL
              AND t.categorization_reason IS NULL
-             AND NOT EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)
-             AND NOT EXISTS (SELECT 1 FROM transfers tr
-                             WHERE tr.from_txn_id = t.id OR tr.to_txn_id = t.id)
-           GROUP BY t.id
-           ORDER BY t.date, t.id"#
+             AND t.id IN (SELECT id FROM v_possible_legs)
+           GROUP BY t.id"#
     )
     .fetch_all(&mut *tx)
     .await?;
-    let mut seen = 0;
     for row in rows {
         // A row the import matched gets its flag back when the import is undone.
         sqlx::query!(
@@ -55,21 +52,18 @@ pub(crate) async fn run(tx: &mut SqliteConnection) -> Result<u64, Error> {
         )
         .execute(&mut *tx)
         .await?;
-        crate::pipeline::categorize_new_row(tx, row.id).await?;
+        // One the pipeline categorizes stops being quiet.
         sqlx::query!(
             "UPDATE transactions
-             SET categorization_reason = coalesce(categorization_reason, ?1),
-                 review_quiet = max(review_quiet, ?2)
-             WHERE id = ?3 AND category_id IS NULL",
-            NO_PAYEE,
+             SET needs_pipeline = 1, review_quiet = max(review_quiet, ?1)
+             WHERE id = ?2",
             row.old,
             row.id
         )
         .execute(&mut *tx)
         .await?;
-        seen += 1;
     }
-    Ok(seen)
+    crate::pipeline::run(tx, today).await
 }
 
 #[cfg(test)]
@@ -133,7 +127,12 @@ mod tests {
     #[tokio::test]
     async fn leftovers_run_the_pipeline_and_old_ones_still_waiting_go_quiet() {
         let (_dir, pool) = imported().await;
-        assert_eq!(categorize_leftovers(&pool).await.unwrap(), 5);
+        assert_eq!(
+            categorize_leftovers(&pool, "2026-10-30T12:00:00Z".parse().unwrap())
+                .await
+                .unwrap(),
+            6
+        );
         let said = |reason: &str| Some(reason.to_owned());
         assert_eq!(
             filed(&pool).await[2..],
@@ -145,7 +144,12 @@ mod tests {
                 (6, None, said("new payee"), false),
                 (7, None, said("no payee"), false),
                 (8, None, None, false),
-                (9, None, None, false),
+                (
+                    9,
+                    None,
+                    said("marked Transfer in Actual, with no other side found"),
+                    false
+                ),
                 (10, None, None, false),
                 (11, None, None, false),
             ]
@@ -155,7 +159,9 @@ mod tests {
     #[tokio::test]
     async fn a_second_pass_changes_nothing_even_with_new_history() {
         let (_dir, pool) = imported().await;
-        categorize_leftovers(&pool).await.unwrap();
+        categorize_leftovers(&pool, "2026-10-30T12:00:00Z".parse().unwrap())
+            .await
+            .unwrap();
         // The florist gets a history: the rows already seen keep waiting for a person.
         sqlx::query(
             "UPDATE transactions SET category_id = 1, categorized_by = 'user' WHERE id = 6",
@@ -164,7 +170,12 @@ mod tests {
         .await
         .unwrap();
         let before = filed(&pool).await;
-        assert_eq!(categorize_leftovers(&pool).await.unwrap(), 0);
+        assert_eq!(
+            categorize_leftovers(&pool, "2026-10-30T12:00:00Z".parse().unwrap())
+                .await
+                .unwrap(),
+            0
+        );
         assert_eq!(filed(&pool).await, before);
     }
 }

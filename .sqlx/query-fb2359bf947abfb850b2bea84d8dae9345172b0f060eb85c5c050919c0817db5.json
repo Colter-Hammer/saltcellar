@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM transfers WHERE matched_by = 'manual'\n             AND (from_txn_id = ?1 OR to_txn_id = ?1)) AS \"typed!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "typed!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "fb2359bf947abfb850b2bea84d8dae9345172b0f060eb85c5c050919c0817db5"
+}

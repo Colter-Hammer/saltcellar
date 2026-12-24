@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM transactions WHERE needs_pipeline = 1)\n             OR EXISTS (SELECT 1 FROM transactions\n                        WHERE awaiting_transfer_until < ? AND awaiting_transfer_until IS NOT NULL\n                          AND category_id IS NULL AND categorized_by IS NULL) AS \"due!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "due!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f7cf08fd3f248b19283566f14da20dbeabb57455b2a4daca5c5efd0292e6ca58"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO transfers\n           (from_account_id, to_account_id, from_txn_id, to_txn_id, matched_by, state)\n         SELECT f.account_id, t.account_id, f.id, t.id, 'auto', ?\n         FROM transactions f, transactions t WHERE f.id = ? AND t.id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "cfaa76df24620c0bdb085614439d92b693506ef2477d1ea1fc288b2bf003101a"
+}

@@ -82,6 +82,7 @@ pub async fn add_manual_transaction(
     .await?;
     crate::edit::set_tags(&mut tx, id, &entry.tags).await?;
     write_transfer(&mut tx, id, entry, author).await?;
+    pair_up(&mut tx, None, author.at).await?;
     tx.commit().await?;
     Ok(id)
 }
@@ -147,30 +148,60 @@ pub async fn update_manual_transaction(
     )
     .execute(&mut *tx)
     .await?;
-    // Its transfer is written afresh. A manual row's transfer has only this leg until the other
-    // account syncs, which milestone 2's later work fills in *(agent)*.
-    sqlx::query!(
-        "DELETE FROM transfers WHERE from_txn_id = ?1 OR to_txn_id = ?1",
-        id
-    )
-    .execute(&mut *tx)
-    .await?;
+    // Its transfer is written afresh, and finds the leg it had again if they still match.
+    // A typed transfer turned into a category isn't suggested again; a candidate still is.
+    let taken_back =
+        typed_transfer(&mut tx, id).await? && matches!(entry.lands, Lands::Category(_));
+    crate::transfers::unpair(&mut tx, id).await?;
     write_transfer(&mut tx, id, entry, author).await?;
+    pair_up(&mut tx, taken_back.then_some(id), author.at).await?;
     tx.commit().await?;
     Ok(())
 }
 
-/// Deletes manual row `id`, with its tags and its transfer.
+/// Whether manual row `id` was entered as **Transfer to…**.
+async fn typed_transfer(tx: &mut sqlx::SqliteConnection, id: i64) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM transfers WHERE matched_by = 'manual'
+             AND (from_txn_id = ?1 OR to_txn_id = ?1)) AS "typed!: bool""#,
+        id
+    )
+    .fetch_one(tx)
+    .await
+}
+
+/// Fills the missing leg of a transfer just written, and runs the pipeline over the row a pair that
+/// came apart left. That row isn't paired with `not_a_leg` again.
+async fn pair_up(
+    tx: &mut sqlx::SqliteConnection,
+    not_a_leg: Option<i64>,
+    now: jiff::Timestamp,
+) -> Result<(), Error> {
+    let today = crate::pipeline::today(tx, now).await?;
+    crate::pipeline::run_without(tx, today, not_a_leg).await?;
+    Ok(())
+}
+
+/// Deletes manual row `id` at `now`, with its tags and its transfer.
 ///
 /// # Errors
 /// [`ManualError::NotFound`], [`ManualError::NotManual`] as [`update_manual_transaction`], or if
 /// the database fails; nothing is deleted then.
-pub async fn delete_manual_transaction(pool: &SqlitePool, id: i64) -> Result<(), ManualError> {
+pub async fn delete_manual_transaction(
+    pool: &SqlitePool,
+    id: i64,
+    now: jiff::Timestamp,
+) -> Result<(), ManualError> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     check_editable(&mut tx, id).await?;
-    // Tags and the transfer go with it (ON DELETE CASCADE); a bank row flagged as maybe this one
-    // isn't any more.
+    // The Transfer to… it made was this entry's word alone, so it goes and lets its other leg go.
+    if typed_transfer(&mut tx, id).await? {
+        crate::transfers::unpair(&mut tx, id).await?;
+    }
+    // Tags go with it (ON DELETE CASCADE); a bank row flagged as maybe this
+    // one isn't any more.
     crate::synced_rows::remove(&mut tx, id).await?;
+    pair_up(&mut tx, None, now).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -594,12 +625,12 @@ mod tests {
                 Err(ManualError::NotManual)
             ));
             assert!(matches!(
-                delete_manual_transaction(&pool, id).await,
+                delete_manual_transaction(&pool, id, author().at).await,
                 Err(ManualError::NotManual)
             ));
         }
         assert!(matches!(
-            delete_manual_transaction(&pool, 99).await,
+            delete_manual_transaction(&pool, 99, author().at).await,
             Err(ManualError::NotFound)
         ));
     }
@@ -610,7 +641,9 @@ mod tests {
         let id = add_manual_transaction(&pool, &entry(Lands::TransferWith(2)), &author())
             .await
             .unwrap();
-        delete_manual_transaction(&pool, id).await.unwrap();
+        delete_manual_transaction(&pool, id, author().at)
+            .await
+            .unwrap();
         assert_eq!(crate::transaction(&pool, id).await.unwrap(), None);
         let left: (i64, i64) = sqlx::query_as(
             "SELECT (SELECT count(*) FROM transfers), (SELECT count(*) FROM transaction_tags)",

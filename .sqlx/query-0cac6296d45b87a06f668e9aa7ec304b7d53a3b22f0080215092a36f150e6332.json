@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT t.id AS \"id!: i64\", max(t.date < date(b.imported_at, '-90 days')) AS \"old!: bool\"\n           FROM import_batch_rows ib\n           JOIN import_batches b ON b.id = ib.batch_id AND b.undone_at IS NULL\n           JOIN transactions t ON t.id = ib.transaction_id\n           WHERE ib.source_disposition IN ('uncategorized', 'transfer')\n             AND t.category_id IS NULL AND t.categorized_by IS NULL\n             AND t.categorization_reason IS NULL\n             AND t.id IN (SELECT id FROM v_possible_legs)\n           GROUP BY t.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "old!: bool",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "0cac6296d45b87a06f668e9aa7ec304b7d53a3b22f0080215092a36f150e6332"
+}

@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT category_id IS NOT NULL AS \"categorized!: bool\" FROM transactions WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "categorized!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ed4a8b6ee43c83c4db1394d2cf069859d6aa94e651461dc58d25e8ab2fc07a92"
+}

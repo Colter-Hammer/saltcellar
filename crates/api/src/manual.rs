@@ -198,7 +198,7 @@ pub async fn delete(
     Extension(current): Extension<Current>,
     Id(id): Id,
 ) -> Result<StatusCode, ApiError> {
-    match db::delete_manual_transaction(&state.pool, id).await {
+    match db::delete_manual_transaction(&state.pool, id, state.now()).await {
         Err(db::ManualError::NotManual) => {}
         other => {
             other.map_err(refused)?;

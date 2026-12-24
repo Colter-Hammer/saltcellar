@@ -85,7 +85,7 @@ const MATCHED: &str = "(SELECT transaction_id FROM import_batch_rows
 /// Undoes a batch in one database transaction: deletes the rows it inserted with their split
 /// lines, tags and transfers, restores `prior_fields` on the rows it matched (except what a person
 /// set since), clears the bank categories it set, deletes the accounts it created that have no rows
-/// left and the tags its rows used that nothing else uses *(agent for tags)*, and marks it undone.
+/// left and that no transfer a person made names and the tags its rows used that nothing else uses *(agent for tags)*, and marks it undone.
 /// Categories stay. A payee its rows used goes only if nothing uses it now, this batch (or one
 /// already undone) made it, and the household hasn't changed it since.
 /// Rows sync has adopted since (`source = 'provider'`) stay, as the bank's own.
@@ -132,11 +132,21 @@ pub async fn undo_import(
 
     // The payees and tags its rows used, new and matched, before the matched ones get theirs back.
     let used = Used::of(&mut tx, batch_id).await?;
+    // First, so a matched row whose other leg goes gets its category back below.
+    let legs: Vec<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT from_txn_id FROM transfers WHERE from_txn_id IN {INSERTED}
+         UNION SELECT to_txn_id FROM transfers WHERE to_txn_id IN {INSERTED}"
+    )))
+    .bind(batch_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    for leg in legs {
+        crate::transfers::leg_undone(&mut tx, leg).await?;
+    }
     restore_matched(&mut tx, batch_id).await?;
     clear_bank_categories(&mut tx, batch_id).await?;
 
     for statement in [
-        "DELETE FROM transfers WHERE from_txn_id IN {INSERTED} OR to_txn_id IN {INSERTED}",
         "UPDATE transactions SET possible_duplicate_of = NULL WHERE possible_duplicate_of IN {INSERTED}",
         "DELETE FROM transaction_splits WHERE transaction_id IN {INSERTED}",
         "DELETE FROM transaction_tags WHERE transaction_id IN {INSERTED}",
@@ -163,7 +173,9 @@ pub async fn undo_import(
     sqlx::query!(
         "UPDATE connection_accounts SET decision = 'pending', account_id = NULL
          WHERE account_id IN (SELECT id FROM accounts WHERE created_by_batch_id = ?
-           AND NOT EXISTS (SELECT 1 FROM transactions WHERE account_id = accounts.id))",
+           AND NOT EXISTS (SELECT 1 FROM transactions WHERE account_id = accounts.id)
+           AND NOT EXISTS (SELECT 1 FROM transfers
+                           WHERE accounts.id IN (from_account_id, to_account_id)))",
         batch_id
     )
     .execute(&mut *tx)
@@ -171,7 +183,9 @@ pub async fn undo_import(
     // Its snapshots go with the accounts (ON DELETE CASCADE).
     let accounts_deleted = sqlx::query!(
         "DELETE FROM accounts WHERE created_by_batch_id = ?
-           AND NOT EXISTS (SELECT 1 FROM transactions WHERE account_id = accounts.id)",
+           AND NOT EXISTS (SELECT 1 FROM transactions WHERE account_id = accounts.id)
+           AND NOT EXISTS (SELECT 1 FROM transfers
+                           WHERE accounts.id IN (from_account_id, to_account_id))",
         batch_id
     )
     .execute(&mut *tx)
@@ -179,6 +193,7 @@ pub async fn undo_import(
     .rows_affected();
     used.delete_unused(&mut tx, batch_id).await?;
 
+    let today = crate::pipeline::today(&mut tx, at).await?;
     let at = stamp(at);
     sqlx::query!(
         "UPDATE import_batches SET undone_at = ? WHERE id = ?",
@@ -187,6 +202,8 @@ pub async fn undo_import(
     )
     .execute(&mut *tx)
     .await?;
+    // The legs left over from pairs with its rows.
+    crate::pipeline::run(&mut tx, today).await?;
     tx.commit().await?;
     Ok(Undone {
         rows_deleted,
@@ -197,7 +214,7 @@ pub async fn undo_import(
 /// The rows the batch matched get back what it filled: their category and how and why it was
 /// set, notes and payee, without the split lines and tags it added. What a person set stays
 /// *(agent)*: a payee, memo or tags flagged as edited, and a category (with its split lines) that
-/// is `categorized_by = 'user'`. One set before the import was never filled over, so keeping it
+/// is `categorized_by = 'user'`; so does being a transfer leg, which has none. One set before the import was never filled over, so keeping it
 /// changes nothing.
 async fn restore_matched(
     tx: &mut sqlx::SqliteConnection,
@@ -224,18 +241,18 @@ async fn restore_matched(
     )
     .execute(&mut *tx)
     .await?;
-    sqlx::query(
+    sqlx::query(sqlx::AssertSqlSafe(
         "UPDATE transactions SET
-           category_id = CASE WHEN transactions.categorized_by IS 'user'
+           category_id = CASE WHEN transactions.categorized_by IS 'user' OR {LEG}
              THEN transactions.category_id
              ELSE json_extract(ib.prior_fields, '$.category_id') END,
-           categorized_by = CASE WHEN transactions.categorized_by IS 'user'
+           categorized_by = CASE WHEN transactions.categorized_by IS 'user' OR {LEG}
              THEN transactions.categorized_by
              ELSE json_extract(ib.prior_fields, '$.categorized_by') END,
-           categorization_reason = CASE WHEN transactions.categorized_by IS 'user'
+           categorization_reason = CASE WHEN transactions.categorized_by IS 'user' OR {LEG}
              THEN transactions.categorization_reason
              ELSE json_extract(ib.prior_fields, '$.categorization_reason') END,
-           review_quiet = CASE WHEN transactions.categorized_by IS 'user'
+           review_quiet = CASE WHEN transactions.categorized_by IS 'user' OR {LEG}
              THEN transactions.review_quiet
              ELSE coalesce(json_extract(ib.prior_fields, '$.review_quiet'),
                transactions.review_quiet) END,
@@ -245,8 +262,13 @@ async fn restore_matched(
              ELSE json_extract(ib.prior_fields, '$.payee_id') END
          FROM import_batch_rows ib
          WHERE ib.batch_id = ?1 AND ib.transaction_id = transactions.id
-           AND ib.outcome = 'matched' AND ib.prior_fields IS NOT NULL",
-    )
+           AND ib.outcome = 'matched' AND ib.prior_fields IS NOT NULL"
+            .replace(
+                "{LEG}",
+                "EXISTS (SELECT 1 FROM transfers tr WHERE tr.from_txn_id = transactions.id
+                   OR tr.to_txn_id = transactions.id)",
+            ),
+    ))
     .bind(batch_id)
     .execute(&mut *tx)
     .await?;

@@ -107,7 +107,12 @@ async fn undoing_restores_whether_a_matched_leftover_was_quiet() {
             .execute(&pool)
             .await
             .unwrap();
-        assert_eq!(crate::categorize_leftovers(&pool).await.unwrap(), 1);
+        assert_eq!(
+            crate::categorize_leftovers(&pool, "2026-10-30T12:00:00Z".parse().unwrap())
+                .await
+                .unwrap(),
+            1
+        );
         let state = "SELECT review_quiet, categorization_reason FROM transactions WHERE id = ?";
         let (quiet, reason): (bool, Option<String>) = sqlx::query_as(state)
             .bind(txn)

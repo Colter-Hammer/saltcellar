@@ -322,6 +322,8 @@ pub(crate) async fn rows(
                OR t.id IN (SELECT transaction_id FROM transaction_tags WHERE tag_id = ?12))
              AND (NOT ?13 OR (t.category_id IS NULL
                AND t.id NOT IN (SELECT transaction_id FROM transaction_splits)
+               AND NOT EXISTS (SELECT 1 FROM transfers tr
+                               WHERE tr.from_txn_id = t.id OR tr.to_txn_id = t.id)
                AND t.id IN (SELECT ib.transaction_id FROM import_batch_rows ib
                               JOIN import_batches b ON b.id = ib.batch_id
                             WHERE b.undone_at IS NULL AND ib.source_disposition = 'undecided'

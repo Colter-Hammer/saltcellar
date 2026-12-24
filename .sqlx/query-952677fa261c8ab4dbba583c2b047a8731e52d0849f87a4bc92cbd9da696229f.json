@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO transactions\n           (account_id, date, amount_minor, status, payee_id, raw_description, source,\n            external_id, dedupe_key, last_seen_at, sync_flag, possible_duplicate_of, needs_pipeline)\n         VALUES (?, ?, ?, ?, ?, ?, 'provider', ?, ?, ?, ?, ?, 1)\n         RETURNING id AS \"id!: i64\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 11
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "952677fa261c8ab4dbba583c2b047a8731e52d0849f87a4bc92cbd9da696229f"
+}

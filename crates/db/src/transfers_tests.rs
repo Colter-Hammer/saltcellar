@@ -1,0 +1,910 @@
+use std::collections::BTreeSet;
+
+use domain::csv_import::FileRow;
+use domain::feed::SyncedRow;
+use domain::manual::{Entry, Lands};
+use jiff::Timestamp;
+
+use super::*;
+use crate::tests::migrated;
+use crate::{
+    Author, CsvCommit, Resolution, SqlitePool, SyncTrigger, add_manual_transaction,
+    apply_synced_rows, apply_synced_rows_in_run, categorize_leftovers, commit_csv_import,
+    delete_bank_row, delete_manual_transaction, dropped_rows, pipeline_due, resolve_sync_flag,
+    restore_dropped, review_count, run_pipeline, set_category, start_sync_run, undo_import,
+    update_manual_transaction,
+};
+
+const CHECKING: i64 = 1;
+const CARD: i64 = 2;
+const SAVINGS: i64 = 3;
+
+fn date(text: &str) -> Date {
+    let d: jiff::civil::Date = text.parse().unwrap();
+    Date::from_ymd(d.year(), d.month(), d.day()).unwrap()
+}
+
+fn at(text: &str) -> Timestamp {
+    text.parse().unwrap()
+}
+
+fn now() -> Timestamp {
+    at("2026-10-21T09:00:00Z")
+}
+
+async fn exec(pool: &SqlitePool, sql: &'static str) {
+    sqlx::raw_sql(sql).execute(pool).await.unwrap();
+}
+
+/// Three budgeted accounts, a login, two categories and Demo Shop, whose history is Groceries.
+async fn ledger() -> (tempfile::TempDir, SqlitePool) {
+    let (dir, pool) = migrated().await;
+    exec(
+        &pool,
+        "INSERT INTO users (id, username, display_name, password_hash)
+           VALUES (1, 'alex', 'Alex', 'x');
+         INSERT INTO accounts (id, name, type, role) VALUES
+           (1, 'Checking 0011', 'checking', 'budgeted'), (2, 'Card 0022', 'credit_card', 'budgeted'),
+           (3, 'Savings 0033', 'savings', 'budgeted');
+         INSERT INTO category_groups (id, name) VALUES (1, 'Food');
+         INSERT INTO categories (id, group_id, name) VALUES (1, 1, 'Groceries'), (2, 1, 'Other');
+         INSERT INTO payees (id, name) VALUES (1, 'Demo Shop');
+         INSERT INTO transactions (account_id, date, amount_minor, payee_id, raw_description,
+             category_id, categorized_by, source, dedupe_key)
+           VALUES (1, '2026-01-01', -1, 1, 'DEMO SHOP', 1, 'user', 'import', 'past');",
+    )
+    .await;
+    (dir, pool)
+}
+
+fn row(id: &str, day: &str, amount: i64, text: &str) -> SyncedRow {
+    SyncedRow {
+        external_id: id.to_owned(),
+        date: date(day),
+        amount: Money::from_minor(amount),
+        pending: false,
+        raw_description: text.to_uppercase(),
+        payee_text: text.to_owned(),
+    }
+}
+
+fn pending(row: SyncedRow) -> SyncedRow {
+    SyncedRow {
+        pending: true,
+        ..row
+    }
+}
+
+/// A sync of one account.
+async fn sync(pool: &SqlitePool, account: i64, rows: &[SyncedRow]) {
+    apply_synced_rows(pool, account, rows, date("2026-09-20"), now())
+        .await
+        .unwrap();
+}
+
+/// One run over several accounts.
+async fn sync_all(pool: &SqlitePool, accounts: &[(i64, Vec<SyncedRow>)]) {
+    exec(
+        pool,
+        "INSERT OR IGNORE INTO connections (id, provider, label, secret_encrypted)
+         VALUES (1, 'simplefin', 'Demo', x'00')",
+    )
+    .await;
+    let run = start_sync_run(pool, 1, SyncTrigger::Manual, now())
+        .await
+        .unwrap();
+    for (account, rows) in accounts {
+        apply_synced_rows_in_run(pool, run, *account, rows, date("2026-09-20"), now())
+            .await
+            .unwrap();
+    }
+    run_pipeline(pool, now()).await.unwrap();
+}
+
+/// `(from, to, state, mismatch)` of every transfer, its legs by bank id.
+async fn transfers(pool: &SqlitePool) -> Vec<(Option<String>, Option<String>, String, bool)> {
+    sqlx::query_as(
+        "SELECT f.external_id, t.external_id, tr.state, tr.mismatch_flag
+         FROM transfers tr LEFT JOIN transactions f ON f.id = tr.from_txn_id
+           LEFT JOIN transactions t ON t.id = tr.to_txn_id ORDER BY tr.id",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+fn pair(from: &str, to: &str, state: &str) -> (Option<String>, Option<String>, String, bool) {
+    (
+        Some(from.to_owned()),
+        Some(to.to_owned()),
+        state.to_owned(),
+        false,
+    )
+}
+
+/// `(category, categorized_by, awaiting_transfer_until)` of the row with bank id `id`.
+async fn filed(pool: &SqlitePool, id: &str) -> (Option<i64>, Option<String>, Option<String>) {
+    sqlx::query_as(
+        "SELECT category_id, categorized_by, awaiting_transfer_until
+         FROM transactions WHERE external_id = ?",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+async fn id_of(pool: &SqlitePool, id: &str) -> i64 {
+    sqlx::query_scalar("SELECT id FROM transactions WHERE external_id = ?")
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// What counts as spending or income, besides the one past row.
+async fn counted(pool: &SqlitePool) -> Vec<(Option<i64>, i64)> {
+    sqlx::query_as(
+        "SELECT category_id, amount_minor FROM v_category_lines
+         WHERE date > '2026-01-01' ORDER BY amount_minor",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+fn leg() -> (Option<i64>, Option<String>, Option<String>) {
+    (None, Some("transfer".to_owned()), None)
+}
+
+const NONE: (Option<i64>, Option<String>, Option<String>) = (None, None, None);
+
+fn payment() -> [(i64, Vec<SyncedRow>); 2] {
+    [
+        (
+            CHECKING,
+            vec![row("out", "2026-10-20", -900, "Demo Crcardpmt")],
+        ),
+        (
+            CARD,
+            vec![row("in", "2026-10-19", 900, "Payment Thank You")],
+        ),
+    ]
+}
+
+#[tokio::test]
+async fn a_strong_pair_is_confirmed_and_stays_out_of_review_and_spending() {
+    let (_dir, pool) = ledger().await;
+    sync_all(&pool, &payment()).await;
+    assert_eq!(transfers(&pool).await, [pair("out", "in", "confirmed")]);
+    let by: (String, i64, i64) =
+        sqlx::query_as("SELECT matched_by, from_account_id, to_account_id FROM transfers")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(by, ("auto".to_owned(), CHECKING, CARD));
+    assert_eq!(filed(&pool, "out").await, leg());
+    assert_eq!(filed(&pool, "in").await, leg());
+    assert_eq!(review_count(&pool).await.unwrap(), 0);
+    assert_eq!(counted(&pool).await, []);
+}
+
+#[tokio::test]
+async fn a_leg_that_waited_or_was_auto_categorized_pairs_when_its_partner_comes() {
+    let (_dir, pool) = ledger().await;
+    let [(_, mut out), (_, into)] = payment();
+    out.push(row("shop", "2026-10-20", -500, "Demo Shop"));
+    sync(&pool, CHECKING, &out).await;
+    // Alone, the payment waits; the shop is categorized from its payee's history.
+    assert_eq!(
+        filed(&pool, "out").await,
+        (None, None, Some("2026-10-25".to_owned()))
+    );
+    assert_eq!(
+        filed(&pool, "shop").await,
+        (Some(1), Some("history".to_owned()), None)
+    );
+    assert_eq!(review_count(&pool).await.unwrap(), 0);
+    assert_eq!(counted(&pool).await, [(None, -900), (Some(1), -500)]);
+
+    sync(&pool, CARD, &into).await;
+    sync(
+        &pool,
+        SAVINGS,
+        &[row("save", "2026-10-20", 500, "Transfer")],
+    )
+    .await;
+    assert_eq!(
+        transfers(&pool).await,
+        [
+            pair("out", "in", "confirmed"),
+            pair("shop", "save", "confirmed")
+        ]
+    );
+    for id in ["out", "in", "shop", "save"] {
+        assert_eq!(filed(&pool, id).await, leg(), "{id}");
+    }
+}
+
+#[tokio::test]
+async fn rivals_in_one_run_make_a_pair_weak_whichever_account_comes_first() {
+    for savings_first in [false, true] {
+        let (_dir, pool) = ledger().await;
+        let mut accounts = payment().to_vec();
+        let rival = (SAVINGS, vec![row("rival", "2026-10-20", 900, "Deposit")]);
+        accounts.insert(if savings_first { 0 } else { 2 }, rival);
+        sync_all(&pool, &accounts).await;
+        let found = transfers(&pool).await;
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].2, "suggested", "{savings_first}");
+    }
+}
+
+#[tokio::test]
+async fn a_weak_pair_stays_out_of_review_and_uncategorized() {
+    let (_dir, pool) = ledger().await;
+    sync_all(
+        &pool,
+        &[
+            (CHECKING, vec![row("out", "2026-10-20", -500, "Demo Shop")]),
+            (SAVINGS, vec![row("in", "2026-10-20", 500, "Deposit")]),
+        ],
+    )
+    .await;
+    assert_eq!(transfers(&pool).await, [pair("out", "in", "suggested")]);
+    assert_eq!(filed(&pool, "out").await, NONE);
+    assert_eq!(filed(&pool, "in").await, NONE);
+    assert_eq!(review_count(&pool).await.unwrap(), 0);
+    assert_eq!(counted(&pool).await, []);
+}
+
+#[tokio::test]
+async fn a_pending_leg_keeps_its_pair_when_it_posts() {
+    let (_dir, pool) = ledger().await;
+    let [(_, out), into] = payment();
+    let out = out[0].clone();
+    sync_all(&pool, &[(CHECKING, vec![pending(out.clone())]), into]).await;
+    assert_eq!(transfers(&pool).await, [pair("out", "in", "confirmed")]);
+    let id = id_of(&pool, "out").await;
+
+    let posted = SyncedRow {
+        external_id: "posted".to_owned(),
+        ..out
+    };
+    sync(&pool, CHECKING, &[posted]).await;
+    assert_eq!(id_of(&pool, "posted").await, id);
+    assert_eq!(transfers(&pool).await, [pair("posted", "in", "confirmed")]);
+    assert_eq!(filed(&pool, "posted").await, leg());
+}
+
+#[tokio::test]
+async fn a_vanished_pending_leg_takes_the_pair_with_it_and_the_other_leg_waits_again() {
+    let (_dir, pool) = ledger().await;
+    let [(_, out), into] = payment();
+    sync_all(&pool, &[(CHECKING, vec![pending(out[0].clone())]), into]).await;
+    sync(&pool, CHECKING, &[]).await;
+    assert_eq!(transfers(&pool).await.len(), 1);
+    sync(&pool, CHECKING, &[]).await;
+    assert_eq!(transfers(&pool).await, []);
+    assert_eq!(
+        filed(&pool, "in").await,
+        (None, None, Some("2026-10-24".to_owned()))
+    );
+}
+
+#[tokio::test]
+async fn a_changed_amount_unpairs_an_automatic_pair_and_flags_a_confirmed_one() {
+    for confirmed in [false, true] {
+        let (_dir, pool) = ledger().await;
+        sync_all(&pool, &payment()).await;
+        if confirmed {
+            exec(&pool, "UPDATE transfers SET confirmed_by = 1").await;
+        }
+        sync(
+            &pool,
+            CHECKING,
+            &[row("out", "2026-10-20", -950, "Transfer")],
+        )
+        .await;
+        if confirmed {
+            let mut flagged = pair("out", "in", "confirmed");
+            flagged.3 = true;
+            assert_eq!(transfers(&pool).await, [flagged]);
+        } else {
+            assert_eq!(transfers(&pool).await, []);
+            assert_eq!(
+                filed(&pool, "out").await,
+                (None, None, Some("2026-10-25".to_owned()))
+            );
+            assert_eq!(
+                filed(&pool, "in").await,
+                (None, None, Some("2026-10-24".to_owned()))
+            );
+        }
+        // The amount goes back: they pair again, and the flag goes.
+        sync(
+            &pool,
+            CHECKING,
+            &[row("out", "2026-10-20", -900, "Transfer")],
+        )
+        .await;
+        assert_eq!(transfers(&pool).await, [pair("out", "in", "confirmed")]);
+    }
+}
+
+#[tokio::test]
+async fn a_confirmed_pair_whose_leg_is_deleted_is_kept_and_flagged() {
+    let (_dir, pool) = ledger().await;
+    sync_all(&pool, &payment()).await;
+    exec(&pool, "UPDATE transfers SET confirmed_by = 1").await;
+    let out = id_of(&pool, "out").await;
+    delete_bank_row(&pool, out, 1, now()).await.unwrap();
+    assert_eq!(
+        transfers(&pool).await,
+        [(None, Some("in".to_owned()), "confirmed".to_owned(), true)]
+    );
+    assert_eq!(filed(&pool, "in").await, leg());
+    // Only a transfer a person typed in takes another row that fits.
+    let shop = row("shop", "2026-10-20", -900, "Demo Shop");
+    sync(&pool, CHECKING, &[shop]).await;
+    assert_eq!(
+        filed(&pool, "shop").await,
+        (Some(1), Some("history".to_owned()), None)
+    );
+}
+
+#[tokio::test]
+async fn deleting_a_leg_of_an_automatic_pair_sends_the_other_through_the_pipeline() {
+    let (_dir, pool) = ledger().await;
+    sync(
+        &pool,
+        CHECKING,
+        &[row("out", "2026-10-20", -500, "Demo Shop")],
+    )
+    .await;
+    sync(&pool, SAVINGS, &[row("in", "2026-10-20", 500, "Transfer")]).await;
+    let gone = id_of(&pool, "in").await;
+    delete_bank_row(&pool, gone, 1, now()).await.unwrap();
+    assert_eq!(transfers(&pool).await, []);
+    assert_eq!(
+        filed(&pool, "out").await,
+        (Some(1), Some("history".to_owned()), None)
+    );
+}
+
+#[tokio::test]
+async fn a_lone_legs_wait_ends_with_its_last_day_and_the_pipeline_takes_it() {
+    let (_dir, pool) = ledger().await;
+    sync(
+        &pool,
+        CHECKING,
+        &[row("out", "2026-10-20", -500, "Transfer")],
+    )
+    .await;
+    let last_day = at("2026-10-25T23:00:00Z");
+    assert!(!pipeline_due(&pool, last_day).await.unwrap());
+    run_pipeline(&pool, last_day).await.unwrap();
+    assert_eq!(review_count(&pool).await.unwrap(), 0);
+
+    let after = at("2026-10-26T01:00:00Z");
+    assert!(pipeline_due(&pool, after).await.unwrap());
+    run_pipeline(&pool, after).await.unwrap();
+    assert_eq!(filed(&pool, "out").await, NONE);
+    assert_eq!(review_count(&pool).await.unwrap(), 1);
+    assert!(!pipeline_due(&pool, after).await.unwrap());
+}
+
+#[tokio::test]
+async fn a_row_a_person_categorized_is_never_a_leg() {
+    let (_dir, pool) = ledger().await;
+    let [out, into] = payment();
+    sync_all(&pool, &[out]).await;
+    let decision = crate::Decision {
+        category_id: 2,
+        user_id: 1,
+        display_name: "Alex",
+        at: now(),
+    };
+    set_category(&pool, id_of(&pool, "out").await, &decision)
+        .await
+        .unwrap();
+    sync_all(&pool, &[into]).await;
+    assert_eq!(transfers(&pool).await, []);
+    let (category, by, _) = filed(&pool, "out").await;
+    assert_eq!((category, by.as_deref()), (Some(2), Some("user")));
+}
+
+fn entry(lands: Lands) -> Entry {
+    Entry {
+        account_id: CHECKING,
+        date: date("2026-10-20"),
+        amount: Money::from_minor(-900),
+        payee: Some("Demo Transfer".to_owned()),
+        memo: None,
+        tags: Vec::new(),
+        lands,
+    }
+}
+
+fn author() -> Author<'static> {
+    Author {
+        user_id: 1,
+        display_name: "Alex",
+        at: now(),
+    }
+}
+
+#[tokio::test]
+async fn a_manual_row_is_only_a_candidate_and_keeps_its_category() {
+    let (_dir, pool) = ledger().await;
+    let id = add_manual_transaction(&pool, &entry(Lands::Category(2)), &author())
+        .await
+        .unwrap();
+    sync(&pool, CARD, &payment()[1].1).await;
+    let found: Vec<(i64, String)> = sqlx::query_as("SELECT from_txn_id, state FROM transfers")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(found, [(id, "suggested".to_owned())]);
+    let kept: (Option<i64>, String) =
+        sqlx::query_as("SELECT category_id, categorized_by FROM transactions WHERE id = ?")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(kept, (Some(2), "user".to_owned()));
+    assert_eq!(counted(&pool).await, []);
+}
+
+#[tokio::test]
+async fn a_manual_transfers_other_leg_fills_in_whichever_comes_first() {
+    for synced_first in [false, true] {
+        let (_dir, pool) = ledger().await;
+        let into = payment()[1].1.clone();
+        if synced_first {
+            sync(&pool, CARD, &into).await;
+        }
+        let id = add_manual_transaction(&pool, &entry(Lands::TransferWith(CARD)), &author())
+            .await
+            .unwrap();
+        if !synced_first {
+            sync(&pool, CARD, &into).await;
+        }
+        let into = id_of(&pool, "in").await;
+        let legs = || async {
+            sqlx::query_as::<_, (i64, Option<i64>, String)>(
+                "SELECT from_txn_id, to_txn_id, matched_by FROM transfers",
+            )
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+        };
+        let filled = [(id, Some(into), "manual".to_owned())];
+        assert_eq!(legs().await, filled, "{synced_first}");
+        assert_eq!(filed(&pool, "in").await, leg());
+
+        // An edit that still matches keeps the other leg; another account lets it go.
+        let memo = Entry {
+            memo: Some("Card".to_owned()),
+            ..entry(Lands::TransferWith(CARD))
+        };
+        update_manual_transaction(&pool, id, &memo, &author())
+            .await
+            .unwrap();
+        assert_eq!(legs().await, filled, "{synced_first}");
+        update_manual_transaction(&pool, id, &entry(Lands::TransferWith(SAVINGS)), &author())
+            .await
+            .unwrap();
+        assert_eq!(legs().await, [(id, None, "manual".to_owned())]);
+        assert_eq!(filed(&pool, "in").await.1, None);
+    }
+}
+
+/// Checking's `out` and `dup`, the same payment sent twice, `dup` flagged a possible duplicate, and
+/// the card's `in`. `leg` is the one of the two paired with `in`.
+async fn duplicated(leg: &str) -> (tempfile::TempDir, SqlitePool) {
+    let (dir, pool) = ledger().await;
+    exec(
+        &pool,
+        "INSERT INTO transactions (id, account_id, date, amount_minor, raw_description, source,
+             external_id, dedupe_key, sync_flag, possible_duplicate_of)
+           VALUES (11, 1, '2026-10-20', -900, 'PMT', 'provider', 'out', 'a', NULL, NULL),
+                  (12, 1, '2026-10-20', -900, 'PMT', 'provider', 'dup', 'b', 'possible_duplicate', 11),
+                  (13, 2, '2026-10-20', 900, 'PMT', 'provider', 'in', 'c', NULL, NULL);",
+    )
+    .await;
+    let mut conn = pool.acquire().await.unwrap();
+    let from = if leg == "out" { 11 } else { 12 };
+    write_pair(&mut conn, Pair { from, to: 13 }, true)
+        .await
+        .unwrap();
+    drop(conn);
+    (dir, pool)
+}
+
+async fn merge(pool: &SqlitePool) {
+    resolve_sync_flag(pool, 12, Resolution::Merge, 1, now())
+        .await
+        .unwrap();
+}
+
+/// A person's category on the row with id `id`.
+async fn categorized(pool: &SqlitePool, id: i64, by: &str) {
+    sqlx::query("UPDATE transactions SET category_id = 2, categorized_by = ? WHERE id = ?")
+        .bind(by)
+        .bind(id)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_merge_never_leaves_a_transfer_leg_with_a_category() {
+    // The app's pair gives way to what a person decided on the older row; its partner waits again.
+    let (_dir, pool) = duplicated("dup").await;
+    categorized(&pool, 11, "user").await;
+    merge(&pool).await;
+    assert_eq!(transfers(&pool).await, []);
+    assert_eq!(
+        filed(&pool, "dup").await,
+        (Some(2), Some("user".to_owned()), None)
+    );
+    assert_eq!(
+        filed(&pool, "in").await,
+        (None, None, Some("2026-10-25".to_owned()))
+    );
+
+    // An Actual category doesn't undo it, nor does a person's undo a pair a person confirmed.
+    for (by, confirmed) in [("import", false), ("user", true)] {
+        let (_dir, pool) = duplicated("dup").await;
+        categorized(&pool, 11, by).await;
+        if confirmed {
+            exec(&pool, "UPDATE transfers SET confirmed_by = 1").await;
+        }
+        merge(&pool).await;
+        assert_eq!(
+            transfers(&pool).await,
+            [pair("dup", "in", "confirmed")],
+            "{by}"
+        );
+        assert_eq!(filed(&pool, "dup").await, leg(), "{by}");
+    }
+
+    // The older row's pair moves, but not onto a row with a person's category.
+    let (_dir, pool) = duplicated("out").await;
+    merge(&pool).await;
+    assert_eq!(transfers(&pool).await, [pair("dup", "in", "confirmed")]);
+    assert_eq!(filed(&pool, "dup").await, leg());
+    let (_dir, pool) = duplicated("out").await;
+    categorized(&pool, 12, "user").await;
+    merge(&pool).await;
+    assert_eq!(transfers(&pool).await, []);
+    assert_eq!(
+        filed(&pool, "dup").await,
+        (Some(2), Some("user".to_owned()), None)
+    );
+}
+
+fn file(rows: &[(&str, i64, &str)]) -> Vec<FileRow> {
+    rows.iter()
+        .enumerate()
+        .map(|(n, (day, amount, text))| FileRow {
+            row: n + 2,
+            date: date(day),
+            post_date: None,
+            amount: Money::from_minor(*amount),
+            description: (*text).to_owned(),
+            category: None,
+            memo: None,
+            import_ref: format!("ref-{n}"),
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_file_row_pairs_with_a_synced_one_and_undoing_the_file_lets_it_go() {
+    let (_dir, pool) = ledger().await;
+    sync(
+        &pool,
+        CHECKING,
+        &[row("out", "2026-10-20", -500, "Demo Shop")],
+    )
+    .await;
+    let batch = commit_csv_import(
+        &pool,
+        CsvCommit {
+            account_id: CARD,
+            file_name: "demo.csv",
+            header_signature: "sig",
+            config: "{}",
+            rows: file(&[("2026-10-20", 500, "PAYMENT THANK YOU")]),
+            keep: &BTreeSet::new(),
+            unreadable: 0,
+            imported_by: 1,
+            today: date("2026-10-21"),
+        },
+    )
+    .await
+    .unwrap()
+    .batch_id;
+    assert_eq!(transfers(&pool).await.len(), 1);
+    assert_eq!(filed(&pool, "out").await, leg());
+
+    undo_import(&pool, batch, false, now()).await.unwrap();
+    assert_eq!(transfers(&pool).await, []);
+    assert_eq!(
+        filed(&pool, "out").await,
+        (Some(1), Some("history".to_owned()), None)
+    );
+}
+
+#[tokio::test]
+async fn a_row_actual_marked_transfer_pairs_on_its_mark_and_alone_stays_in_review() {
+    let (_dir, pool) = ledger().await;
+    exec(
+        &pool,
+        "INSERT INTO import_batches (id, format, file_name, added, matched, skipped, imported_at)
+           VALUES (1, 'actual', 'fake.zip', 3, 0, 0, '2026-10-21T09:00:00.000Z');
+         INSERT INTO transactions (id, account_id, date, amount_minor, payee_id, raw_description,
+             source, external_id, dedupe_key)
+           VALUES (21, 1, '2026-10-10', -700, 1, 'DEMO', 'import', 'marked', 'a'),
+                  (22, 2, '2026-10-10', 700, 1, 'DEMO', 'import', 'other', 'b'),
+                  (23, 1, '2026-10-10', -800, 1, 'DEMO SHOP', 'import', 'alone', 'c');
+         INSERT INTO import_batch_rows
+             (batch_id, transaction_id, outcome, import_ref, source_disposition)
+           VALUES (1, 21, 'inserted', 'a', 'transfer'), (1, 22, 'inserted', 'b', 'uncategorized'),
+                  (1, 23, 'inserted', 'c', 'transfer');",
+    )
+    .await;
+    assert_eq!(categorize_leftovers(&pool, now()).await.unwrap(), 3);
+    assert_eq!(
+        transfers(&pool).await,
+        [pair("marked", "other", "confirmed")]
+    );
+    // Its payee's history doesn't categorize it: the household marked it a transfer.
+    assert_eq!(filed(&pool, "alone").await, NONE);
+    assert_eq!(review_count(&pool).await.unwrap(), 1);
+    assert_eq!(categorize_leftovers(&pool, now()).await.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn a_dropped_leg_restored_is_detected_again() {
+    let (_dir, pool) = ledger().await;
+    let [(_, out), into] = payment();
+    sync_all(&pool, &[(CHECKING, vec![pending(out[0].clone())]), into]).await;
+    exec(
+        &pool,
+        "UPDATE transactions SET memo = 'mine' WHERE external_id = 'out'",
+    )
+    .await;
+    sync(&pool, CHECKING, &[]).await;
+    sync(&pool, CHECKING, &[]).await;
+    assert_eq!(transfers(&pool).await, []);
+    let dropped = dropped_rows(&pool, now()).await.unwrap()[0].id;
+    restore_dropped(&pool, dropped, 1, now()).await.unwrap();
+    assert_eq!(transfers(&pool).await, [pair("out", "in", "confirmed")]);
+    assert_eq!(filed(&pool, "out").await, leg());
+}
+
+/// A manual row, `Transfer to` the card, filled by the card's `in`.
+async fn typed_transfer(pool: &SqlitePool) -> i64 {
+    let id = add_manual_transaction(pool, &entry(Lands::TransferWith(CARD)), &author())
+        .await
+        .unwrap();
+    sync(pool, CARD, &payment()[1].1).await;
+    assert_eq!(filed(pool, "in").await, leg());
+    id
+}
+
+#[tokio::test]
+async fn taking_back_a_typed_transfer_lets_its_other_leg_go() {
+    for delete in [true, false] {
+        let (_dir, pool) = ledger().await;
+        let id = typed_transfer(&pool).await;
+        if delete {
+            delete_manual_transaction(&pool, id, now()).await.unwrap();
+        } else {
+            update_manual_transaction(&pool, id, &entry(Lands::Category(2)), &author())
+                .await
+                .unwrap();
+        }
+        // Edited into a category, it isn't offered as a candidate again, now or when the wait ends.
+        assert_eq!(transfers(&pool).await, [], "{delete}");
+        assert_eq!(
+            filed(&pool, "in").await,
+            (None, None, Some("2026-10-24".to_owned()))
+        );
+        run_pipeline(&pool, at("2026-10-25T09:00:00Z"))
+            .await
+            .unwrap();
+        assert_eq!(transfers(&pool).await, [], "{delete}");
+        assert_eq!(filed(&pool, "in").await, NONE);
+        assert_eq!(review_count(&pool).await.unwrap(), 1);
+    }
+}
+
+#[tokio::test]
+async fn undoing_an_import_keeps_a_typed_transfer_and_an_account_it_names() {
+    let (_dir, pool) = ledger().await;
+    exec(
+        &pool,
+        "INSERT INTO import_batches (id, format, file_name, added, matched, skipped)
+           VALUES (1, 'actual', 'fake.zip', 1, 0, 0);
+         UPDATE accounts SET created_by_batch_id = 1 WHERE id = 2;
+         INSERT INTO transactions (id, account_id, date, amount_minor, raw_description, source,
+             external_id, dedupe_key, created_at, updated_at)
+           VALUES (31, 2, '2026-10-20', 900, 'PMT', 'import', 'in', 'a', 'x', 'x');
+         INSERT INTO import_batch_rows (batch_id, transaction_id, outcome, import_ref)
+           VALUES (1, 31, 'inserted', 'a');",
+    )
+    .await;
+    let id = add_manual_transaction(&pool, &entry(Lands::TransferWith(CARD)), &author())
+        .await
+        .unwrap();
+    assert_eq!(filed(&pool, "in").await, leg());
+    undo_import(&pool, 1, false, now()).await.unwrap();
+    let kept: Vec<(i64, Option<i64>, i64)> =
+        sqlx::query_as("SELECT from_txn_id, to_txn_id, to_account_id FROM transfers")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(kept, [(id, None, CARD)]);
+    assert_eq!(review_count(&pool).await.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn a_bank_row_that_takes_over_a_manual_candidate_takes_its_category_and_isnt_a_leg() {
+    let taken = (Some(2), Some("user".to_owned()), None);
+    let waits = (None, None, Some("2026-10-24".to_owned()));
+    // Adopted by sync.
+    let (_dir, pool) = ledger().await;
+    add_manual_transaction(&pool, &entry(Lands::Category(2)), &author())
+        .await
+        .unwrap();
+    sync(&pool, CARD, &payment()[1].1).await;
+    assert_eq!(transfers(&pool).await.len(), 1);
+    let bank = row("bank", "2026-10-20", -900, "Demo Transfer");
+    sync(&pool, CHECKING, &[bank]).await;
+    assert_eq!(transfers(&pool).await, []);
+    assert_eq!(filed(&pool, "bank").await, taken);
+    assert_eq!(filed(&pool, "in").await, waits);
+
+    // Merged, also into a row a person categorized: the older one's category wins.
+    for flagged in [None, Some(1)] {
+        let (_dir, pool) = ledger().await;
+        let id = add_manual_transaction(&pool, &entry(Lands::Category(2)), &author())
+            .await
+            .unwrap();
+        sync(&pool, CARD, &payment()[1].1).await;
+        sqlx::query(
+            "INSERT INTO transactions (id, account_id, date, amount_minor, raw_description, source,
+                 external_id, dedupe_key, sync_flag, possible_duplicate_of, category_id,
+                 categorized_by)
+               VALUES (12, 1, '2026-10-20', -950, 'PMT', 'provider', 'bank', 'b',
+                 'possible_manual_match', ?1, ?2, CASE WHEN ?2 IS NULL THEN NULL ELSE 'user' END)",
+        )
+        .bind(id)
+        .bind(flagged)
+        .execute(&pool)
+        .await
+        .unwrap();
+        resolve_sync_flag(&pool, 12, Resolution::AcceptMatch, 1, now())
+            .await
+            .unwrap();
+        assert_eq!(transfers(&pool).await, [], "{flagged:?}");
+        assert_eq!(filed(&pool, "bank").await, taken, "{flagged:?}");
+        assert_eq!(filed(&pool, "in").await, waits, "{flagged:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_waiting_leg_whose_new_text_isnt_a_transfer_stops_waiting() {
+    let (_dir, pool) = ledger().await;
+    let held = pending(row("out", "2026-10-20", -500, "Transfer"));
+    sync(&pool, CHECKING, &[held]).await;
+    sync(
+        &pool,
+        CHECKING,
+        &[row("out", "2026-10-20", -550, "Deposit")],
+    )
+    .await;
+    assert_eq!(filed(&pool, "out").await, NONE);
+    assert_eq!(review_count(&pool).await.unwrap(), 1);
+}
+
+/// The backfill of migration 0026, on rows as the version before it left them.
+#[tokio::test]
+async fn upgrading_marks_the_uncategorized_rows_there_already() {
+    let (_dir, pool) = ledger().await;
+    exec(
+        &pool,
+        "INSERT INTO import_batches (id, format, file_name, added, matched, skipped)
+           VALUES (1, 'actual', 'fake.zip', 3, 0, 0);
+         INSERT INTO transactions (id, account_id, date, amount_minor, raw_description, source,
+             categorization_reason, dedupe_key, category_id, categorized_by)
+           VALUES (41, 1, '2026-10-01', -1, 'A', 'provider', 'new payee', 'a', NULL, NULL),
+                  (42, 1, '2026-10-01', -2, 'B', 'provider', '1 of 1', 'b', 1, 'history'),
+                  (43, 1, '2026-10-01', -3, 'C', 'import', 'new payee', 'c', NULL, NULL),
+                  (44, 1, '2026-10-01', -4, 'D', 'import', NULL, 'd', NULL, NULL),
+                  (45, 1, '2026-10-01', -5, 'E', 'import', NULL, 'e', NULL, NULL);
+         INSERT INTO import_batch_rows
+             (batch_id, transaction_id, outcome, import_ref, source_disposition)
+           VALUES (1, 43, 'inserted', 'c', 'uncategorized'), (1, 44, 'inserted', 'd', 'transfer'),
+                  (1, 45, 'inserted', 'e', 'undecided');",
+    )
+    .await;
+    let migration = include_str!("../../../migrations/0026_transfer_detection.sql");
+    let backfill = &migration[migration.rfind("UPDATE transactions").unwrap()..];
+    sqlx::raw_sql(sqlx::AssertSqlSafe(backfill))
+        .execute(&pool)
+        .await
+        .unwrap();
+    let marked: Vec<i64> =
+        sqlx::query_scalar("SELECT id FROM transactions WHERE needs_pipeline = 1 ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(marked, [41, 43]);
+}
+
+#[tokio::test]
+async fn editing_a_candidates_memo_keeps_it_a_candidate() {
+    let (_dir, pool) = ledger().await;
+    let id = add_manual_transaction(&pool, &entry(Lands::Category(2)), &author())
+        .await
+        .unwrap();
+    sync(&pool, CARD, &payment()[1].1).await;
+    let memo = Entry {
+        memo: Some("Card".to_owned()),
+        ..entry(Lands::Category(2))
+    };
+    update_manual_transaction(&pool, id, &memo, &author())
+        .await
+        .unwrap();
+    let found = transfers(&pool).await;
+    assert_eq!(
+        found,
+        [(None, Some("in".to_owned()), "suggested".to_owned(), false)]
+    );
+    assert_eq!(counted(&pool).await, []);
+}
+
+#[tokio::test]
+async fn a_wait_that_ends_as_a_partner_comes_isnt_categorized_too() {
+    let (_dir, pool) = ledger().await;
+    exec(
+        &pool,
+        "INSERT INTO transactions (id, account_id, date, amount_minor, payee_id, raw_description,
+             source, external_id, dedupe_key, awaiting_transfer_until, needs_pipeline)
+           VALUES (51, 1, '2026-10-20', -900, 1, 'PMT', 'provider', 'out', 'a', '2026-10-25', 0),
+                  (52, 2, '2026-10-21', 900, NULL, 'X', 'provider', 'in1', 'b', NULL, 1),
+                  (53, 2, '2026-10-22', 900, NULL, 'Y', 'provider', 'in2', 'c', NULL, 1);",
+    )
+    .await;
+    run_pipeline(&pool, at("2026-10-27T09:00:00Z"))
+        .await
+        .unwrap();
+    assert_eq!(transfers(&pool).await, [pair("out", "in1", "suggested")]);
+    assert_eq!(filed(&pool, "out").await, NONE);
+}
+
+#[tokio::test]
+async fn a_wait_that_ends_under_decide_later_leaves_the_row_to_the_household() {
+    let (_dir, pool) = ledger().await;
+    exec(
+        &pool,
+        "INSERT INTO import_batches (id, format, file_name, added, matched, skipped)
+           VALUES (1, 'actual', 'fake.zip', 0, 1, 0);
+         INSERT INTO transactions (id, account_id, date, amount_minor, payee_id, raw_description,
+             source, external_id, dedupe_key, awaiting_transfer_until)
+           VALUES (51, 1, '2026-10-20', -900, 1, 'PMT', 'provider', 'out', 'a', '2026-10-25');
+         INSERT INTO import_batch_rows
+             (batch_id, transaction_id, outcome, import_ref, source_disposition)
+           VALUES (1, 51, 'matched', 'a', 'undecided');",
+    )
+    .await;
+    run_pipeline(&pool, at("2026-10-27T09:00:00Z"))
+        .await
+        .unwrap();
+    assert_eq!(filed(&pool, "out").await, NONE);
+}

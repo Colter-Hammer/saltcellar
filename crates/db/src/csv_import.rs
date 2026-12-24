@@ -347,6 +347,7 @@ async fn write_batch(tx: &mut SqliteConnection, batch: Batch<'_>) -> Result<CsvC
     }
 
     crate::new_row_payees::made_by_batch(&mut *tx, last_payee, batch_id).await?;
+    crate::pipeline::run(&mut *tx, batch.today).await?;
 
     // Rows older than the opening date move the opening balance back; Undo puts it back.
     if let Some(before) = crate::balances::move_opening_back(&mut *tx, account_id).await? {
@@ -428,8 +429,8 @@ async fn new_row(
     let id = sqlx::query_scalar!(
         r#"INSERT INTO transactions
              (account_id, date, amount_minor, status, payee_id, raw_description, bank_category,
-              memo, source, dedupe_key, review_quiet)
-           VALUES (?, ?, ?, 'posted', ?, ?, ?, ?, 'import', ?, ?)
+              memo, source, dedupe_key, review_quiet, needs_pipeline)
+           VALUES (?, ?, ?, 'posted', ?, ?, ?, ?, 'import', ?, ?, 1)
            RETURNING id AS "id!: i64""#,
         account_id,
         date,
@@ -454,7 +455,6 @@ async fn new_row(
     )
     .execute(&mut *tx)
     .await?;
-    crate::pipeline::categorize_new_row(tx, id).await?;
     Ok(())
 }
 

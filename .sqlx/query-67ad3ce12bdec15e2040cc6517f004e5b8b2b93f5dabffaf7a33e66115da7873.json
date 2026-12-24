@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE transactions\n             SET needs_pipeline = 1, review_quiet = max(review_quiet, ?1)\n             WHERE id = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "67ad3ce12bdec15e2040cc6517f004e5b8b2b93f5dabffaf7a33e66115da7873"
+}

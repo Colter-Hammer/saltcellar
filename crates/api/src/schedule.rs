@@ -81,7 +81,7 @@ pub(crate) async fn plan_catch_up(state: &AppState) -> Result<(), db::Error> {
     Ok(())
 }
 
-/// Does whatever is due now: the catch-up, the scheduled run, a retry.
+/// Does whatever is due now: the catch-up, the scheduled run, a retry, rows waiting for the pipeline.
 pub(crate) async fn tick(state: &AppState) -> Result<(), ApiError> {
     if db::household(&state.pool).await?.is_none() {
         return Ok(());
@@ -112,6 +112,13 @@ pub(crate) async fn tick(state: &AppState) -> Result<(), ApiError> {
     };
     if retry.is_some() {
         start(state, db::SyncTrigger::Retry).await?;
+    }
+    // A lone transfer leg's wait ends with the day, whether or not anything syncs.
+    if db::pipeline_due(&state.pool, state.now()).await? {
+        // A sync writing rows runs it when every account is in; half of them could mispair a transfer.
+        if let Ok(_idle) = state.rows_lock.try_lock() {
+            db::run_pipeline(&state.pool, state.now()).await?;
+        }
     }
     Ok(())
 }

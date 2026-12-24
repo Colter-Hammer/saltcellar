@@ -52,8 +52,10 @@ const NOT_SEEN_FOR: SignedDuration = SignedDuration::from_hours(7 * 24);
 /// inside them. A row the household kept (**Keep**, or restored) is neither counted nor flagged.
 /// Dropped rows older than 30 days are pruned.
 ///
+/// Then the pipeline runs over the new rows.
+///
 /// # Errors
-/// If the database fails; nothing is written then.
+/// If the database fails.
 pub async fn apply_synced_rows(
     pool: &SqlitePool,
     account_id: i64,
@@ -61,13 +63,16 @@ pub async fn apply_synced_rows(
     window_start: Date,
     now: Timestamp,
 ) -> Result<Applied, Error> {
-    apply(pool, None, account_id, rows, window_start, now).await
+    let applied = apply(pool, None, account_id, rows, window_start, now).await?;
+    crate::run_pipeline(pool, now).await?;
+    Ok(applied)
 }
 
 /// [`apply_synced_rows`] for run `run_id`, which records each row it adds, changes or drops
 /// (`sync_row_changes`), so a drift flag can list them as suspect rows. Older rows than the
 /// account's opening balance (a back-fill onto an account that had history) move it back, so
-/// drift doesn't change (docs/spec/m2-bank-data.md#balances).
+/// drift doesn't change (docs/spec/m2-bank-data.md#balances). The new rows are only marked for the
+/// pipeline: [`crate::run_pipeline`] takes them once the run's every account is in.
 ///
 /// # Errors
 /// If the database fails; nothing is written then.
@@ -125,6 +130,7 @@ async fn apply(
             }
             Match::Posts(id) | Match::Reissued(id) | Match::Adopts(id) => {
                 take_over(&mut tx, id, account_id, row, &at).await?;
+                crate::transfers::adopted(&mut tx, id).await?;
                 (id, RowChange::Changed)
             }
             Match::PossibleDuplicate(of) => {
@@ -291,6 +297,9 @@ async fn take_over(
     )
     .execute(&mut **tx)
     .await?;
+    if stored.amount_minor != amount {
+        crate::transfers::leg_changed(tx, id).await?;
+    }
     Ok(changed)
 }
 
@@ -312,8 +321,8 @@ async fn insert(
     let id = sqlx::query_scalar!(
         r#"INSERT INTO transactions
            (account_id, date, amount_minor, status, payee_id, raw_description, source,
-            external_id, dedupe_key, last_seen_at, sync_flag, possible_duplicate_of)
-         VALUES (?, ?, ?, ?, ?, ?, 'provider', ?, ?, ?, ?, ?)
+            external_id, dedupe_key, last_seen_at, sync_flag, possible_duplicate_of, needs_pipeline)
+         VALUES (?, ?, ?, ?, ?, ?, 'provider', ?, ?, ?, ?, ?, 1)
          RETURNING id AS "id!: i64""#,
         account_id,
         date,
@@ -329,7 +338,6 @@ async fn insert(
     )
     .fetch_one(&mut **tx)
     .await?;
-    crate::pipeline::categorize_new_row(tx, id).await?;
     Ok(id)
 }
 
@@ -388,7 +396,10 @@ async fn drop_row(
                  'external_id', t.external_id, 'dedupe_key', t.dedupe_key,
                  'last_seen_at', t.last_seen_at, 'sync_flag', t.sync_flag,
                  'created_at', t.created_at, 'updated_at', t.updated_at,
-                 'updated_by', t.updated_by),
+                 'updated_by', t.updated_by,
+                 'transfer_leg', EXISTS (SELECT 1 FROM transfers tr
+                   WHERE tr.from_txn_id = t.id OR tr.to_txn_id = t.id)
+                   OR t.awaiting_transfer_until IS NOT NULL),
                'splits', json((SELECT json_group_array(json_object(
                    'category_id', s.category_id, 'amount_minor', s.amount_minor,
                    'memo', s.memo))
@@ -409,7 +420,8 @@ async fn drop_row(
     remove(tx, id).await
 }
 
-/// Deletes row `id`; a row flagged as a possible duplicate of it isn't one any more.
+/// Deletes row `id`; a row flagged as a possible duplicate of it isn't one any more. The other leg
+/// of its transfer may be marked for the pipeline (`transfers::leg_goes`), which the caller runs.
 pub(crate) async fn remove(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     id: i64,
@@ -424,7 +436,8 @@ pub(crate) async fn remove(
     )
     .execute(&mut **tx)
     .await?;
-    // Its splits, tags and transfer go with it (ON DELETE CASCADE).
+    crate::transfers::leg_goes(tx, id).await?;
+    // Its splits, tags and a transfer with no other leg go with it (ON DELETE CASCADE).
     sqlx::query!("DELETE FROM transactions WHERE id = ?", id)
         .execute(&mut **tx)
         .await?;
@@ -487,6 +500,8 @@ pub async fn delete_bank_row(
     .execute(&mut *tx)
     .await?;
     remove(&mut tx, id).await?;
+    let today = crate::pipeline::today(&mut tx, now).await?;
+    crate::pipeline::run(&mut tx, today).await?;
     tx.commit().await?;
     Ok(())
 }

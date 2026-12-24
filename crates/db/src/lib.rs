@@ -27,6 +27,7 @@ mod sync_health;
 mod sync_schedule;
 mod synced_rows;
 mod transactions;
+mod transfers;
 mod undecided;
 
 use std::path::Path;
@@ -83,6 +84,7 @@ pub use payees::{
     Payee, PayeeError, add_payee_alias, merge_payees, payee_aliases, payees, remove_payee_alias,
     set_review_mode,
 };
+pub use pipeline::{pipeline_due, run_pipeline};
 pub use profile::{
     Profile, ProfileChange, end_all_sessions, password_hash, profile, set_palette, set_password,
     update_profile,

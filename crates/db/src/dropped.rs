@@ -6,7 +6,8 @@
 //! split lines, memo, tags, exclude-from-budget) under its old id when that's free, kept by the
 //! household (`kept_by_household`) so sync doesn't drop it again; its bank id stays, so the bank
 //! sending it again (or posting it) still finds it. A payee, category or tag deleted since is left
-//! off. The transfer it was a leg of isn't in the snapshot and doesn't come back.
+//! off. The transfer it was a leg of isn't in the snapshot and doesn't come back; the row is looked
+//! at again for one.
 
 use domain::{Date, Money};
 use jiff::{SignedDuration, Timestamp};
@@ -134,7 +135,7 @@ pub async fn restore_dropped(
               memo, category_id, exclude_from_budget, payee_edited, memo_edited, tags_edited,
               categorized_by, categorization_reason,
               source, external_id, dedupe_key, last_seen_at, kept_by_household, created_at,
-              updated_at, updated_by)
+              updated_at, updated_by, needs_pipeline)
            SELECT
              CASE WHEN EXISTS (SELECT 1 FROM transactions o WHERE o.id = s.t ->> '$.id')
                   THEN NULL ELSE s.t ->> '$.id' END,
@@ -144,9 +145,10 @@ pub async fn restore_dropped(
              (SELECT c.id FROM categories c WHERE c.id = s.t ->> '$.category_id'),
              s.t ->> '$.exclude_from_budget', coalesce(s.t ->> '$.payee_edited', 0),
              coalesce(s.t ->> '$.memo_edited', 0),
-             coalesce(s.t ->> '$.tags_edited', 0), s.t ->> '$.categorized_by',
+             coalesce(s.t ->> '$.tags_edited', 0), nullif(s.t ->> '$.categorized_by', 'transfer'),
              s.t ->> '$.categorization_reason', s.t ->> '$.source', s.t ->> '$.external_id',
-             s.t ->> '$.dedupe_key', s.t ->> '$.last_seen_at', 1, s.t ->> '$.created_at', ?, ?
+             s.t ->> '$.dedupe_key', s.t ->> '$.last_seen_at', 1, s.t ->> '$.created_at', ?, ?,
+             coalesce(s.t ->> '$.transfer_leg', 0) OR s.t ->> '$.categorized_by' IS 'transfer'
            FROM (SELECT account_id, snapshot -> '$.transaction' AS t
                  FROM dropped_transactions WHERE id = ?) s
            RETURNING id AS "id!: i64""#,
@@ -184,6 +186,8 @@ pub async fn restore_dropped(
     )
     .execute(&mut *tx)
     .await?;
+    let today = crate::pipeline::today(&mut tx, now).await?;
+    crate::pipeline::run(&mut tx, today).await?;
     tx.commit().await?;
     Ok(restored)
 }

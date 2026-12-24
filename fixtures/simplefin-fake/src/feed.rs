@@ -190,6 +190,57 @@ fn scenario_rows(scenario: Scenario, day: u32) -> Vec<Row> {
     }
 }
 
+/// The rows the card-payment scenario adds to each account.
+struct Moved {
+    checking: Vec<Row>,
+    card: Row,
+    savings: Row,
+}
+
+fn transfers(day: u32) -> Moved {
+    let paid = Row {
+        id: if day == 0 {
+            "TRN-demo-cardpay-1"
+        } else {
+            "TRN-demo-cardpay-2"
+        },
+        transacted_days_ago: 1,
+        posted_days_ago: 0,
+        amount: "-229.00",
+        description: "DEMO CRCARDPMT",
+        payee: "Demo Crcardpmt",
+        pending: day == 0,
+    };
+    Moved {
+        checking: vec![
+            paid,
+            posted(
+                "TRN-demo-pocket-1",
+                2,
+                "-60.00",
+                "DEMO POCKET",
+                "Demo Pocket",
+            ),
+            posted(
+                "TRN-demo-out-1",
+                1,
+                "-75.00",
+                "ONLINE TRANSFER",
+                "Online Transfer",
+            ),
+        ],
+        card: posted(
+            "TRN-demo-credit-1",
+            2,
+            "229.00",
+            "PAYMENT THANK YOU",
+            "Payment Thank You",
+        ),
+        savings: posted("TRN-demo-deposit-1", 1, "60.00", "DEPOSIT", "Deposit"),
+    }
+}
+
+#[allow(clippy::too_many_lines)] // Mostly the rows themselves.
 fn accounts(scenario: Scenario, day: u32, currency: &str) -> Vec<Account> {
     let mut checking = vec![
         posted(
@@ -222,7 +273,7 @@ fn accounts(scenario: Scenario, day: u32, currency: &str) -> Vec<Account> {
         ),
     ];
     checking.extend(scenario_rows(scenario, day));
-    let card = if scenario == Scenario::MissingData {
+    let mut card = if scenario == Scenario::MissingData {
         Vec::new()
     } else {
         vec![
@@ -236,13 +287,20 @@ fn accounts(scenario: Scenario, day: u32, currency: &str) -> Vec<Account> {
             posted("TRN-demo-cafe-1", 3, "-5.75", "DEMO CAFE", "Demo Cafe"),
         ]
     };
-    let savings = vec![posted(
+    let mut savings = vec![posted(
         "TRN-demo-int-1",
         7,
         "3.18",
         "INTEREST PAID",
         "Demo Credit Union",
     )];
+
+    if scenario == Scenario::CardPayment {
+        let moved = transfers(day);
+        checking.extend(moved.checking);
+        card.push(moved.card);
+        savings.push(moved.savings);
+    }
 
     let mut all = vec![
         Account {
