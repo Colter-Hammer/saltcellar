@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE transactions SET categorization_reason = ?\n             WHERE id = ? AND category_id IS NULL AND categorization_reason IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "daff3696c5739d863b22c55b6c17b3df7de00b326d2f71513b65a78b450565b3"
+}

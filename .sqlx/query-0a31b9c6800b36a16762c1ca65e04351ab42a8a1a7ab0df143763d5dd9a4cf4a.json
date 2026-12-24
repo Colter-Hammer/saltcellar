@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE transfers\n                 SET from_txn_id = nullif(from_txn_id, ?1), to_txn_id = nullif(to_txn_id, ?1),\n                     mismatch_flag = 1\n                 WHERE id = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "0a31b9c6800b36a16762c1ca65e04351ab42a8a1a7ab0df143763d5dd9a4cf4a"
+}

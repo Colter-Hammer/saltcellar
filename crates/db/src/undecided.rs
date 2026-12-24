@@ -1,7 +1,7 @@
 //! From Actual, undecided (docs/spec/m1-ledger-import.md#from-actual-undecided): the imported rows
 //! whose Actual category was left on "Decide later", grouped by that category, and giving a whole
-//! group its category. A row is undecided while its import isn't undone and it has no category and
-//! no split lines.
+//! group its category. A row is undecided while its import isn't undone and it has no category,
+//! no split lines and no transfer.
 
 use domain::Money;
 
@@ -34,6 +34,8 @@ pub async fn undecided_groups(pool: &SqlitePool) -> Result<Vec<UndecidedGroup>, 
                  GROUP BY ib.transaction_id) u ON u.id = t.id
            WHERE t.category_id IS NULL
              AND t.id NOT IN (SELECT transaction_id FROM transaction_splits)
+             AND NOT EXISTS (SELECT 1 FROM transfers tr
+                             WHERE tr.from_txn_id = t.id OR tr.to_txn_id = t.id)
            GROUP BY u.actual_category
            ORDER BY lower(u.actual_category), u.actual_category"#
     )
@@ -82,9 +84,11 @@ pub async fn decide_group(
         return Err(DecideError::NoSuchCategory);
     }
     let ids = sqlx::query_scalar!(
-        r#"SELECT id AS "id!: i64" FROM transactions
+        r#"SELECT id AS "id!: i64" FROM transactions t
            WHERE category_id IS NULL
              AND id NOT IN (SELECT transaction_id FROM transaction_splits)
+             AND NOT EXISTS (SELECT 1 FROM transfers tr
+                             WHERE tr.from_txn_id = t.id OR tr.to_txn_id = t.id)
              AND id IN (SELECT ib.transaction_id FROM import_batch_rows ib
                           JOIN import_batches b ON b.id = ib.batch_id
                         WHERE b.undone_at IS NULL AND ib.source_disposition = 'undecided'

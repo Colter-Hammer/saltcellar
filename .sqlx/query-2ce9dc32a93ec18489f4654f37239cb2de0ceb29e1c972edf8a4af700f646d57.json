@@ -1,0 +1,64 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT tr.id AS \"id!: i64\", tr.from_txn_id IS NULL AS \"out!: bool\",\n             CASE WHEN tr.from_txn_id IS NULL THEN tr.from_account_id\n                  ELSE tr.to_account_id END AS \"account_id!: i64\",\n             t.date, t.amount_minor\n           FROM transfers tr JOIN transactions t ON t.id = coalesce(tr.from_txn_id, tr.to_txn_id)\n           WHERE (tr.from_txn_id IS NULL OR tr.to_txn_id IS NULL) AND tr.state = 'confirmed'\n             AND (tr.matched_by = 'manual' OR tr.mismatch_flag = 1)\n           ORDER BY t.date, tr.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transfers",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "out!: bool",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "account_id!: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "date",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "date"
+          }
+        }
+      },
+      {
+        "name": "amount_minor",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "amount_minor"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "2ce9dc32a93ec18489f4654f37239cb2de0ceb29e1c972edf8a4af700f646d57"
+}

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT t.id AS \"id!: i64\"\n           FROM transactions t JOIN v_possible_legs l ON l.id = t.id\n           WHERE t.needs_pipeline = 1 AND t.category_id IS NULL AND t.categorized_by IS NULL\n           ORDER BY t.date, t.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8ac265db333648df2cf325ccf50635ef347fa7ca18d0c92d1cf787e4fb128db2"
+}

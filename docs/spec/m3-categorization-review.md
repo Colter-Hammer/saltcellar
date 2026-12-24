@@ -45,8 +45,15 @@ Rows the Actual import marked as Transfer count as transfer-like text. A Transfe
   - **Phrases** match as whole words, whatever the case and punctuation. Bare "autopay" and "card payment" aren't on the list: bills and purchases say them too.
   - **Several candidates:** a ruled-out pair isn't a candidate. A row is in at most one Transfer candidate (one `transfers` row), picked by a named account first, then transfer-like text, then the closest dates, then the oldest rows. A transfer-like row left over waits as a lone leg; any other goes on through the pipeline.
   - **The wait** runs through the row's own date plus 5 days, not from when it arrived, so old imported rows don't wait. A lone Transfer-marked row has no limit: it waits for the household. Manual rows never wait, and zero amounts are never transfers.
+- *(agent)* How it runs and what it stores:
+  - **When:** the pipeline runs once a whole sync (every account) or file is in, over all its new rows, so whether a pair is strong doesn't depend on which account came first. A row is marked `needs_pipeline` until then; an interrupted sync's rows are taken at the next sync, start or 30-second check. Rows synced or imported before detection existed, and still uncategorized, go through once at the first start.
+  - **Which rows can be legs:** any that isn't split, a leg already, categorized by a person or by Actual's mapping, or on "Decide later". One the app categorized can be, and loses that category. A manual row can be, and keeps the category typed with it while it's only a candidate, not counted as spending meanwhile.
+  - **An account's last four digits** come from its name, else from the name the bank connection gives it.
+  - **Reasons:** "matched transfer", "possible transfer, not confirmed yet", "looks like a transfer, waiting for its other side until <date>". The wait ends with its last day whether or not anything syncs.
+  - A lone Transfer-marked row gets the reason "marked Transfer in Actual, with no other side found" and is never categorized by the app. Until the Transfers screen lists it, it stays in Review, or under **Imported, uncategorized** when it's more than 90 days older than its import.
+  - A manual **Transfer to…** takes its other leg from the row in that account that is equal and opposite within 5 days, the closest in date, whichever of the two comes first.
 - **Card payments:** checking → a tracked card is a transfer like any other; a payment to a card the app doesn't track stays spending.
-- **A leg changes or vanishes:** an automatic pair unpairs and the surviving leg is detected again; a confirmed (by a person) or manual pair is kept and flagged **amounts no longer match** (`mismatch_flag`).
+- **A leg changes or vanishes:** an automatic pair unpairs and the surviving leg is detected again; a confirmed (by a person) or manual pair is kept and flagged **amounts no longer match** (`mismatch_flag`). *(agent)* Only the amount counts as a change. A kept pair that lost a leg takes the next row that fits, and the flag goes when the amounts match again. Undoing an import takes apart every pair with its rows. A pair that comes apart sends its uncategorized legs through the pipeline again.
 
 ### 3. Payee review setting
 
@@ -94,7 +101,7 @@ For payees with no usable history: a character n-gram TF-IDF + logistic regressi
 
 - A rule's set category, or a history vote ≥ 90%, auto-applies: `categorized_by = 'rule'` or `'history'`, with a reason ("rule: <name>", "9 of 10 → Groceries"). Auto-applied rows skip Review; Transactions gets an **Auto-categorized** filter for spot-checks.
 - Everything else stays uncategorized and enters Review with its suggestions and the reason it's there.
-- *(agent)* The pipeline runs once, when the row is first inserted: not again when it posts, or when later history changes. The vote counts every other row of the payee as it is then, rows later in date and rows earlier in the same file included. Applying a category doesn't count as an edit of the row, and an applied row older than 90 days isn't quiet.
+- *(agent)* The pipeline runs once, when the row is new: not again when it posts, or when later history changes. (A row whose wait for a transfer partner ends, or whose pair comes apart, goes through then.) New rows go oldest first, and the vote counts every other row of the payee as it is then, rows later in date included. Applying a category doesn't count as an edit of the row, and an applied row older than 90 days isn't quiet.
 - *(agent)* The transaction detail shows the reason under **Categorized**, or **Not categorized** while the row has no category.
 - *(agent)* The payee review setting is its own step ahead of rules, so an always-review payee is never auto-categorized, not even by a rule. A payee with no usable history (no categorized past row) passes on to later steps; if none decides, the row still waits with the vote's reason ("new payee").
 - *(agent)* A hidden category, or one in a hidden group, is never auto-applied from history: the row waits, "usual category is hidden: Groceries". Its votes stay in the tally, so one correction doesn't look like clean history.

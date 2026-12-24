@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE transactions SET awaiting_transfer_until = NULL, needs_pipeline = 1\n         WHERE awaiting_transfer_until < ? AND awaiting_transfer_until IS NOT NULL\n           AND category_id IS NULL AND categorized_by IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "18c29e53ab44836da640b2c24fc3c1dc7e9c47eaf978ec86277875f8ef59ecda"
+}

@@ -220,7 +220,7 @@ pub async fn commit_actual_import(
     )
     .execute(&mut *tx)
     .await?;
-    crate::leftovers::run(&mut tx).await?;
+    crate::leftovers::run(&mut tx, commit.today).await?;
     tx.commit().await?;
     Ok(Committed {
         batch_id,
@@ -435,7 +435,9 @@ impl Writer<'_> {
                  EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)
                    AS "split!: bool",
                  (source = 'manual' OR updated_by IS NOT NULL OR payee_edited) AS "households!: bool",
-                 memo_edited AS "memo_edited!: bool", tags_edited AS "tags_edited!: bool"
+                 memo_edited AS "memo_edited!: bool", tags_edited AS "tags_edited!: bool",
+                 EXISTS (SELECT 1 FROM transfers tr
+                         WHERE tr.from_txn_id = t.id OR tr.to_txn_id = t.id) AS "leg!: bool"
                FROM transactions t WHERE t.id = ?"#,
             id
         )
@@ -449,6 +451,7 @@ impl Writer<'_> {
                 reason: had.categorization_reason.clone(),
             },
             had.split,
+            had.leg,
         );
         let memo = match had.memo.as_deref().map(str::trim) {
             _ if had.memo_edited => had.memo.clone(),
@@ -774,13 +777,15 @@ struct Category {
 
 /// The category a row there already ends up with, and the split lines it gains: Actual's mapped
 /// category or split, unless the household set the category, it's a transfer leg or it's `split`
-/// already. Actual's "Decide later" and "Transfer" clear an auto-applied category.
+/// already. Actual's "Decide later" and "Transfer" clear an auto-applied category, and "Transfer"
+/// the reason of a row without one, so that transfer detection sees it again.
 fn filled_category(
     disposition: &Disposition,
     had: Category,
     split: bool,
+    leg: bool,
 ) -> (Option<i64>, Option<String>, Option<String>, &[SplitLine]) {
-    let keeps = split || matches!(had.by.as_deref(), Some("user" | "transfer"));
+    let keeps = split || leg || matches!(had.by.as_deref(), Some("user" | "transfer"));
     match disposition {
         Disposition::Mapped {
             category_id,
@@ -799,6 +804,7 @@ fn filled_category(
         {
             (None, None, None, &[])
         }
+        Disposition::Transfer if !keeps && had.id.is_none() => (None, had.by, None, &[]),
         _ => (had.id, had.by, had.reason, &[]),
     }
 }

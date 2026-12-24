@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE transfers SET mismatch_flag = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "631d5e42ae83aa4acc371a3a1a17cb60c03f6bbeba81f9f7b451bb34d5f1cb50"
+}

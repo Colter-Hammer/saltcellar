@@ -1,0 +1,40 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"transfer!: i64\",\n             (matched_by = 'auto' AND confirmed_by IS NULL) AS \"automatic!: bool\",\n             CASE WHEN from_txn_id = ?1 THEN to_txn_id ELSE from_txn_id END AS \"other?: i64\"\n           FROM transfers WHERE from_txn_id = ?1 OR to_txn_id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "transfer!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transfers",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "automatic!: bool",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "other?: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "1a04f2143c9adf55cdc626c2955a89e6194fa1b5d452998e8b121c2b2b543979"
+}

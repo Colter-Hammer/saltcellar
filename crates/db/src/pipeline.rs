@@ -1,16 +1,22 @@
-//! The categorization pipeline for a new row from sync or file import, after its payee is set
-//! (docs/spec/m3-categorization-review.md#the-pipeline): the [`STEPS`] in order until one
-//! decides, then Decide (#7-decide) writes the category or the reason it waits for Review.
+//! The categorization pipeline for new rows from sync or file import, after their payees are set
+//! (docs/spec/m3-categorization-review.md#the-pipeline): transfer detection over all of them, then
+//! for each row it leaves the [`STEPS`] in order until one decides, and Decide (#7-decide) writes
+//! the category or the reason it waits for Review.
+//!
+//! Inserting a row only marks it `needs_pipeline`; [`run`] takes every marked row, once a whole
+//! sync or file is in. Whether a pair is strong depends on every other row near it, so pairing row
+//! by row would depend on which account came first.
 //!
 //! Manual entry never comes here: a manual row is categorized by the person entering it.
 
 use std::collections::HashMap;
 use std::ops::ControlFlow;
 
+use domain::Date;
 use domain::history_vote::{self, Past, ReviewMode};
 use sqlx::SqliteConnection;
 
-use crate::Error;
+use crate::{Error, SqlitePool, stamp};
 
 /// One step after normalizing, which may decide the row.
 #[derive(Debug, Clone, Copy)]
@@ -21,8 +27,8 @@ enum Step {
     History,
 }
 
-/// The steps in the spec's order. Transfer detection (#114) goes first, rules (#118) between the
-/// review setting and the history vote, and the classifier (#125), which only suggests, last.
+/// The steps after transfer detection, in the spec's order. Rules (#118) go between the review
+/// setting and the history vote, and the classifier (#125), which only suggests, last.
 const STEPS: &[Step] = &[Step::ReviewSetting, Step::History];
 
 /// What a step decided.
@@ -57,7 +63,109 @@ impl Step {
     }
 }
 
-/// Runs the pipeline on row `id`, just inserted with its payee. A row that already has a
+/// The reason on a row with no payee to have a history *(agent)*.
+const NO_PAYEE: &str = "no payee";
+
+/// Runs the pipeline over the rows waiting for it at `now`, in one transaction. Resolves to how
+/// many it took.
+///
+/// # Errors
+/// If the database fails or holds a value the app can't read; nothing is written then.
+pub async fn run_pipeline(pool: &SqlitePool, now: jiff::Timestamp) -> Result<u64, Error> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let today = today(&mut tx, now).await?;
+    let ran = run(&mut tx, today).await?;
+    tx.commit().await?;
+    Ok(ran)
+}
+
+/// Whether [`run_pipeline`] has anything to do at `now`: a row an interrupted sync left, or a lone
+/// transfer leg whose wait is over.
+///
+/// # Errors
+/// If the database fails or holds a timezone the app can't read.
+pub async fn pipeline_due(pool: &SqlitePool, now: jiff::Timestamp) -> Result<bool, Error> {
+    let mut conn = pool.acquire().await?;
+    let today = today(&mut conn, now).await?.to_string();
+    Ok(sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM transactions WHERE needs_pipeline = 1)
+             OR EXISTS (SELECT 1 FROM transactions
+                        WHERE awaiting_transfer_until < ? AND awaiting_transfer_until IS NOT NULL
+                          AND category_id IS NULL AND categorized_by IS NULL) AS "due!: bool""#,
+        today
+    )
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
+/// The day `now` is in the household's timezone; in UTC before setup.
+pub(crate) async fn today(tx: &mut SqliteConnection, now: jiff::Timestamp) -> Result<Date, Error> {
+    let zone = sqlx::query_scalar!("SELECT timezone FROM household WHERE id = 1")
+        .fetch_optional(tx)
+        .await?
+        .unwrap_or_else(|| "UTC".to_owned());
+    let unreadable = |what, value| Error::Unreadable { what, value };
+    let day = now
+        .in_tz(&zone)
+        .map_err(|_| unreadable("a timezone", zone))?
+        .date();
+    Date::from_ymd(day.year(), day.month(), day.day()).map_err(|_| unreadable("a day", stamp(now)))
+}
+
+/// Runs the pipeline over every row marked `needs_pipeline`, and every lone transfer leg whose
+/// wait ended before `today`, oldest first. A row that has a category, split lines or a
+/// `categorized_by`, or that waits under **Decide later**, is only unmarked, so a person's choice
+/// is never overwritten. Resolves to how many rows went through.
+///
+/// # Errors
+/// If the database fails or holds a value the app can't read.
+pub(crate) async fn run(tx: &mut SqliteConnection, today: Date) -> Result<u64, Error> {
+    let day = today.to_string();
+    sqlx::query!(
+        "UPDATE transactions SET awaiting_transfer_until = NULL, needs_pipeline = 1
+         WHERE awaiting_transfer_until < ? AND awaiting_transfer_until IS NOT NULL
+           AND category_id IS NULL AND categorized_by IS NULL",
+        day
+    )
+    .execute(&mut *tx)
+    .await?;
+    crate::transfers::fill_missing_legs(tx).await?;
+    let fresh = sqlx::query_scalar!(
+        r#"SELECT t.id AS "id!: i64"
+           FROM transactions t JOIN v_possible_legs l ON l.id = t.id
+           WHERE t.needs_pipeline = 1 AND t.category_id IS NULL AND t.categorized_by IS NULL
+           ORDER BY t.date, t.id"#
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    sqlx::query!(
+        "UPDATE transactions
+         SET categorization_reason = CASE WHEN id IN (SELECT id FROM v_possible_legs)
+               AND category_id IS NULL AND categorized_by IS NULL
+               THEN NULL ELSE categorization_reason END,
+             needs_pipeline = 0
+         WHERE needs_pipeline = 1"
+    )
+    .execute(&mut *tx)
+    .await?;
+    if fresh.is_empty() {
+        return Ok(0);
+    }
+    for id in crate::transfers::find(tx, &fresh, today).await? {
+        categorize_new_row(tx, id).await?;
+        sqlx::query!(
+            "UPDATE transactions SET categorization_reason = ?
+             WHERE id = ? AND category_id IS NULL AND categorization_reason IS NULL",
+            NO_PAYEE,
+            id
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+    Ok(fresh.len() as u64)
+}
+
+/// The steps after transfer detection on row `id`, which has its payee. A row that already has a
 /// category, split lines or a `categorized_by` is left as it is, so a person's choice is never
 /// overwritten.
 ///

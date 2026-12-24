@@ -385,7 +385,14 @@ async fn decide_later_and_transfer_clear_an_auto_applied_category_and_undo_resto
 
         for id in ["TRN-groc-1", "TRN-cafe-1"] {
             let row = fields(&pool, id).await;
-            assert_eq!((row.4, row.5, row.6), (None, None, None), "{disposition:?}");
+            // The Transfer ones have been through transfer detection.
+            let reason = (disposition == Disposition::Transfer)
+                .then(|| "marked Transfer in Actual, with no other side found".to_owned());
+            assert_eq!(
+                (row.4, row.5, row.6),
+                (None, None, reason),
+                "{disposition:?}"
+            );
         }
         let person = fields(&pool, "TRN-fuel-1").await;
         assert_eq!(

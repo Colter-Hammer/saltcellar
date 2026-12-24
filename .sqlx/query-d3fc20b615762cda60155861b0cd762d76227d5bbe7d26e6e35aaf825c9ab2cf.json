@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE transactions\n         SET categorized_by = NULL, categorization_reason = NULL, needs_pipeline = 1\n         WHERE id IN (?, ?) AND category_id IS NULL AND categorized_by IS NOT 'user'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "d3fc20b615762cda60155861b0cd762d76227d5bbe7d26e6e35aaf825c9ab2cf"
+}

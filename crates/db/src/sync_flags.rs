@@ -9,8 +9,10 @@
 //! Merging *(agent)*: the flagged row, the newer one with the bank's id and amount, survives. It
 //! takes the household's fields from the row it points at (category or split lines or transfer,
 //! payee, memo, tags, exclude-from-budget), and that row is deleted. A `history` or `rule` category
-//! only replaces none, `history` or `rule`, never a transfer leg; an `import` one never replaces
-//! `user`. A payee, memo or tags a person set on only one of the two is that row's, even cleared.
+//! only replaces none, `history` or `rule`; an `import` one never replaces `user`. A transfer leg
+//! never has a category: a survivor that is one stays one, unless the app paired it on its own and
+//! a person had decided the older row (its category, split or transfer), which wins; and a pair the
+//! app made moves to the survivor unless that has a category of the household's. A payee, memo or tags a person set on only one of the two is that row's, even cleared.
 //! A bank id the deleted row had goes into `deleted_bank_rows`, so sync never brings it back. Split
 //! lines that no longer add up flag the
 //! survivor `amount_changed_split`. Another row flagged a possible duplicate of the deleted one
@@ -25,6 +27,7 @@ use jiff::Timestamp;
 
 use crate::categorize::{Decision, Had, assign, category_exists};
 use crate::manual::Author;
+use crate::transfers::{leg_of, unpair};
 use crate::{Error, SqlitePool, stamp};
 
 /// The household's answer to a row's sync flag.
@@ -127,6 +130,8 @@ pub async fn resolve_sync_flag(
                 .possible_duplicate_of
                 .ok_or(ResolveError::NotFlagged)?;
             merge(&mut tx, id, other, user_id, &at).await?;
+            let today = crate::pipeline::today(&mut tx, now).await?;
+            crate::pipeline::run(&mut tx, today).await?;
         }
     }
     tx.commit().await?;
@@ -216,11 +221,13 @@ async fn merge(
     )
     .execute(&mut **tx)
     .await?;
+    // The transfer it took over was matched to the other row's amount.
+    crate::transfers::leg_changed(tx, survivor).await?;
     Ok(())
 }
 
 /// Gives `survivor` what `other` was categorized as, when it was: its category, its split lines,
-/// or the transfer it's a leg of (unless the survivor is a leg of one already).
+/// or the transfer it's a leg of.
 async fn take_category(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     survivor: i64,
@@ -229,23 +236,21 @@ async fn take_category(
     let from = sqlx::query!(
         r#"SELECT category_id, categorized_by, categorization_reason,
              EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)
-               AS "split!: bool",
-             EXISTS (SELECT 1 FROM transfers tr WHERE tr.from_txn_id = t.id OR tr.to_txn_id = t.id)
-               AS "transfer!: bool"
+               AS "split!: bool"
            FROM transactions t WHERE id = ?"#,
         other
     )
     .fetch_one(&mut **tx)
     .await?;
-    let survivor_transfer = sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM transfers WHERE from_txn_id = ? OR to_txn_id = ?)
-             AS "transfer!: bool""#,
-        survivor,
-        survivor
-    )
-    .fetch_one(&mut **tx)
-    .await?;
-    let moves_transfer = from.transfer && !survivor_transfer;
+    let from_leg = leg_of(tx, other).await?;
+    if let Some(leg) = leg_of(tx, survivor).await? {
+        let decided = from.categorized_by.as_deref() == Some("user")
+            || from_leg.is_some_and(|from| !from.automatic);
+        if !(leg.automatic && decided) {
+            return Ok(());
+        }
+        unpair(tx, survivor).await?;
+    }
     let into = sqlx::query!(
         r#"SELECT categorized_by,
              (category_id IS NULL AND NOT EXISTS
@@ -257,12 +262,15 @@ async fn take_category(
     .fetch_one(&mut **tx)
     .await?;
     let into_by = into.categorized_by.as_deref();
+    if from_leg.is_some_and(|leg| leg.automatic) && matches!(into_by, Some("user" | "import")) {
+        return Ok(());
+    }
     let keeps = match from.categorized_by.as_deref() {
         // An auto-applied category only fills a gap or replaces another auto-applied one.
         Some("history" | "rule") => {
             let replaceable =
                 matches!(into_by, Some("history" | "rule")) || (into_by.is_none() && into.bare);
-            survivor_transfer || !replaceable
+            !replaceable
         }
         Some("import") => into_by == Some("user"),
         // Between two set by a person, the older row's wins.
@@ -271,7 +279,7 @@ async fn take_category(
     if keeps {
         return Ok(());
     }
-    if from.category_id.is_some() || from.split || moves_transfer {
+    if from.category_id.is_some() || from.split || from_leg.is_some() {
         sqlx::query!(
             "DELETE FROM transaction_splits WHERE transaction_id = ?",
             survivor
@@ -285,7 +293,7 @@ async fn take_category(
         )
         .execute(&mut **tx)
         .await?;
-        if moves_transfer {
+        if from_leg.is_some() {
             sqlx::query!(
                 "UPDATE transfers
                  SET from_txn_id = CASE WHEN from_txn_id = ?1 THEN ?2 ELSE from_txn_id END,
@@ -299,7 +307,8 @@ async fn take_category(
         }
         sqlx::query!(
             "UPDATE transactions
-             SET category_id = ?, categorized_by = ?, categorization_reason = ?
+             SET category_id = ?, categorized_by = ?, categorization_reason = ?,
+                 awaiting_transfer_until = NULL, needs_pipeline = 0
              WHERE id = ?",
             from.category_id,
             from.categorized_by,

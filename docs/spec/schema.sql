@@ -382,6 +382,8 @@ CREATE TABLE transactions (                 -- M1
                                              'possible_manual_match')), -- M2: waits for the household
   possible_duplicate_of INTEGER REFERENCES transactions(id), -- M2: the row a possible_duplicate/_manual_match points at
   awaiting_transfer_until TEXT,             -- M3: transfer-like leg with no partner yet: out of Review until then (5 days)
+  needs_pipeline      INTEGER NOT NULL DEFAULT 0, -- M3: the pipeline hasn't run on it yet: new, or the leg left over from
+                                            -- a pair that came apart *(agent)*
   review_quiet        INTEGER NOT NULL DEFAULT 0,
                         -- imported row dated > 90 days before its import that the pipeline left uncategorized:
                         -- stays out of Review, listed under the "Imported, uncategorized" filter instead
@@ -394,6 +396,8 @@ CREATE INDEX idx_txn_account_date  ON transactions(account_id, date);
 CREATE INDEX idx_txn_category_date ON transactions(category_id, date);
 CREATE INDEX idx_txn_payee         ON transactions(payee_id);
 CREATE INDEX idx_txn_dedupe        ON transactions(account_id, dedupe_key);
+CREATE INDEX idx_txn_needs_pipeline ON transactions(id) WHERE needs_pipeline = 1;  -- M3
+CREATE INDEX idx_txn_awaiting      ON transactions(awaiting_transfer_until) WHERE awaiting_transfer_until IS NOT NULL;  -- M3
 CREATE INDEX idx_txn_date          ON transactions(date);   -- M1: the list newest first (migration 0007) *(agent)*
 
 CREATE TABLE dropped_transactions (         -- M2. Pending rows the bank dropped; kept 30 days.
@@ -651,7 +655,8 @@ CREATE TABLE user_reminder_prefs (          -- M6. Per-login review reminder.
 -- M1. Every amount that counts toward a category, splits expanded, excluded rows dropped.
 -- Only budgeted accounts; transfer legs carry no category so they drop out.
 -- Uncategorized rows appear with category_id NULL: reported as a temporary "Uncategorized" line so totals
--- never look better than reality. Legs of a Transfer candidate (state 'suggested') are left out too.
+-- never look better than reality, one waiting for its transfer partner included. Legs of a Transfer
+-- candidate (state 'suggested') are left out, a manual one that still has its category too.
 CREATE VIEW v_category_lines AS
 SELECT t.id AS txn_id, t.account_id, t.date, t.status, sp.category_id, sp.amount_minor
 FROM transactions t
@@ -663,17 +668,25 @@ SELECT t.id, t.account_id, t.date, t.status, t.category_id, t.amount_minor
 FROM transactions t
 JOIN accounts a ON a.id = t.account_id AND a.role = 'budgeted'
 WHERE t.exclude_from_budget = 0
-  AND t.category_id IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM transaction_splits sp WHERE sp.transaction_id = t.id)
-UNION ALL
-SELECT t.id, t.account_id, t.date, t.status, NULL, t.amount_minor
+  AND NOT EXISTS (SELECT 1 FROM transfers tr WHERE tr.from_txn_id = t.id OR tr.to_txn_id = t.id);
+
+-- M3. The rows that could still be a transfer's leg: not a leg already, not split, and not
+-- categorized by the household (by a person, or in Actual) or left to it ("Decide later").
+-- A manual row always has the category typed with it, so it counts whatever its category *(agent)*.
+CREATE VIEW v_possible_legs AS
+SELECT t.id, t.account_id, t.date, t.amount_minor, t.raw_description,
+       t.status = 'pending' AS pending, t.source = 'manual' AS manual,
+       EXISTS (SELECT 1 FROM import_batch_rows ib JOIN import_batches b ON b.id = ib.batch_id
+               WHERE ib.transaction_id = t.id AND b.undone_at IS NULL
+                 AND ib.source_disposition = 'transfer') AS marked_transfer
 FROM transactions t
-JOIN accounts a ON a.id = t.account_id AND a.role = 'budgeted'
-WHERE t.exclude_from_budget = 0
-  AND t.category_id IS NULL
+WHERE (t.categorized_by IS NULL OR t.categorized_by IN ('history','rule') OR t.source = 'manual')
   AND NOT EXISTS (SELECT 1 FROM transaction_splits sp WHERE sp.transaction_id = t.id)
   AND NOT EXISTS (SELECT 1 FROM transfers tr WHERE tr.from_txn_id = t.id OR tr.to_txn_id = t.id)
-  AND t.awaiting_transfer_until IS NULL;
+  AND NOT EXISTS (SELECT 1 FROM import_batch_rows ib JOIN import_batches b ON b.id = ib.batch_id
+                  WHERE ib.transaction_id = t.id AND b.undone_at IS NULL
+                    AND ib.source_disposition = 'undecided');
 
 -- M3. The Review inbox: uncategorized, unsplit rows on budgeted accounts that aren't transfer legs (confirmed or
 -- candidate), aren't waiting for a transfer partner, aren't review_quiet, and aren't Actual "Decide later" rows.

@@ -781,5 +781,10 @@ async fn a_commit_runs_the_pipeline_over_the_rows_it_leaves_uncategorized() {
             ("t5".into(), None, Some("no payee".into()), true),
         ]
     );
-    assert_eq!(crate::categorize_leftovers(&pool).await.unwrap(), 0);
+    assert_eq!(
+        crate::categorize_leftovers(&pool, "2026-10-30T12:00:00Z".parse().unwrap())
+            .await
+            .unwrap(),
+        0
+    );
 }

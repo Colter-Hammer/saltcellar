@@ -1,0 +1,95 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH fresh AS (SELECT date, abs(amount_minor) AS size FROM transactions\n                          WHERE id IN (SELECT value FROM json_each(?1)))\n           SELECT id AS \"id!: i64\", account_id AS \"account_id!: i64\", date AS \"date!: String\",\n             amount_minor AS \"amount_minor!: i64\", raw_description AS \"raw_description!: String\",\n             pending AS \"pending!: bool\", manual AS \"manual!: bool\",\n             marked_transfer AS \"marked_transfer!: bool\"\n           FROM v_possible_legs\n           WHERE date BETWEEN (SELECT date(min(date), ?2 || ' days') FROM fresh)\n                          AND (SELECT date(max(date), ?3 || ' days') FROM fresh)\n             AND abs(amount_minor) IN (SELECT size FROM fresh)",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "account_id!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "name": "date!: String",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "date"
+          }
+        }
+      },
+      {
+        "name": "amount_minor!: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "amount_minor"
+          }
+        }
+      },
+      {
+        "name": "raw_description!: String",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "raw_description"
+          }
+        }
+      },
+      {
+        "name": "pending!: bool",
+        "ordinal": 5,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "manual!: bool",
+        "ordinal": 6,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "marked_transfer!: bool",
+        "ordinal": 7,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      null,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "f5203fbe775fa0a67d4f058b048372e59223e8f20cab2997f3fae85d11745e8f"
+}

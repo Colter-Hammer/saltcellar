@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE transactions SET awaiting_transfer_until = ?, categorization_reason = ?\n         WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "c7be0a621058422a598dad07ef2805f5ab97c2d81732a6384d804f01dc2dab78"
+}

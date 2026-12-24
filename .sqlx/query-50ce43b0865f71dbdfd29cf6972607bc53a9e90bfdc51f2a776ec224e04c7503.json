@@ -1,10 +1,10 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT EXISTS (SELECT 1 FROM transfers WHERE from_txn_id = ? OR to_txn_id = ?)\n             AS \"transfer!: bool\"",
+  "query": "SELECT sum(amount_minor) <> 0 AS \"differs!: bool\" FROM transactions WHERE id IN (?, ?)",
   "describe": {
     "columns": [
       {
-        "name": "transfer!: bool",
+        "name": "differs!: bool",
         "ordinal": 0,
         "type_info": "Integer",
         "origin": "Expression"
@@ -17,5 +17,5 @@
       false
     ]
   },
-  "hash": "bd4e51fe65d08a921745207bc663078e15978f17cbacb0ea40c23bb940295c62"
+  "hash": "50ce43b0865f71dbdfd29cf6972607bc53a9e90bfdc51f2a776ec224e04c7503"
 }

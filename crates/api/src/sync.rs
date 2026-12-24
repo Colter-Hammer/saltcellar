@@ -379,14 +379,18 @@ pub(crate) async fn run(state: &AppState, trigger: db::SyncTrigger) -> Result<Ra
             }
         }
     }
-    apply_read(
+    let applied = apply_read(
         state,
         run_id,
         &read,
         major_unit(household.currency),
         &mut end,
     )
-    .await?;
+    .await;
+    // Once every account's rows are in, so a transfer's two legs are, and whatever is in when one
+    // account failed.
+    db::run_pipeline(&state.pool, state.now()).await?;
+    applied?;
     let results: Vec<db::AccountResult> = read.into_values().map(|a| a.result).collect();
     finish(
         state,

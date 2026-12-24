@@ -45,6 +45,11 @@ pub enum Scenario {
     /// From day 1: a payment app row a day old, larger than the $50.00 the household may have
     /// entered by hand for it (a possible manual match).
     ManualMatchArrives,
+    /// Transfers between the accounts. Day 0: a pending card payment out of checking and the card's
+    /// posted credit (a strong pair), $60.00 from checking to savings that nothing calls a transfer
+    /// (a weak one), and a transfer out whose other side isn't in the feed (a lone leg). From day
+    /// 1 the pending payment is posted under a new id.
+    CardPayment,
     /// The second bank's link needs re-authorizing: `con.auth` in the error list, its accounts
     /// with a `balance-date` six days old.
     NeedsAuth,
@@ -78,7 +83,7 @@ pub enum Scenario {
 
 impl Scenario {
     /// Every scenario, in the order the README lists them.
-    pub const ALL: [Scenario; 21] = [
+    pub const ALL: [Scenario; 22] = [
         Scenario::Steady,
         Scenario::PendingPosts,
         Scenario::PendingAmountChanges,
@@ -88,6 +93,7 @@ impl Scenario {
         Scenario::PostedDropped,
         Scenario::ManualRowsArrive,
         Scenario::ManualMatchArrives,
+        Scenario::CardPayment,
         Scenario::NeedsAuth,
         Scenario::Revoked,
         Scenario::Unpaid,
@@ -115,6 +121,7 @@ impl Scenario {
             Scenario::PostedDropped => "posted-dropped",
             Scenario::ManualRowsArrive => "manual-rows-arrive",
             Scenario::ManualMatchArrives => "manual-match-arrives",
+            Scenario::CardPayment => "card-payment",
             Scenario::NeedsAuth => "needs-auth",
             Scenario::Revoked => "revoked",
             Scenario::Unpaid => "unpaid",
