@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR REPLACE INTO review_undos (transaction_id, previous_by, previous_reason,\n             previous_updated_at, previous_updated_by, user_id, decided_at)\n         SELECT t.id, t.categorized_by, t.categorization_reason, t.updated_at, t.updated_by, ?2, ?3\n         FROM transactions t\n         WHERE t.id = ?1 AND t.category_id IS NULL\n           AND NOT EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "c0a02663ae4cebbc76258c69c67fa5028706d4fd72b7698fa4bc6bddc8bdd5b1"
+}

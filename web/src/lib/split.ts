@@ -1,7 +1,7 @@
 // The split sheet's lines (docs/spec/m3-categorization-review.md#review): read from a transaction,
 // what's left to split, and read into what the API takes. The server checks the sum again
 // (`domain::transactions::lines_add_up`). Nothing here talks to the server.
-import type { SplitLineEntry, Transaction } from '@/api/transactions'
+import type { SplitLineEntry, Transaction, TransactionRow } from '@/api/transactions'
 import { type Formatting, parseMoney } from '@/lib/format'
 import { amountText } from '@/lib/manual'
 
@@ -11,6 +11,9 @@ export interface SplitLineFields {
   amount: string
   memo: string
 }
+
+/** What the split sheet reads of a transaction. */
+export type Splittable = TransactionRow & Pick<Transaction, 'splits'>
 
 type Money = Pick<Formatting, 'currency' | 'locale'>
 
@@ -33,7 +36,7 @@ export function blankLine(): SplitLineFields {
  * The lines the sheet starts with: `transaction`'s own, or two for one that isn't split, the first
  * in the category it has *(agent)*.
  */
-export function splitFieldsOf(transaction: Transaction, formatting: Money): SplitLineFields[] {
+export function splitFieldsOf(transaction: Splittable, formatting: Money): SplitLineFields[] {
   if (!transaction.split) {
     return [{ ...blankLine(), category: String(transaction.category_id ?? '') }, blankLine()]
   }

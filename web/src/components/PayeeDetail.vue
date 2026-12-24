@@ -6,8 +6,8 @@ import { X } from '@lucide/vue'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { ApiError } from '@/api/client'
 import { type Payee, usePayeeAliases, usePayeeEdits } from '@/api/payees'
+import MergeConfirm from '@/components/MergeConfirm.vue'
 import SearchSelect from '@/components/SearchSelect.vue'
-import { MODE_LABELS } from '@/lib/payees'
 
 const props = defineProps<{
   payee: Payee
@@ -40,7 +40,7 @@ const others = computed(() =>
 )
 const kept = computed(() => props.payees.find((other) => String(other.id) === into.value))
 
-const confirmation = useTemplateRef<HTMLDivElement>('confirmation')
+const confirmation = useTemplateRef<{ show: () => void }>('confirmation')
 const opener = useTemplateRef<HTMLButtonElement>('opener')
 // Opening the confirmation moves focus there and brings it into view. It waits for the
 // spellings, which load above it and would push it off the screen.
@@ -48,8 +48,7 @@ watch(
   [confirmation, aliases.isPending],
   ([box, loading]) => {
     if (!box || loading) return
-    box.focus({ preventScroll: true })
-    box.scrollIntoView({ block: 'center' })
+    box.show()
   },
   { flush: 'post' },
 )
@@ -171,43 +170,15 @@ function merge() {
       >
         Merge…
       </button>
-      <div
+      <MergeConfirm
         v-else
         ref="confirmation"
-        role="group"
-        tabindex="-1"
-        :aria-label="`Confirm merging ${payee.name} into ${kept.name}`"
-        :aria-describedby="`merge-${String(payee.id)}-effect`"
-        class="flex flex-col gap-2 rounded-md border p-3"
-      >
-        <div :id="`merge-${String(payee.id)}-effect`" class="flex flex-col gap-2 text-sm">
-          <p>
-            {{ payee.name }}'s transactions and spellings move to {{ kept.name }}, and
-            {{ payee.name }} is removed. This can't be undone.
-          </p>
-          <p v-if="kept.review_mode !== payee.review_mode" class="font-medium">
-            {{ kept.name }}'s review setting, {{ MODE_LABELS[kept.review_mode] }}, applies.
-            {{ payee.name }}'s, {{ MODE_LABELS[payee.review_mode] }}, is lost.
-          </p>
-        </div>
-        <div class="flex flex-wrap gap-2">
-          <button
-            type="button"
-            class="min-h-row-touch lg:min-h-0 rounded-md bg-primary px-3 py-2 font-medium text-primary-foreground"
-            :disabled="busy"
-            @click="merge"
-          >
-            Merge into {{ kept.name }}
-          </button>
-          <button
-            type="button"
-            class="min-h-row-touch lg:min-h-0 rounded-md border px-3 py-2"
-            @click="cancel"
-          >
-            Cancel
-          </button>
-        </div>
-      </div>
+        :from="payee"
+        :into="kept"
+        :busy="busy"
+        @merge="merge"
+        @cancel="cancel"
+      />
       <p v-if="mergeFailure" role="alert" class="text-sm text-destructive">{{ mergeFailure }}</p>
     </section>
   </div>

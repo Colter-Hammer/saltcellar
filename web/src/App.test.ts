@@ -5,6 +5,7 @@ import { createMemoryHistory } from 'vue-router'
 import App from './App.vue'
 import type { Account } from './api/accounts'
 import type { ImportBatch } from './api/imports'
+import type { Payee } from './api/payees'
 import type { Transaction } from './api/transactions'
 import { call, client } from './api/client'
 import { createAppRouter } from './router'
@@ -45,6 +46,8 @@ interface FakeServer {
   undecided: { actual_category: string; ids: number[] }[]
   /** The transactions waiting in Review: their ids. */
   reviewing: number[]
+  /** The payees, as `GET /api/v1/payees` lists them; a transaction has the one of its name. */
+  payees: Payee[]
   /** What Review suggests for each of them. */
   suggestions: { category_id: number; category: string; confidence: number }[]
   /** The category each `POST /api/v1/undecided/move` and `PUT …/category` was sent. */
@@ -116,9 +119,10 @@ async function answer(request: Request): Promise<Response> {
   if (path.startsWith('/api/v1/imports') && !path.startsWith('/api/v1/imports/actual')) {
     return imports(request, path)
   }
-  if (path === '/api/v1/payees') return Response.json({ payees: [] })
+  if (path === '/api/v1/payees') return Response.json({ payees: server.payees })
+  if (path.startsWith('/api/v1/payees/')) return payees(request, path)
   if (path.startsWith('/api/v1/transactions')) return transactions(request, path)
-  if (path.startsWith('/api/v1/review')) return review(path)
+  if (path.startsWith('/api/v1/review')) return review(request, path)
   if (path === '/api/v1/tags') {
     return Response.json({
       tags: [
@@ -243,21 +247,49 @@ async function imports(request: Request, path: string): Promise<Response> {
   return Response.json({ rows_deleted: 3, accounts_deleted: 1 })
 }
 
+/** A payee's review setting, or merging it into another. */
+async function payees(request: Request, path: string): Promise<Response> {
+  const id = Number(path.split('/')[4])
+  const found = server.payees.find((payee) => payee.id === id)
+  if (found === undefined) return error(404, 'not_found', "There's no such payee.")
+  if (path.endsWith('/review-mode')) {
+    Object.assign(found, await request.json())
+    return new Response(null, { status: 204 })
+  }
+  const { into } = (await request.json()) as { into: number }
+  const kept = server.payees.find((payee) => payee.id === into)
+  const moved = server.transactions.filter((t) => t.payee === found.name)
+  for (const transaction of moved) transaction.payee = kept?.name ?? null
+  server.payees = server.payees.filter((payee) => payee !== found)
+  return Response.json({ transactions: moved.length })
+}
+
 /** Review holds `server.reviewing`'s ids. */
-function review(path: string): Response {
+function review(request: Request, path: string): Response {
   if (!server.loggedIn) return error(401, 'login_required', 'Log in to continue.')
   if (path.endsWith('/count')) return Response.json({ count: server.reviewing.length })
+  const undone = /^\/api\/v1\/review\/(\d+)\/undo$/.exec(path)
+  if (undone !== null && request.method === 'POST') {
+    const id = Number(undone[1])
+    server.reviewing.push(id)
+    server.decided = server.decided.filter((decision) => decision.id !== id)
+    return new Response(null, { status: 204 })
+  }
+  // Two on a page; the cursor is the index to start at.
+  const start = Number(new URL(request.url).searchParams.get('after') ?? '0')
+  const next = start + 2 < server.reviewing.length ? String(start + 2) : null
   return Response.json({
     items: server.transactions
       .filter(({ id }) => server.reviewing.includes(id))
       .map((transaction) => ({
         transaction,
-        payee_id: null,
+        payee_id: server.payees.find(({ name }) => name === transaction.payee)?.id ?? null,
         review_mode: null,
         reason: 'new payee',
         suggestions: server.suggestions,
-      })),
-    next_cursor: null,
+      }))
+      .slice(start, start + 2),
+    next_cursor: next,
   })
 }
 
@@ -302,6 +334,17 @@ async function transactions(request: Request, path: string): Promise<Response> {
     }))
     server.undecided = server.undecided.filter((g) => g.ids.length > 0)
     return Response.json(found)
+  }
+  const splits = /^\/api\/v1\/transactions\/(\d+)\/splits$/.exec(path)
+  if (splits !== null) {
+    const id = Number(splits[1])
+    const { lines } = (await request.json()) as { lines: unknown[] }
+    server.reviewing = server.reviewing.filter((other) => other !== id)
+    return Response.json({
+      ...server.transactions.find((t) => t.id === id),
+      split: true,
+      split_categories: lines.length,
+    })
   }
   if (path === '/api/v1/transactions') {
     // The cursor is the index to start at. Of the filters, only the search (in the payee and
@@ -526,6 +569,7 @@ beforeEach(() => {
     transactions: [],
     undecided: [],
     reviewing: [],
+    payees: [],
     suggestions: [],
     decided: [],
     edits: [],
@@ -2425,6 +2469,218 @@ describe('From Actual, undecided', () => {
       await press('Other category')
       await flushPromises()
       expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+    })
+
+    type Wrapper = Awaited<ReturnType<typeof open>>['wrapper']
+    const press = async (wrapper: Wrapper, text: string) => {
+      const button = wrapper.findAll('main button').find((b) => b.text().startsWith(text))
+      if (button === undefined) throw new Error(`no ${text} button`)
+      await button.trigger('click')
+      await flushPromises()
+      await settled()
+    }
+    const done = (wrapper: Wrapper) => wrapper.get('[data-testid="review-progress"]').text()
+    const status = (wrapper: Wrapper) => wrapper.get('main [role="status"]').text()
+
+    it('skips to the back of the queue, past the first page, and forgets it on leaving', async () => {
+      const third = { ...(server.transactions[1] ?? server.transactions[0]) } as Transaction
+      server.transactions.push({ ...third, id: 9, payee: 'Cafe' })
+      server.reviewing = [3, 2, 9]
+      const { router, wrapper } = await open('/review')
+      await settled()
+      // A second press landing on the next card does nothing.
+      await wrapper
+        .findAll('article button')
+        .find((b) => b.text() === 'Skip')
+        ?.trigger('click')
+      await flushPromises()
+      await press(wrapper, 'Skip')
+      expect(payee(wrapper)).toBe('Bakery')
+      expect(status(wrapper)).toBe('Pet Shop: skipped')
+      await press(wrapper, 'Skip')
+      expect(payee(wrapper)).toBe('Cafe')
+      await press(wrapper, 'Skip')
+      expect(payee(wrapper)).toBe('Pet Shop')
+      expect(done(wrapper)).toBe('0 of 3 done')
+      // The last skip alone is taken back.
+      await press(wrapper, 'Undo')
+      expect(payee(wrapper)).toBe('Cafe')
+      expect(
+        wrapper
+          .findAll('main button')
+          .find((b) => b.text() === 'Undo')
+          ?.attributes(),
+      ).toHaveProperty('disabled')
+
+      await router.push('/more')
+      await router.push('/review')
+      await flushPromises()
+      expect(payee(wrapper)).toBe('Pet Shop')
+    })
+
+    it('can be left while the next page loads, and brings back the skipped when it fails', async () => {
+      const bakery = server.transactions.find(({ id }) => id === 2)
+      if (bakery === undefined) throw new Error('no Bakery')
+      server.transactions.push({ ...bakery, id: 9, payee: 'Cafe' })
+      server.reviewing = [3, 2, 9]
+      let release: (response: Response) => void = () => undefined
+      const page2 = (reply: () => Promise<Response>) => {
+        vi.stubGlobal(
+          'fetch',
+          vi.fn((request: Request) => (request.url.includes('after=') ? reply() : answer(request))),
+        )
+      }
+      page2(() => new Promise((resolve) => (release = resolve)))
+      const { router, wrapper } = await open('/review')
+      await settled()
+      await press(wrapper, 'Skip')
+      await press(wrapper, 'Skip')
+      expect(wrapper.find('article').exists()).toBe(false)
+      expect(wrapper.get('main').text()).not.toContain('Nothing to review.')
+      await router.push('/more')
+      // Looping on would hang here.
+      release(Response.json({ items: [], next_cursor: null }))
+      await flushPromises()
+      expect(router.currentRoute.value.path).toBe('/more')
+
+      // Two skipped, the third out of reach: they come back.
+      page2(() => Promise.resolve(error(500, 'internal', 'Broken.')))
+      const again = await open('/review')
+      await settled()
+      await press(again.wrapper, 'Skip')
+      await press(again.wrapper, 'Skip')
+      await vi.advanceTimersByTimeAsync(8000)
+      await flushPromises()
+      expect(payee(again.wrapper)).toBe('Pet Shop')
+      expect(again.wrapper.get('[role="alert"]').text()).toBe('Broken.')
+    })
+
+    it('cannot skip to a next page that failed to load', async () => {
+      server.reviewing = [2]
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (request: Request) => {
+          const { pathname, search } = new URL(request.url)
+          if (pathname !== '/api/v1/review') return answer(request)
+          if (search !== '') return error(500, 'internal', 'Broken.')
+          const page = (await (await answer(request)).json()) as object
+          return Response.json({ ...page, next_cursor: 'x' })
+        }),
+      )
+      const { wrapper } = await open('/review')
+      await settled()
+      const skip = () => wrapper.findAll('article button').find((b) => b.text() === 'Skip')
+      expect(skip()?.attributes()).not.toHaveProperty('disabled')
+      await press(wrapper, 'Skip')
+      await vi.advanceTimersByTimeAsync(8000)
+      await flushPromises()
+      expect(payee(wrapper)).toBe('Bakery')
+      expect(skip()?.attributes()).toHaveProperty('disabled')
+    })
+
+    it('shows a row again when its undo worked but the answer was lost', async () => {
+      server.reviewing = [2]
+      server.suggestions = [suggested]
+      const { wrapper } = await open('/review')
+      await settled()
+      await press(wrapper, 'Groceries')
+      server.reviewing = [2]
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((request: Request) =>
+          request.method === 'POST' ? error(409, 'cant_undo', 'No.') : answer(request),
+        ),
+      )
+      await press(wrapper, 'Undo')
+      expect(payee(wrapper)).toBe('Bakery')
+      expect(done(wrapper)).toBe('0 of 1 done')
+    })
+
+    it('cannot skip the only one', async () => {
+      server.reviewing = [2]
+      const { wrapper } = await open('/review')
+      const skip = wrapper.findAll('article button').find((b) => b.text() === 'Skip')
+      expect(skip?.attributes()).toHaveProperty('disabled')
+    })
+
+    it('undoes the last pick, even after the queue ran out', async () => {
+      server.reviewing = [2]
+      server.suggestions = [suggested]
+      const { wrapper } = await open('/review')
+      await settled()
+      expect(done(wrapper)).toBe('0 of 1 done')
+      await press(wrapper, 'Groceries')
+      expect(wrapper.find('article').exists()).toBe(false)
+      expect(done(wrapper)).toBe('1 of 1 done')
+      expect(status(wrapper)).toBe('Bakery: Groceries')
+      await press(wrapper, 'Undo')
+      expect(payee(wrapper)).toBe('Bakery')
+      expect(done(wrapper)).toBe('0 of 1 done')
+      expect(server.decided).toEqual([])
+    })
+
+    it('says why an undo failed, and offers it again unless it was refused', async () => {
+      server.reviewing = [3, 2]
+      server.suggestions = [suggested]
+      const { wrapper } = await open('/review')
+      await settled()
+      await press(wrapper, 'Groceries')
+      const failing = (status: number) => {
+        vi.stubGlobal(
+          'fetch',
+          vi.fn((request: Request) =>
+            request.method === 'POST'
+              ? error(status, 'x', `No ${String(status)}.`)
+              : answer(request),
+          ),
+        )
+      }
+      failing(500)
+      await press(wrapper, 'Undo')
+      expect(wrapper.get('main [role="alert"]').text()).toBe('No 500.')
+      expect(status(wrapper)).toBe('Pet Shop: Groceries')
+      failing(409)
+      await press(wrapper, 'Undo')
+      expect(wrapper.get('main [role="alert"]').text()).toBe('No 409.')
+      expect(status(wrapper)).toBe('')
+      expect(payee(wrapper)).toBe('Bakery')
+    })
+
+    it('ticks Always review and puts the old setting back when unticked', async () => {
+      server.payees = [{ id: 1, name: 'Bakery', review_mode: 'never', look_alikes: [] }]
+      server.reviewing = [2]
+      const { wrapper } = await open('/review')
+      const box = wrapper.get<HTMLInputElement>('article input[type="checkbox"]')
+      expect(wrapper.get('article label').text()).toBe('Always review Bakery')
+      expect(box.element.checked).toBe(false)
+      await box.setValue(true)
+      await flushPromises()
+      expect(server.payees[0]?.review_mode).toBe('always')
+      expect(box.element.checked).toBe(true)
+      await box.setValue(false)
+      await flushPromises()
+      expect(server.payees[0]?.review_mode).toBe('never')
+      expect(box.element.checked).toBe(false)
+    })
+
+    it('offers to merge a look-alike, asks first, and shows the row under the kept payee', async () => {
+      server.payees = [
+        { id: 1, name: 'Bakery', review_mode: 'auto', look_alikes: [4] },
+        { id: 4, name: 'Bakery Ltd', review_mode: 'always', look_alikes: [] },
+      ]
+      server.reviewing = [2]
+      const { wrapper } = await open('/review')
+      expect(wrapper.get('article').text()).toContain('Same as Bakery Ltd?')
+      await press(wrapper, 'Merge')
+      await press(wrapper, 'Cancel')
+      expect(server.payees).toHaveLength(2)
+      await press(wrapper, 'Merge')
+      await press(wrapper, 'Merge into Bakery Ltd')
+      expect(payee(wrapper)).toBe('Bakery Ltd')
+      expect(wrapper.get('main').text()).toContain(
+        'Merged Bakery into Bakery Ltd: 1 transaction moved.',
+      )
+      expect(wrapper.get('article').text()).not.toContain('Same as')
     })
   })
 

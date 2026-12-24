@@ -100,6 +100,7 @@ pub use simplefin::{ClaimPolicy, SecretKey};
         sync_flags::restore,
         review::inbox,
         review::count,
+        review::undo,
         undecided::list,
         undecided::move_group,
         transactions::set_category,

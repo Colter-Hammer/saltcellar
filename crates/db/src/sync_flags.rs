@@ -431,6 +431,7 @@ pub async fn set_splits(
             return Err(SplitError::NoSuchCategory);
         }
     }
+    crate::review_undo::keep(&mut tx, id, author.user_id, author.at).await?;
     sqlx::query!(
         "DELETE FROM transaction_splits WHERE transaction_id = ?",
         id

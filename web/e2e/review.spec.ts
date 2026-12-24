@@ -2,36 +2,16 @@
 // on rows of its own. Other specs leave rows waiting too, so those are categorized first.
 import { expect, test, type Page } from '@playwright/test'
 import { smallTargets } from './look.js'
+import { ago, onlyWaiting } from './review-rows.js'
 
 test.use({ locale: 'en-US' })
 
-/** `days` before today, as the file has it: rows over 90 days old never reach Review. */
-const now = Date.now()
-const ago = (days: number) => new Date(now - days * 86_400_000).toISOString().slice(0, 10)
 /** The same day as the card says it. */
 const said = (days: number) =>
   new Date(`${ago(days)}T00:00:00Z`).toLocaleDateString('en-US', {
     dateStyle: 'medium',
     timeZone: 'UTC',
   })
-
-/** Categorizes whatever waits in Review. */
-async function clearInbox(page: Page) {
-  const { groups } = (await (await page.request.get('/api/v1/categories')).json()) as {
-    groups: { categories: { id: number }[] }[]
-  }
-  const category_id = groups.flatMap((group) => group.categories)[0]?.id
-  for (;;) {
-    const { items } = (await (await page.request.get('/api/v1/review')).json()) as {
-      items: { transaction: { id: number } }[]
-    }
-    if (items.length === 0) return
-    for (const { transaction } of items) {
-      const url = `/api/v1/transactions/${String(transaction.id)}/category`
-      expect((await page.request.put(url, { data: { category_id } })).ok()).toBe(true)
-    }
-  }
-}
 
 /** The badge in navigation `name` says `count` wait, or isn't there for none. */
 async function expectBadge(page: Page, name: string, count: number) {
@@ -41,38 +21,14 @@ async function expectBadge(page: Page, name: string, count: number) {
 }
 
 test('five rows are worked through on a phone and one on a desktop', async ({ page }) => {
-  await page.goto('/accounts')
-  await page.getByRole('button', { name: 'New account' }).click()
-  const account = page.getByRole('form', { name: 'New account' })
-  await account.getByLabel('Name').fill('Fake review account')
-  await account.getByLabel("What's in it today?").fill('100')
-  await account.getByRole('button', { name: 'Create account' }).click()
-  await expect(account).toBeHidden()
-  await clearInbox(page)
-
-  await page.goto('/import/file')
-  await page.getByLabel('Account').selectOption({ label: 'Fake review account' })
-  await page.getByLabel('Bank file').setInputFiles({
-    name: 'review.csv',
-    mimeType: 'text/csv',
-    buffer: Buffer.from(
-      [
-        'Date,Description,Amount',
-        `${ago(9)},DEMO REVIEW BOOKS,-14.00`,
-        `${ago(8)},DEMO REVIEW BOOKS,-9.25`,
-        `${ago(7)},DEMO REVIEW TOYS,-22.50`,
-        `${ago(6)},DEMO REVIEW BOOKS,-31.00`,
-        `${ago(5)},DEMO REVIEW CAFE,-4.75`,
-        `${ago(4)},DEMO REVIEW TOYS,-18.00`,
-      ].join('\n'),
-    ),
-  })
-  const mapping = page.getByRole('region', { name: 'Mapping' })
-  const preview = page.getByRole('region', { name: 'Preview' })
-  await expect(mapping.or(preview)).toBeVisible()
-  if (await mapping.isVisible()) await mapping.getByRole('button', { name: 'Preview' }).click()
-  await preview.getByRole('button', { name: 'Import' }).click()
-  await expect(page.getByRole('region', { name: 'Imported' })).toBeVisible()
+  await onlyWaiting(page, 'Fake review account', [
+    `${ago(9)},DEMO REVIEW BOOKS,-14.00`,
+    `${ago(8)},DEMO REVIEW BOOKS,-9.25`,
+    `${ago(7)},DEMO REVIEW TOYS,-22.50`,
+    `${ago(6)},DEMO REVIEW BOOKS,-31.00`,
+    `${ago(5)},DEMO REVIEW CAFE,-4.75`,
+    `${ago(4)},DEMO REVIEW TOYS,-18.00`,
+  ])
   await expectBadge(page, 'Sidebar', 6)
 
   const card = page.getByRole('article')

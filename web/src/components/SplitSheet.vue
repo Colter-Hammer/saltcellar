@@ -16,7 +16,7 @@ import {
 } from 'reka-ui'
 import { computed, ref, watch } from 'vue'
 import { ApiError } from '@/api/client'
-import { type Transaction, useSetSplits } from '@/api/transactions'
+import { type SplitLineEntry, useSetSplits } from '@/api/transactions'
 import CategoryPicker from '@/components/CategoryPicker.vue'
 import Money from '@/components/Money.vue'
 import { useFormatting } from '@/lib/format'
@@ -27,15 +27,22 @@ import {
   restAmount,
   type SplitLineFields,
   splitFieldsOf,
+  type Splittable,
   splitRemaining,
 } from '@/lib/split'
 import { payeeLabel } from '@/lib/transactions'
 
-const props = defineProps<{ transaction: Transaction }>()
+const props = defineProps<{
+  transaction: Splittable
+  /** Saves the lines in place of the sheet, which stays open and says why when it throws. */
+  save?: (lines: SplitLineEntry[]) => Promise<void>
+  /** The button does nothing. */
+  disabled?: boolean
+}>()
 
 const formatting = useFormatting()
 const setSplits = useSetSplits()
-const saving = computed(() => setSplits.isPending.value)
+const saving = ref(false)
 const open = ref(false)
 const lines = ref<SplitLineFields[]>([])
 const failure = ref('')
@@ -57,20 +64,28 @@ function fillRest(line: SplitLineFields) {
   line.amount = restAmount(line, lines.value, total.value, formatting.value)
 }
 
-async function save() {
+function onOpen(wanted: boolean) {
+  open.value = wanted && !props.disabled
+}
+
+async function submit() {
   if (typeof read.value === 'string' || saving.value) return
   failure.value = ''
+  saving.value = true
   try {
-    await setSplits.mutateAsync({ id: props.transaction.id, lines: read.value })
+    if (props.save) await props.save(read.value)
+    else await setSplits.mutateAsync({ id: props.transaction.id, lines: read.value })
     open.value = false
   } catch (error) {
     failure.value = error instanceof ApiError ? error.message : 'Something went wrong.'
+  } finally {
+    saving.value = false
   }
 }
 </script>
 
 <template>
-  <DialogRoot v-model:open="open">
+  <DialogRoot :open="open" @update:open="onOpen">
     <DialogTrigger as-child>
       <slot />
     </DialogTrigger>
@@ -88,7 +103,7 @@ async function save() {
           <Money :minor="total" signed />
         </DialogDescription>
 
-        <form aria-label="Split" class="flex min-h-0 flex-col gap-3" @submit.prevent="save">
+        <form aria-label="Split" class="flex min-h-0 flex-col gap-3" @submit.prevent="submit">
           <div class="flex min-h-0 flex-col gap-3 overflow-y-auto">
             <fieldset
               v-for="(line, index) in lines"
