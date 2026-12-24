@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE transfers SET state = 'confirmed', confirmed_by = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "5837f422b5c711b0902a9b5f5360f3b24e7d24fe3698bf5a022189dedc562d17"
+}

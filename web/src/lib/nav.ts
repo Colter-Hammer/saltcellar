@@ -1,5 +1,6 @@
 // Navigation grows with the milestones: only screens that exist are listed (docs/spec/foundations.md#frontend).
 import {
+  ArrowLeftRight,
   ArrowDownToLine,
   FileUp,
   FolderTree,
@@ -31,6 +32,7 @@ export const tabs: readonly (NavItem & { tab: Tab })[] = [
 /** What More lists on phones; the desktop sidebar shows them directly. */
 export function moreItems(undecided: boolean): readonly NavItem[] {
   return [
+    { to: '/transfers', label: 'Transfers', icon: ArrowLeftRight },
     { to: '/categories', label: 'Categories', icon: FolderTree },
     { to: '/import', label: 'Import from Actual', icon: ArrowDownToLine },
     { to: '/import/file', label: 'Import a file', icon: FileUp },

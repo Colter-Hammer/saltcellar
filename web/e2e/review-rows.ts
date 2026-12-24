@@ -8,7 +8,7 @@ const now = Date.now()
 export const ago = (days: number) => new Date(now - days * 86_400_000).toISOString().slice(0, 10)
 
 /** Categorizes whatever waits in Review. */
-async function clearInbox(page: Page) {
+export async function clearInbox(page: Page) {
   const { groups } = (await (await page.request.get('/api/v1/categories')).json()) as {
     groups: { categories: { id: number }[] }[]
   }
@@ -25,8 +25,8 @@ async function clearInbox(page: Page) {
   }
 }
 
-/** Makes `rows` (`date,description,amount`) the only ones waiting, on a new account `name`. */
-export async function onlyWaiting(page: Page, name: string, rows: string[]) {
+/** Adds account `name`, with 100 in it. */
+export async function newAccount(page: Page, name: string) {
   await page.goto('/accounts')
   await page.getByRole('button', { name: 'New account' }).click()
   const account = page.getByRole('form', { name: 'New account' })
@@ -34,8 +34,10 @@ export async function onlyWaiting(page: Page, name: string, rows: string[]) {
   await account.getByLabel("What's in it today?").fill('100')
   await account.getByRole('button', { name: 'Create account' }).click()
   await expect(account).toBeHidden()
-  await clearInbox(page)
+}
 
+/** Imports `rows` (`date,description,amount`) from a CSV file into account `name`. */
+export async function importRows(page: Page, name: string, rows: string[]) {
   await page.goto('/import/file')
   await page.getByLabel('Account').selectOption({ label: name })
   await page.getByLabel('Bank file').setInputFiles({
@@ -49,4 +51,11 @@ export async function onlyWaiting(page: Page, name: string, rows: string[]) {
   if (await mapping.isVisible()) await mapping.getByRole('button', { name: 'Preview' }).click()
   await preview.getByRole('button', { name: 'Import' }).click()
   await expect(page.getByRole('region', { name: 'Imported' })).toBeVisible()
+}
+
+/** Makes `rows` (`date,description,amount`) the only ones waiting, on a new account `name`. */
+export async function onlyWaiting(page: Page, name: string, rows: string[]) {
+  await newAccount(page, name)
+  await clearInbox(page)
+  await importRows(page, name, rows)
 }

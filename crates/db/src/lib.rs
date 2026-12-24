@@ -27,6 +27,7 @@ mod sync_health;
 mod sync_schedule;
 mod synced_rows;
 mod transactions;
+mod transfer_list;
 mod transfers;
 mod undecided;
 
@@ -112,6 +113,10 @@ pub use synced_rows::{
 pub use transactions::{
     BatchRef, Filter, SplitLine, Tag, TransactionDetail, TransactionPage, TransactionRow,
     set_excluded, tags, transaction, transactions,
+};
+pub use transfer_list::{
+    Transfer, TransferError, TransferLeg, Transfers, confirm_transfer, reject_transfer, transfers,
+    unmatch_transfer,
 };
 pub use undecided::{DecideError, UndecidedGroup, decide_group, undecided_groups};
 
@@ -273,6 +278,7 @@ mod tests {
                 "payee_look_alikes",
                 "payee_merged_names",
                 "payees",
+                "rejected_transfers",
                 "review_undos",
                 "sessions",
                 "settings",

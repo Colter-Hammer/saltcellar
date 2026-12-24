@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE OR IGNORE rejected_transfers\n         SET from_txn_id = CASE WHEN from_txn_id = ?1 THEN ?2 ELSE from_txn_id END,\n             to_txn_id = CASE WHEN to_txn_id = ?1 THEN ?2 ELSE to_txn_id END\n         WHERE from_txn_id = ?1 OR to_txn_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "4e46b9a604b8c16c76f2730776e31237dbc2e520a03be1989e0ff340aadc14a3"
+}

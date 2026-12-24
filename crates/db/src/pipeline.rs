@@ -120,17 +120,18 @@ pub(crate) async fn today(tx: &mut SqliteConnection, now: jiff::Timestamp) -> Re
 /// # Errors
 /// If the database fails or holds a value the app can't read.
 pub(crate) async fn run(tx: &mut SqliteConnection, today: Date) -> Result<u64, Error> {
-    run_without(tx, today, None).await
+    run_without(tx, today, &[]).await
 }
 
-/// [`run`], with row `not_a_leg` left out of transfer detection: a person just said it isn't one.
+/// [`run`], with the rows `not_legs` left out of transfer detection: a person just said they aren't
+/// legs.
 ///
 /// # Errors
 /// As [`run`].
 pub(crate) async fn run_without(
     tx: &mut SqliteConnection,
     today: Date,
-    not_a_leg: Option<i64>,
+    not_legs: &[i64],
 ) -> Result<u64, Error> {
     let day = today.to_string();
     // Their wait over, these go straight on: a partner would have found them when it came.
@@ -165,7 +166,7 @@ pub(crate) async fn run_without(
     let mut left = if fresh.is_empty() {
         Vec::new()
     } else {
-        crate::transfers::find(tx, &fresh, today, not_a_leg).await?
+        crate::transfers::find(tx, &fresh, today, not_legs).await?
     };
     // One a new row just paired with is settled, and one under Decide later isn't the app's.
     for &id in &expired {

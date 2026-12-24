@@ -54,7 +54,7 @@ pub struct Leg {
 }
 
 /// Two legs, by row id: the money left `from` and arrived in `to`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Pair {
     pub from: i64,
     pub to: i64,
@@ -191,17 +191,24 @@ impl<'a> Digits<'a> {
 /// Finds the transfers among `legs`.
 ///
 /// - `legs`: the new rows, plus every row within five days of them that could still become a leg,
-///   so that rivals are counted. Leave out rows that are already a leg, that the household
-///   categorized, or whose pair it rejected.
+///   so that rivals are counted. Leave out rows that are already a leg or that the household
+///   categorized.
 /// - `accounts`: every household account, closed and balances-only ones too, so that a
 ///   description naming one of them rules out the others.
+/// - `rejected`: pairs the household said aren't transfers. They're never found again, and aren't
+///   rivals; either row can still pair with another.
 /// - `today`: in the household timezone; a lone leg past its wait isn't returned.
 ///
 /// A row can be in only one stored transfer, so weak pairs never share a leg *(agent)*: of the
 /// possible pairs, the one whose text names the account goes first, then transfer-like text, then
 /// the closest dates, then the oldest rows. The result doesn't depend on the order of `legs`.
 #[must_use]
-pub fn detect(legs: &[Leg], accounts: &[Account], today: Date) -> Detection {
+pub fn detect(
+    legs: &[Leg],
+    accounts: &[Account],
+    rejected: &BTreeSet<Pair>,
+    today: Date,
+) -> Detection {
     let digits = Digits::new(accounts);
     let mut reads: Vec<Read> = legs.iter().map(|leg| digits.read(leg)).collect();
     reads.sort_by_key(|read| (read.leg.date, read.leg.id));
@@ -215,6 +222,12 @@ pub fn detect(legs: &[Leg], accounts: &[Account], today: Date) -> Detection {
         .filter(|read| read.leg.amount.is_negative())
         .filter_map(|out| Some((out, arrivals.get(&out.leg.amount.checked_neg()?)?)))
         .flat_map(|(out, into)| into.iter().map(move |into| (out, *into)))
+        .filter(|(out, into)| {
+            !rejected.contains(&Pair {
+                from: out.leg.id,
+                to: into.leg.id,
+            })
+        })
         .filter_map(|(out, into)| digits.candidate(out, into))
         .collect();
 

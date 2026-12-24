@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE transactions\n         SET category_id = NULL, categorized_by = 'transfer', categorization_reason = ?\n         WHERE id IN (?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "a388057acb4ab885b0910d86172d0378b3433749da60c6e65bfe1350bb6b30f0"
+}

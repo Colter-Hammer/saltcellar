@@ -82,7 +82,7 @@ pub async fn add_manual_transaction(
     .await?;
     crate::edit::set_tags(&mut tx, id, &entry.tags).await?;
     write_transfer(&mut tx, id, entry, author).await?;
-    pair_up(&mut tx, None, author.at).await?;
+    pair_up(&mut tx, &[], author.at).await?;
     tx.commit().await?;
     Ok(id)
 }
@@ -152,9 +152,10 @@ pub async fn update_manual_transaction(
     // A typed transfer turned into a category isn't suggested again; a candidate still is.
     let taken_back =
         typed_transfer(&mut tx, id).await? && matches!(entry.lands, Lands::Category(_));
+    let not_legs = if taken_back { &[id][..] } else { &[] };
     crate::transfers::unpair(&mut tx, id).await?;
     write_transfer(&mut tx, id, entry, author).await?;
-    pair_up(&mut tx, taken_back.then_some(id), author.at).await?;
+    pair_up(&mut tx, not_legs, author.at).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -171,14 +172,14 @@ async fn typed_transfer(tx: &mut sqlx::SqliteConnection, id: i64) -> Result<bool
 }
 
 /// Fills the missing leg of a transfer just written, and runs the pipeline over the row a pair that
-/// came apart left. That row isn't paired with `not_a_leg` again.
+/// came apart left. That row isn't paired with the rows `not_legs` again.
 async fn pair_up(
     tx: &mut sqlx::SqliteConnection,
-    not_a_leg: Option<i64>,
+    not_legs: &[i64],
     now: jiff::Timestamp,
 ) -> Result<(), Error> {
     let today = crate::pipeline::today(tx, now).await?;
-    crate::pipeline::run_without(tx, today, not_a_leg).await?;
+    crate::pipeline::run_without(tx, today, not_legs).await?;
     Ok(())
 }
 
@@ -201,7 +202,7 @@ pub async fn delete_manual_transaction(
     // Tags go with it (ON DELETE CASCADE); a bank row flagged as maybe this
     // one isn't any more.
     crate::synced_rows::remove(&mut tx, id).await?;
-    pair_up(&mut tx, None, now).await?;
+    pair_up(&mut tx, &[], now).await?;
     tx.commit().await?;
     Ok(())
 }
