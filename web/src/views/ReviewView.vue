@@ -4,7 +4,7 @@
 // to the back of the queue while this screen is open, and Undo takes back the last pick, split or
 // skip.
 import { CircleCheck } from '@lucide/vue'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { ApiError } from '@/api/client'
 import { type ReviewMode, usePayeeEdits, useSetReviewMode } from '@/api/payees'
 import { type ReviewItem, useReviewCount, useReviewInbox, useUndoReview } from '@/api/review'
@@ -41,8 +41,11 @@ const wantsMore = computed(
   () =>
     queue.value.fresh.length === 0 && inbox.hasNextPage.value && !inbox.isFetchNextPageError.value,
 )
+// Once the screen is left the query's state stops changing, so the loop would never end.
+let left = false
+onBeforeUnmount(() => (left = true))
 async function loadMore() {
-  while (wantsMore.value) await inbox.fetchNextPage({ cancelRefetch: false })
+  while (!left && wantsMore.value) await inbox.fetchNextPage({ cancelRefetch: false })
 }
 watch(wantsMore, () => void loadMore(), { immediate: true })
 
@@ -59,6 +62,11 @@ watch(
   () => current.value?.transaction.id,
   (id) => (shownId.value = id),
   { immediate: true },
+)
+
+/** There's another to skip to: loaded, or on a page that can still be. */
+const canSkip = computed(
+  () => waiting.value.length > 1 || (inbox.hasNextPage.value && !inbox.isFetchNextPageError.value),
 )
 
 const payee = computed(() => payees.data.value?.find(({ id }) => id === current.value?.payee_id))
@@ -79,8 +87,8 @@ const screen = ref<HTMLElement>()
 const progress = ref({ done: 0, total: 0 })
 watch(
   [() => decided.value.size, count.data, saving],
-  ([done, left, busy]) => {
-    if (!busy && left !== undefined) progress.value = { done, total: done + left }
+  ([done, waits, busy]) => {
+    if (!busy && waits !== undefined) progress.value = { done, total: done + waits }
   },
   { immediate: true },
 )
@@ -183,6 +191,10 @@ async function undo() {
     // A refusal won't change; anything else can be tried again.
     if (error instanceof ApiError && (error.status === 404 || error.status === 409)) {
       last.value = undefined
+      // It waits all the same when an earlier Undo worked but its answer was lost.
+      if (inbox.data.value?.pages.some((page) => page.items.some((i) => i.transaction.id === id))) {
+        decided.value.delete(id)
+      }
     }
     return
   }
@@ -262,7 +274,7 @@ async function merge(id: number) {
       :payee="payee"
       :look-alike="lookAlike"
       :saving="saving"
-      :can-skip="waiting.length > 1 || inbox.hasNextPage.value"
+      :can-skip="canSkip"
       :split="splitCurrent"
       :failure="failure?.id === current.transaction.id ? failure.message : undefined"
       @pick="pick(current, $event)"

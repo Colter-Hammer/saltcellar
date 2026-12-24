@@ -39,8 +39,9 @@ const emit = defineEmits<{
 
 const formatting = useFormatting()
 
-// The next card's suggestions land where the last one's were, so for a moment they ignore presses: the
-// second half of a double press mustn't categorize a transaction nobody has read *(agent)*.
+// The next card's suggestions and Skip land where the last one's were, so for a moment they ignore
+// presses: the second half of a double press mustn't decide or skip a transaction nobody has read
+// *(agent)*.
 const SETTLE_MS = 400
 const settling = ref(true)
 const timer = globalThis.setTimeout(() => (settling.value = false), SETTLE_MS)
@@ -181,8 +182,8 @@ function pickSuggestion(categoryId: number) {
         class="min-h-row-touch flex-1 rounded-md border px-3 py-2 hover:bg-accent disabled:opacity-50"
         :class="{ 'opacity-50': saving }"
         :disabled="!canSkip"
-        :aria-disabled="saving"
-        @click="saving || emit('skip')"
+        :aria-disabled="waits"
+        @click="waits || emit('skip')"
       >
         Skip
       </button>

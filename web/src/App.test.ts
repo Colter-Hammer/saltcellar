@@ -2487,6 +2487,13 @@ describe('From Actual, undecided', () => {
       server.transactions.push({ ...third, id: 9, payee: 'Cafe' })
       server.reviewing = [3, 2, 9]
       const { router, wrapper } = await open('/review')
+      await settled()
+      // A second press landing on the next card does nothing.
+      await wrapper
+        .findAll('article button')
+        .find((b) => b.text() === 'Skip')
+        ?.trigger('click')
+      await flushPromises()
       await press(wrapper, 'Skip')
       expect(payee(wrapper)).toBe('Bakery')
       expect(status(wrapper)).toBe('Pet Shop: skipped')
@@ -2509,6 +2516,61 @@ describe('From Actual, undecided', () => {
       await router.push('/review')
       await flushPromises()
       expect(payee(wrapper)).toBe('Pet Shop')
+    })
+
+    it('can be left while the next page loads, and cannot skip to one that failed', async () => {
+      const bakery = server.transactions.find(({ id }) => id === 2)
+      if (bakery === undefined) throw new Error('no Bakery')
+      server.transactions.push({ ...bakery, id: 9, payee: 'Cafe' })
+      server.reviewing = [3, 2, 9]
+      let release: (response: Response) => void = () => undefined
+      const page2 = (reply: () => Promise<Response>) => {
+        vi.stubGlobal(
+          'fetch',
+          vi.fn((request: Request) => (request.url.includes('after=') ? reply() : answer(request))),
+        )
+      }
+      page2(() => new Promise((resolve) => (release = resolve)))
+      const { router, wrapper } = await open('/review')
+      await settled()
+      await press(wrapper, 'Skip')
+      await press(wrapper, 'Skip')
+      expect(wrapper.find('article').exists()).toBe(false)
+      expect(wrapper.get('main').text()).not.toContain('Nothing to review.')
+      await router.push('/more')
+      // Looping on would hang here.
+      release(Response.json({ items: [], next_cursor: null }))
+      await flushPromises()
+      expect(router.currentRoute.value.path).toBe('/more')
+
+      // Two skipped, the third out of reach: they come back.
+      page2(() => Promise.resolve(error(500, 'internal', 'Broken.')))
+      const again = await open('/review')
+      await settled()
+      await press(again.wrapper, 'Skip')
+      await press(again.wrapper, 'Skip')
+      await vi.advanceTimersByTimeAsync(8000)
+      await flushPromises()
+      expect(payee(again.wrapper)).toBe('Pet Shop')
+      expect(again.wrapper.get('[role="alert"]').text()).toBe('Broken.')
+    })
+
+    it('shows a row again when its undo worked but the answer was lost', async () => {
+      server.reviewing = [2]
+      server.suggestions = [suggested]
+      const { wrapper } = await open('/review')
+      await settled()
+      await press(wrapper, 'Groceries')
+      server.reviewing = [2]
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((request: Request) =>
+          request.method === 'POST' ? error(409, 'cant_undo', 'No.') : answer(request),
+        ),
+      )
+      await press(wrapper, 'Undo')
+      expect(payee(wrapper)).toBe('Bakery')
+      expect(done(wrapper)).toBe('0 of 1 done')
     })
 
     it('cannot skip the only one', async () => {
