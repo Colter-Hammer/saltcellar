@@ -2518,7 +2518,7 @@ describe('From Actual, undecided', () => {
       expect(payee(wrapper)).toBe('Pet Shop')
     })
 
-    it('can be left while the next page loads, and cannot skip to one that failed', async () => {
+    it('can be left while the next page loads, and brings back the skipped when it fails', async () => {
       const bakery = server.transactions.find(({ id }) => id === 2)
       if (bakery === undefined) throw new Error('no Bakery')
       server.transactions.push({ ...bakery, id: 9, payee: 'Cafe' })
@@ -2553,6 +2553,29 @@ describe('From Actual, undecided', () => {
       await flushPromises()
       expect(payee(again.wrapper)).toBe('Pet Shop')
       expect(again.wrapper.get('[role="alert"]').text()).toBe('Broken.')
+    })
+
+    it('cannot skip to a next page that failed to load', async () => {
+      server.reviewing = [2]
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (request: Request) => {
+          const { pathname, search } = new URL(request.url)
+          if (pathname !== '/api/v1/review') return answer(request)
+          if (search !== '') return error(500, 'internal', 'Broken.')
+          const page = (await (await answer(request)).json()) as object
+          return Response.json({ ...page, next_cursor: 'x' })
+        }),
+      )
+      const { wrapper } = await open('/review')
+      await settled()
+      const skip = () => wrapper.findAll('article button').find((b) => b.text() === 'Skip')
+      expect(skip()?.attributes()).not.toHaveProperty('disabled')
+      await press(wrapper, 'Skip')
+      await vi.advanceTimersByTimeAsync(8000)
+      await flushPromises()
+      expect(payee(wrapper)).toBe('Bakery')
+      expect(skip()?.attributes()).toHaveProperty('disabled')
     })
 
     it('shows a row again when its undo worked but the answer was lost', async () => {
