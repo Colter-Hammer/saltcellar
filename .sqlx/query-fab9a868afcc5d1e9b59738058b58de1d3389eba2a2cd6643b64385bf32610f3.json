@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE transactions\n         SET categorization_reason = CASE WHEN id IN (SELECT id FROM v_possible_legs)\n               AND category_id IS NULL AND categorized_by IS NULL\n               THEN NULL ELSE categorization_reason END,\n             awaiting_transfer_until = NULL, needs_pipeline = 0\n         WHERE needs_pipeline = 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "fab9a868afcc5d1e9b59738058b58de1d3389eba2a2cd6643b64385bf32610f3"
+}

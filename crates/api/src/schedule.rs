@@ -115,7 +115,10 @@ pub(crate) async fn tick(state: &AppState) -> Result<(), ApiError> {
     }
     // A lone transfer leg's wait ends with the day, whether or not anything syncs.
     if db::pipeline_due(&state.pool, state.now()).await? {
-        db::run_pipeline(&state.pool, state.now()).await?;
+        // A sync under way runs it when every account is in; half of them could mispair a transfer.
+        if let Ok(_idle) = state.sync_lock.try_lock() {
+            db::run_pipeline(&state.pool, state.now()).await?;
+        }
     }
     Ok(())
 }

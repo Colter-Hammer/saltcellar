@@ -61,18 +61,36 @@ async fn a_synced_card_payment_shows_as_a_transfer_and_never_waits_in_review() {
     sync_now(&app).await;
     assert_eq!(transfers(&app).await, found("TRN-demo-cardpay-2"));
 
-    // The lone leg's wait ends without a sync.
+    // The lone leg's wait ends with a scheduled sync.
     app.wait(jiff::SignedDuration::from_hours(24 * 6));
     crate::schedule::tick(&app.state).await.unwrap();
-    let lone: Option<String> = sqlx::query_scalar(
-        "SELECT awaiting_transfer_until FROM transactions WHERE external_id = 'TRN-demo-out-1'",
-    )
-    .fetch_one(&app.pool)
-    .await
-    .unwrap();
-    assert_eq!(lone, None);
+    assert_eq!(lone_wait(&app).await, None);
     assert_eq!(
         read(&app, "/api/v1/review/count").await["count"],
         waiting["count"].as_i64().unwrap() + 1
     );
+
+    // And without one, but never in the middle of one.
+    sqlx::query(
+        "UPDATE transactions SET awaiting_transfer_until = '2026-10-30'
+         WHERE external_id = 'TRN-demo-out-1'",
+    )
+    .execute(&app.pool)
+    .await
+    .unwrap();
+    let syncing = app.state.sync_lock.lock().await;
+    crate::schedule::tick(&app.state).await.unwrap();
+    assert!(lone_wait(&app).await.is_some());
+    drop(syncing);
+    crate::schedule::tick(&app.state).await.unwrap();
+    assert_eq!(lone_wait(&app).await, None);
+}
+
+async fn lone_wait(app: &App) -> Option<String> {
+    sqlx::query_scalar(
+        "SELECT awaiting_transfer_until FROM transactions WHERE external_id = 'TRN-demo-out-1'",
+    )
+    .fetch_one(&app.pool)
+    .await
+    .unwrap()
 }

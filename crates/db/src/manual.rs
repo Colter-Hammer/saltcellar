@@ -82,7 +82,7 @@ pub async fn add_manual_transaction(
     .await?;
     crate::edit::set_tags(&mut tx, id, &entry.tags).await?;
     write_transfer(&mut tx, id, entry, author).await?;
-    pair_up(&mut tx, author.at).await?;
+    pair_up(&mut tx, None, author.at).await?;
     tx.commit().await?;
     Ok(id)
 }
@@ -151,16 +151,20 @@ pub async fn update_manual_transaction(
     // Its transfer is written afresh, and finds the leg it had again if they still match.
     crate::transfers::unpair(&mut tx, id).await?;
     write_transfer(&mut tx, id, entry, author).await?;
-    pair_up(&mut tx, author.at).await?;
+    pair_up(&mut tx, Some(id), author.at).await?;
     tx.commit().await?;
     Ok(())
 }
 
 /// Fills the missing leg of a transfer just written, and runs the pipeline over the row a pair that
-/// came apart left.
-async fn pair_up(tx: &mut sqlx::SqliteConnection, now: jiff::Timestamp) -> Result<(), Error> {
+/// came apart left. That row isn't paired with `edited` again: the household just saw it.
+async fn pair_up(
+    tx: &mut sqlx::SqliteConnection,
+    edited: Option<i64>,
+    now: jiff::Timestamp,
+) -> Result<(), Error> {
     let today = crate::pipeline::today(tx, now).await?;
-    crate::pipeline::run(tx, today).await?;
+    crate::pipeline::run_without(tx, today, edited).await?;
     Ok(())
 }
 
@@ -176,10 +180,21 @@ pub async fn delete_manual_transaction(
 ) -> Result<(), ManualError> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     check_editable(&mut tx, id).await?;
-    // Tags and a one-leg transfer go with it (ON DELETE CASCADE); a bank row flagged as maybe this
+    // The Transfer to… it made was this entry's word alone, so it goes and lets its other leg go.
+    let made_it = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM transfers WHERE matched_by = 'manual'
+             AND (from_txn_id = ?1 OR to_txn_id = ?1)) AS "made_it!: bool""#,
+        id
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if made_it {
+        crate::transfers::unpair(&mut tx, id).await?;
+    }
+    // Tags go with it (ON DELETE CASCADE); a bank row flagged as maybe this
     // one isn't any more.
     crate::synced_rows::remove(&mut tx, id).await?;
-    pair_up(&mut tx, now).await?;
+    pair_up(&mut tx, None, now).await?;
     tx.commit().await?;
     Ok(())
 }

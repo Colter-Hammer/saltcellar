@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE transactions SET awaiting_transfer_until = NULL, categorization_reason = NULL\n           WHERE awaiting_transfer_until < ? AND awaiting_transfer_until IS NOT NULL\n             AND category_id IS NULL AND categorized_by IS NULL AND needs_pipeline = 0\n           RETURNING id AS \"id!: i64\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4503b58ef8887f408b5823aa933fba97de51bcbd63365a2cdfa8ba67e7440f28"
+}

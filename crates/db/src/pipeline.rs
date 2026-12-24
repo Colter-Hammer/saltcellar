@@ -120,15 +120,30 @@ pub(crate) async fn today(tx: &mut SqliteConnection, now: jiff::Timestamp) -> Re
 /// # Errors
 /// If the database fails or holds a value the app can't read.
 pub(crate) async fn run(tx: &mut SqliteConnection, today: Date) -> Result<u64, Error> {
+    run_without(tx, today, None).await
+}
+
+/// [`run`], with row `not_a_leg` left out of transfer detection: a person just said it isn't one.
+///
+/// # Errors
+/// As [`run`].
+pub(crate) async fn run_without(
+    tx: &mut SqliteConnection,
+    today: Date,
+    not_a_leg: Option<i64>,
+) -> Result<u64, Error> {
     let day = today.to_string();
-    sqlx::query!(
-        "UPDATE transactions SET awaiting_transfer_until = NULL, needs_pipeline = 1
-         WHERE awaiting_transfer_until < ? AND awaiting_transfer_until IS NOT NULL
-           AND category_id IS NULL AND categorized_by IS NULL",
+    // Their wait over, these go straight on: a partner would have found them when it came.
+    let mut left = sqlx::query_scalar!(
+        r#"UPDATE transactions SET awaiting_transfer_until = NULL, categorization_reason = NULL
+           WHERE awaiting_transfer_until < ? AND awaiting_transfer_until IS NOT NULL
+             AND category_id IS NULL AND categorized_by IS NULL AND needs_pipeline = 0
+           RETURNING id AS "id!: i64""#,
         day
     )
-    .execute(&mut *tx)
+    .fetch_all(&mut *tx)
     .await?;
+    let expired = left.len();
     crate::transfers::fill_missing_legs(tx).await?;
     let fresh = sqlx::query_scalar!(
         r#"SELECT t.id AS "id!: i64"
@@ -143,15 +158,15 @@ pub(crate) async fn run(tx: &mut SqliteConnection, today: Date) -> Result<u64, E
          SET categorization_reason = CASE WHEN id IN (SELECT id FROM v_possible_legs)
                AND category_id IS NULL AND categorized_by IS NULL
                THEN NULL ELSE categorization_reason END,
-             needs_pipeline = 0
+             awaiting_transfer_until = NULL, needs_pipeline = 0
          WHERE needs_pipeline = 1"
     )
     .execute(&mut *tx)
     .await?;
-    if fresh.is_empty() {
-        return Ok(0);
+    if !fresh.is_empty() {
+        left.extend(crate::transfers::find(tx, &fresh, today, not_a_leg).await?);
     }
-    for id in crate::transfers::find(tx, &fresh, today).await? {
+    for id in left {
         categorize_new_row(tx, id).await?;
         sqlx::query!(
             "UPDATE transactions SET categorization_reason = ?
@@ -162,7 +177,7 @@ pub(crate) async fn run(tx: &mut SqliteConnection, today: Date) -> Result<u64, E
         .execute(&mut *tx)
         .await?;
     }
-    Ok(fresh.len() as u64)
+    Ok((expired + fresh.len()) as u64)
 }
 
 /// The steps after transfer detection on row `id`, which has its payee. A row that already has a

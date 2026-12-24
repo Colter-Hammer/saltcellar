@@ -10,8 +10,9 @@ use crate::tests::migrated;
 use crate::{
     Author, CsvCommit, Resolution, SqlitePool, SyncTrigger, add_manual_transaction,
     apply_synced_rows, apply_synced_rows_in_run, categorize_leftovers, commit_csv_import,
-    delete_bank_row, dropped_rows, pipeline_due, resolve_sync_flag, restore_dropped, review_count,
-    run_pipeline, set_category, start_sync_run, undo_import, update_manual_transaction,
+    delete_bank_row, delete_manual_transaction, dropped_rows, pipeline_due, resolve_sync_flag,
+    restore_dropped, review_count, run_pipeline, set_category, start_sync_run, undo_import,
+    update_manual_transaction,
 };
 
 const CHECKING: i64 = 1;
@@ -332,7 +333,7 @@ async fn a_changed_amount_unpairs_an_automatic_pair_and_flags_a_confirmed_one() 
 }
 
 #[tokio::test]
-async fn a_confirmed_pair_whose_leg_is_deleted_is_kept_and_flagged_until_another_fits() {
+async fn a_confirmed_pair_whose_leg_is_deleted_is_kept_and_flagged() {
     let (_dir, pool) = ledger().await;
     sync_all(&pool, &payment()).await;
     exec(&pool, "UPDATE transfers SET confirmed_by = 1").await;
@@ -343,8 +344,13 @@ async fn a_confirmed_pair_whose_leg_is_deleted_is_kept_and_flagged_until_another
         [(None, Some("in".to_owned()), "confirmed".to_owned(), true)]
     );
     assert_eq!(filed(&pool, "in").await, leg());
-    sync(&pool, CHECKING, &[row("again", "2026-10-20", -900, "Demo")]).await;
-    assert_eq!(transfers(&pool).await, [pair("again", "in", "confirmed")]);
+    // Only a transfer a person typed in takes another row that fits.
+    let shop = row("shop", "2026-10-20", -900, "Demo Shop");
+    sync(&pool, CHECKING, &[shop]).await;
+    assert_eq!(
+        filed(&pool, "shop").await,
+        (Some(1), Some("history".to_owned()), None)
+    );
 }
 
 #[tokio::test]
@@ -678,4 +684,165 @@ async fn a_dropped_leg_restored_is_detected_again() {
     restore_dropped(&pool, dropped, 1, now()).await.unwrap();
     assert_eq!(transfers(&pool).await, [pair("out", "in", "confirmed")]);
     assert_eq!(filed(&pool, "out").await, leg());
+}
+
+/// A manual row, `Transfer to` the card, filled by the card's `in`.
+async fn typed_transfer(pool: &SqlitePool) -> i64 {
+    let id = add_manual_transaction(pool, &entry(Lands::TransferWith(CARD)), &author())
+        .await
+        .unwrap();
+    sync(pool, CARD, &payment()[1].1).await;
+    assert_eq!(filed(pool, "in").await, leg());
+    id
+}
+
+#[tokio::test]
+async fn taking_back_a_typed_transfer_lets_its_other_leg_go() {
+    for delete in [true, false] {
+        let (_dir, pool) = ledger().await;
+        let id = typed_transfer(&pool).await;
+        if delete {
+            delete_manual_transaction(&pool, id, now()).await.unwrap();
+        } else {
+            update_manual_transaction(&pool, id, &entry(Lands::Category(2)), &author())
+                .await
+                .unwrap();
+        }
+        // Edited into a category, it isn't offered as a candidate again, now or when the wait ends.
+        assert_eq!(transfers(&pool).await, [], "{delete}");
+        assert_eq!(
+            filed(&pool, "in").await,
+            (None, None, Some("2026-10-24".to_owned()))
+        );
+        run_pipeline(&pool, at("2026-10-25T09:00:00Z"))
+            .await
+            .unwrap();
+        assert_eq!(transfers(&pool).await, [], "{delete}");
+        assert_eq!(filed(&pool, "in").await, NONE);
+        assert_eq!(review_count(&pool).await.unwrap(), 1);
+    }
+}
+
+#[tokio::test]
+async fn undoing_an_import_keeps_a_typed_transfer_and_an_account_it_names() {
+    let (_dir, pool) = ledger().await;
+    exec(
+        &pool,
+        "INSERT INTO import_batches (id, format, file_name, added, matched, skipped)
+           VALUES (1, 'actual', 'fake.zip', 1, 0, 0);
+         UPDATE accounts SET created_by_batch_id = 1 WHERE id = 2;
+         INSERT INTO transactions (id, account_id, date, amount_minor, raw_description, source,
+             external_id, dedupe_key, created_at, updated_at)
+           VALUES (31, 2, '2026-10-20', 900, 'PMT', 'import', 'in', 'a', 'x', 'x');
+         INSERT INTO import_batch_rows (batch_id, transaction_id, outcome, import_ref)
+           VALUES (1, 31, 'inserted', 'a');",
+    )
+    .await;
+    let id = add_manual_transaction(&pool, &entry(Lands::TransferWith(CARD)), &author())
+        .await
+        .unwrap();
+    assert_eq!(filed(&pool, "in").await, leg());
+    undo_import(&pool, 1, false, now()).await.unwrap();
+    let kept: Vec<(i64, Option<i64>, i64)> =
+        sqlx::query_as("SELECT from_txn_id, to_txn_id, to_account_id FROM transfers")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(kept, [(id, None, CARD)]);
+    assert_eq!(review_count(&pool).await.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn a_bank_row_that_takes_over_a_manual_candidate_takes_its_category_and_isnt_a_leg() {
+    let taken = (Some(2), Some("user".to_owned()), None);
+    let waits = (None, None, Some("2026-10-24".to_owned()));
+    // Adopted by sync.
+    let (_dir, pool) = ledger().await;
+    add_manual_transaction(&pool, &entry(Lands::Category(2)), &author())
+        .await
+        .unwrap();
+    sync(&pool, CARD, &payment()[1].1).await;
+    assert_eq!(transfers(&pool).await.len(), 1);
+    let bank = row("bank", "2026-10-20", -900, "Demo Transfer");
+    sync(&pool, CHECKING, &[bank]).await;
+    assert_eq!(transfers(&pool).await, []);
+    assert_eq!(filed(&pool, "bank").await, taken);
+    assert_eq!(filed(&pool, "in").await, waits);
+
+    // Merged, also into a row a person categorized: the older one's category wins.
+    for flagged in [None, Some(1)] {
+        let (_dir, pool) = ledger().await;
+        let id = add_manual_transaction(&pool, &entry(Lands::Category(2)), &author())
+            .await
+            .unwrap();
+        sync(&pool, CARD, &payment()[1].1).await;
+        sqlx::query(
+            "INSERT INTO transactions (id, account_id, date, amount_minor, raw_description, source,
+                 external_id, dedupe_key, sync_flag, possible_duplicate_of, category_id,
+                 categorized_by)
+               VALUES (12, 1, '2026-10-20', -950, 'PMT', 'provider', 'bank', 'b',
+                 'possible_manual_match', ?1, ?2, CASE WHEN ?2 IS NULL THEN NULL ELSE 'user' END)",
+        )
+        .bind(id)
+        .bind(flagged)
+        .execute(&pool)
+        .await
+        .unwrap();
+        resolve_sync_flag(&pool, 12, Resolution::AcceptMatch, 1, now())
+            .await
+            .unwrap();
+        assert_eq!(transfers(&pool).await, [], "{flagged:?}");
+        assert_eq!(filed(&pool, "bank").await, taken, "{flagged:?}");
+        assert_eq!(filed(&pool, "in").await, waits, "{flagged:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_waiting_leg_whose_new_text_isnt_a_transfer_stops_waiting() {
+    let (_dir, pool) = ledger().await;
+    let held = pending(row("out", "2026-10-20", -500, "Transfer"));
+    sync(&pool, CHECKING, &[held]).await;
+    sync(
+        &pool,
+        CHECKING,
+        &[row("out", "2026-10-20", -550, "Deposit")],
+    )
+    .await;
+    assert_eq!(filed(&pool, "out").await, NONE);
+    assert_eq!(review_count(&pool).await.unwrap(), 1);
+}
+
+/// The backfill of migration 0026, on rows as the version before it left them.
+#[tokio::test]
+async fn upgrading_marks_the_uncategorized_rows_there_already() {
+    let (_dir, pool) = ledger().await;
+    exec(
+        &pool,
+        "INSERT INTO import_batches (id, format, file_name, added, matched, skipped)
+           VALUES (1, 'actual', 'fake.zip', 3, 0, 0);
+         INSERT INTO transactions (id, account_id, date, amount_minor, raw_description, source,
+             categorization_reason, dedupe_key, category_id, categorized_by)
+           VALUES (41, 1, '2026-10-01', -1, 'A', 'provider', 'new payee', 'a', NULL, NULL),
+                  (42, 1, '2026-10-01', -2, 'B', 'provider', '1 of 1', 'b', 1, 'history'),
+                  (43, 1, '2026-10-01', -3, 'C', 'import', 'new payee', 'c', NULL, NULL),
+                  (44, 1, '2026-10-01', -4, 'D', 'import', NULL, 'd', NULL, NULL),
+                  (45, 1, '2026-10-01', -5, 'E', 'import', NULL, 'e', NULL, NULL);
+         INSERT INTO import_batch_rows
+             (batch_id, transaction_id, outcome, import_ref, source_disposition)
+           VALUES (1, 43, 'inserted', 'c', 'uncategorized'), (1, 44, 'inserted', 'd', 'transfer'),
+                  (1, 45, 'inserted', 'e', 'undecided');",
+    )
+    .await;
+    let migration = include_str!("../../../migrations/0026_transfer_detection.sql");
+    let backfill = &migration[migration.rfind("UPDATE transactions").unwrap()..];
+    sqlx::raw_sql(sqlx::AssertSqlSafe(backfill))
+        .execute(&pool)
+        .await
+        .unwrap();
+    let marked: Vec<i64> =
+        sqlx::query_scalar("SELECT id FROM transactions WHERE needs_pipeline = 1 ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(marked, [41, 43]);
 }

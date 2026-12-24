@@ -25,6 +25,8 @@ pub(crate) struct LegOf {
     transfer: i64,
     /// The app paired them and no person has confirmed it, so the app may take it apart.
     pub(crate) automatic: bool,
+    /// An Actual import linked them, and no person has confirmed it.
+    imported: bool,
     /// The other leg, where it's in the app.
     other: Option<i64>,
 }
@@ -38,6 +40,7 @@ pub(crate) async fn leg_of(
         LegOf,
         r#"SELECT id AS "transfer!: i64",
              (matched_by = 'auto' AND confirmed_by IS NULL) AS "automatic!: bool",
+             (matched_by = 'import' AND confirmed_by IS NULL) AS "imported!: bool",
              CASE WHEN from_txn_id = ?1 THEN to_txn_id ELSE from_txn_id END AS "other?: i64"
            FROM transfers WHERE from_txn_id = ?1 OR to_txn_id = ?1"#,
         id
@@ -89,6 +92,30 @@ pub(crate) async fn leg_goes(tx: &mut SqliteConnection, id: i64) -> Result<(), s
     }
 }
 
+/// The import that brought row `id` is being undone: as [`leg_goes`], except that a pair an import
+/// linked comes apart too.
+pub(crate) async fn leg_undone(tx: &mut SqliteConnection, id: i64) -> Result<(), sqlx::Error> {
+    match leg_of(&mut *tx, id).await? {
+        Some(leg) if leg.imported => unpair(tx, id).await,
+        _ => leg_goes(tx, id).await,
+    }
+}
+
+/// A bank row has taken over manual row `id`. If the row was a Transfer candidate, the category it
+/// brings is a person's on a bank row, which is never a leg, so the pair comes apart.
+pub(crate) async fn adopted(tx: &mut SqliteConnection, id: i64) -> Result<(), sqlx::Error> {
+    let categorized = sqlx::query_scalar!(
+        r#"SELECT category_id IS NOT NULL AS "categorized!: bool" FROM transactions WHERE id = ?"#,
+        id
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    match leg_of(&mut *tx, id).await? {
+        Some(leg) if leg.automatic && categorized => unpair(tx, id).await,
+        _ => Ok(()),
+    }
+}
+
 /// Row `id`'s amount may have changed. A lone leg still waiting is detected again. An automatic pair whose amounts are no longer equal and
 /// opposite comes apart, and both legs are detected again; any other is kept and flagged, until
 /// they are again.
@@ -126,8 +153,8 @@ pub(crate) async fn leg_changed(tx: &mut SqliteConnection, id: i64) -> Result<()
     Ok(())
 }
 
-/// Fills the missing leg of each transfer the household made with one (a manual row's **Transfer
-/// to…**, or a pair whose other leg went): the row in that account, equal and opposite and at most
+/// Fills the missing leg of each transfer a person entered (a manual row's **Transfer to…**): the
+/// row in that account, equal and opposite and at most
 /// five days apart, closest in date then oldest *(agent)*.
 pub(crate) async fn fill_missing_legs(tx: &mut SqliteConnection) -> Result<(), Error> {
     let open = sqlx::query!(
@@ -137,7 +164,7 @@ pub(crate) async fn fill_missing_legs(tx: &mut SqliteConnection) -> Result<(), E
              t.date, t.amount_minor
            FROM transfers tr JOIN transactions t ON t.id = coalesce(tr.from_txn_id, tr.to_txn_id)
            WHERE (tr.from_txn_id IS NULL OR tr.to_txn_id IS NULL) AND tr.state = 'confirmed'
-             AND (tr.matched_by = 'manual' OR tr.mismatch_flag = 1)
+             AND tr.matched_by = 'manual'
            ORDER BY t.date, tr.id"#
     )
     .fetch_all(&mut *tx)
@@ -174,13 +201,15 @@ pub(crate) async fn fill_missing_legs(tx: &mut SqliteConnection) -> Result<(), E
 /// Looks for the transfers the rows `fresh` are legs of, among every row they could pair with, and
 /// writes what it finds: a strong pair confirmed, a weak one as a Transfer candidate, and how long
 /// a transfer-like row with no partner waits for one. The rows left for the rest of the pipeline
-/// come back in order.
+/// come back in order. Row `not_a_leg` is left out.
 pub(crate) async fn find(
     tx: &mut SqliteConnection,
     fresh: &[i64],
     today: Date,
+    not_a_leg: Option<i64>,
 ) -> Result<Vec<i64>, Error> {
-    let legs = possible_legs(tx, fresh).await?;
+    let mut legs = possible_legs(tx, fresh).await?;
+    legs.retain(|leg| Some(leg.id) != not_a_leg);
     let accounts = accounts(tx).await?;
     let found = detect(&legs, &accounts, today);
     let is_fresh: BTreeSet<i64> = fresh.iter().copied().collect();

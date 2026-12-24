@@ -46,10 +46,12 @@ WHERE t.exclude_from_budget = 0
   AND NOT EXISTS (SELECT 1 FROM transfers tr WHERE tr.from_txn_id = t.id OR tr.to_txn_id = t.id);
 
 -- Rows synced or read from a file before there was transfer detection, and still uncategorized,
--- go through the pipeline at the next start. An Actual import's leftovers have their own pass.
+-- go through the pipeline once more at the next start, an Actual import's leftovers included; those
+-- it hasn't been over yet (they have no reason) have their own pass.
 UPDATE transactions SET needs_pipeline = 1
 WHERE category_id IS NULL AND categorized_by IS NULL AND source <> 'manual'
   AND id IN (SELECT id FROM v_possible_legs)
-  AND id NOT IN (SELECT ib.transaction_id FROM import_batch_rows ib
+  AND NOT (categorization_reason IS NULL AND id IN
+                (SELECT ib.transaction_id FROM import_batch_rows ib
                  JOIN import_batches b ON b.id = ib.batch_id
-                 WHERE b.format = 'actual' AND b.undone_at IS NULL);
+                 WHERE b.format = 'actual' AND b.undone_at IS NULL));

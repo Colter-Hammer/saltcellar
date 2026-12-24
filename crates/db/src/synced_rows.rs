@@ -130,6 +130,7 @@ async fn apply(
             }
             Match::Posts(id) | Match::Reissued(id) | Match::Adopts(id) => {
                 take_over(&mut tx, id, account_id, row, &at).await?;
+                crate::transfers::adopted(&mut tx, id).await?;
                 (id, RowChange::Changed)
             }
             Match::PossibleDuplicate(of) => {

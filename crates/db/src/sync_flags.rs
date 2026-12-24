@@ -242,7 +242,11 @@ async fn take_category(
     )
     .fetch_one(&mut **tx)
     .await?;
-    let from_leg = leg_of(tx, other).await?;
+    let categorized = from.category_id.is_some() || from.split;
+    // A manual row that is a candidate brings its category, not the candidate.
+    let from_leg = leg_of(tx, other)
+        .await?
+        .filter(|leg| !(leg.automatic && categorized));
     if let Some(leg) = leg_of(tx, survivor).await? {
         let decided = from.categorized_by.as_deref() == Some("user")
             || from_leg.is_some_and(|from| !from.automatic);
@@ -279,7 +283,7 @@ async fn take_category(
     if keeps {
         return Ok(());
     }
-    if from.category_id.is_some() || from.split || from_leg.is_some() {
+    if categorized || from_leg.is_some() {
         sqlx::query!(
             "DELETE FROM transaction_splits WHERE transaction_id = ?",
             survivor

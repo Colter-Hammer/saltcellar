@@ -85,7 +85,7 @@ const MATCHED: &str = "(SELECT transaction_id FROM import_batch_rows
 /// Undoes a batch in one database transaction: deletes the rows it inserted with their split
 /// lines, tags and transfers, restores `prior_fields` on the rows it matched (except what a person
 /// set since), clears the bank categories it set, deletes the accounts it created that have no rows
-/// left and the tags its rows used that nothing else uses *(agent for tags)*, and marks it undone.
+/// left and that no transfer a person made names and the tags its rows used that nothing else uses *(agent for tags)*, and marks it undone.
 /// Categories stay. A payee its rows used goes only if nothing uses it now, this batch (or one
 /// already undone) made it, and the household hasn't changed it since.
 /// Rows sync has adopted since (`source = 'provider'`) stay, as the bank's own.
@@ -134,14 +134,14 @@ pub async fn undo_import(
     let used = Used::of(&mut tx, batch_id).await?;
     // First, so a matched row whose other leg goes gets its category back below.
     let legs: Vec<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT coalesce(from_txn_id, to_txn_id) FROM transfers
-         WHERE from_txn_id IN {INSERTED} OR to_txn_id IN {INSERTED}"
+        "SELECT from_txn_id FROM transfers WHERE from_txn_id IN {INSERTED}
+         UNION SELECT to_txn_id FROM transfers WHERE to_txn_id IN {INSERTED}"
     )))
     .bind(batch_id)
     .fetch_all(&mut *tx)
     .await?;
     for leg in legs {
-        crate::transfers::unpair(&mut tx, leg).await?;
+        crate::transfers::leg_undone(&mut tx, leg).await?;
     }
     restore_matched(&mut tx, batch_id).await?;
     clear_bank_categories(&mut tx, batch_id).await?;
@@ -173,7 +173,9 @@ pub async fn undo_import(
     sqlx::query!(
         "UPDATE connection_accounts SET decision = 'pending', account_id = NULL
          WHERE account_id IN (SELECT id FROM accounts WHERE created_by_batch_id = ?
-           AND NOT EXISTS (SELECT 1 FROM transactions WHERE account_id = accounts.id))",
+           AND NOT EXISTS (SELECT 1 FROM transactions WHERE account_id = accounts.id)
+           AND NOT EXISTS (SELECT 1 FROM transfers
+                           WHERE accounts.id IN (from_account_id, to_account_id)))",
         batch_id
     )
     .execute(&mut *tx)
@@ -181,7 +183,9 @@ pub async fn undo_import(
     // Its snapshots go with the accounts (ON DELETE CASCADE).
     let accounts_deleted = sqlx::query!(
         "DELETE FROM accounts WHERE created_by_batch_id = ?
-           AND NOT EXISTS (SELECT 1 FROM transactions WHERE account_id = accounts.id)",
+           AND NOT EXISTS (SELECT 1 FROM transactions WHERE account_id = accounts.id)
+           AND NOT EXISTS (SELECT 1 FROM transfers
+                           WHERE accounts.id IN (from_account_id, to_account_id))",
         batch_id
     )
     .execute(&mut *tx)
