@@ -35,8 +35,8 @@ export function useReviewInbox() {
 }
 
 /**
- * `POST /api/v1/review/{id}/undo`: takes back the category or split just given to a transaction,
- * which waits in Review again as before. The lists and undecided groups reload afterwards, whether
+ * `POST /api/v1/review/{id}/undo`: takes back the category, split or transfer just given to a
+ * transaction, which waits in Review again as before. The lists and undecided groups reload afterwards, whether
  * it worked or not; a refusal throws an ApiError.
  */
 export function useUndoReview() {
