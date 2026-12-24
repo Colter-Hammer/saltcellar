@@ -905,8 +905,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * `POST /api/v1/review/{id}/undo`: takes back the category or split the login gave a transaction
-         *     that waited in Review; it waits again, exactly as before.
+         * `POST /api/v1/review/{id}/undo`: takes back the category, split or transfer the login gave a
+         *     transaction that waited in Review; it waits again, exactly as before.
          */
         post: operations["undoReview"];
         delete?: never;
@@ -1162,6 +1162,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/transactions/{id}/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * `PUT /api/v1/transactions/{id}/transfer`: makes a transaction with no category a transfer with
+         *     another account. Its other side is the transaction that fits in that account, now or once it
+         *     comes; a balances-only account never has one. `POST /api/v1/review/{id}/undo` takes it back.
+         */
+        put: operations["makeTransfer"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/transfers": {
         parameters: {
             query?: never;
@@ -1169,7 +1190,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** `GET /api/v1/transfers`: the Transfer candidates and the recent matched transfers. */
+        /** `GET /api/v1/transfers`: the Transfer candidates, the lone legs and the recent transfers. */
         get: operations["getTransfers"];
         put?: never;
         post?: never;
@@ -2192,6 +2213,16 @@ export interface components {
             /** @description As typed: case and surrounding spaces don't matter. */
             username: string;
         };
+        /** @description A transaction that looks like one side of a transfer, with no other side here. */
+        LoneLeg: {
+            /** @description The name of the account it's in. */
+            account: string;
+            /** Format: int64 */
+            account_id: number;
+            /** @description Why it's here, in words; null before the app has looked at it. */
+            reason: string | null;
+            transaction: components["schemas"]["TransferLeg"];
+        };
         /** @description A manual transaction, whole: what `POST` writes and `PUT` replaces. */
         ManualEntry: {
             /**
@@ -2723,8 +2754,18 @@ export interface components {
         TransferList: {
             /** @description Possible transfers to confirm or reject, newest first. */
             candidates: components["schemas"]["Transfer"][];
+            /** @description Transactions with no other side, to categorize or make a transfer, newest first. */
+            lone: components["schemas"]["LoneLeg"][];
             /** @description Matched transfers: those that no longer match first, then the 50 newest. */
             matched: components["schemas"]["Transfer"][];
+        };
+        /** @description The account a transaction is a transfer with. */
+        TransferWith: {
+            /**
+             * Format: int64
+             * @description Any other account: where money out went, or money in came from.
+             */
+            account_id: number;
         };
         /** @description The undecided rows that came in under one Actual category. */
         UndecidedGroup: {
@@ -6294,6 +6335,69 @@ export interface operations {
             };
         };
     };
+    makeTransfer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The transaction. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransferWith"];
+            };
+        };
+        responses: {
+            /** @description The transaction, now a transfer. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Transaction"];
+                };
+            };
+            /** @description `login_required`: no live session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `not_found`: there's no such transaction. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `already_decided`: it has a category, is split or is a transfer. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `validation_failed`: there's no such account, or it's the transaction's own. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     getTransfers: {
         parameters: {
             query?: never;
@@ -6303,7 +6407,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Both lists. */
+            /** @description The lists. */
             200: {
                 headers: {
                     [name: string]: unknown;

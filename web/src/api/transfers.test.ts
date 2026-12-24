@@ -2,7 +2,7 @@ import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent } from 'vue'
-import { useDecideTransfer, useTransfers } from './transfers'
+import { useDecideTransfer, useMakeTransfer, useTransfers } from './transfers'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -34,13 +34,13 @@ it.each(['confirm', 'reject', 'unmatch'] as const)(
         return Promise.resolve(
           request.method === 'POST'
             ? new Response(null, { status: 204 })
-            : Response.json({ candidates: [], matched: [] }),
+            : Response.json({ candidates: [], lone: [], matched: [] }),
         )
       }),
     )
     const used = mounted(() => ({ list: useTransfers(), decide: useDecideTransfer() }))
     await flushPromises()
-    expect(used.list.data.value).toEqual({ candidates: [], matched: [] })
+    expect(used.list.data.value).toEqual({ candidates: [], lone: [], matched: [] })
     await used.decide.mutateAsync({ id: 4, decision })
     expect(sent).toEqual([
       'GET /api/v1/transfers',
@@ -49,3 +49,17 @@ it.each(['confirm', 'reject', 'unmatch'] as const)(
     ])
   },
 )
+
+it('makes a transaction a transfer with an account', async () => {
+  const sent: unknown[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (request: Request) => {
+      sent.push(request.method, new URL(request.url).pathname, await request.json())
+      return Response.json({ id: 7 })
+    }),
+  )
+  const make = mounted(() => useMakeTransfer())
+  expect(await make.mutateAsync({ id: 7, accountId: 3 })).toEqual({ id: 7 })
+  expect(sent).toEqual(['PUT', '/api/v1/transactions/7/transfer', { account_id: 3 }])
+})

@@ -155,8 +155,8 @@ pub async fn count(State(state): State<AppState>) -> Result<Json<ReviewCount>, A
     }))
 }
 
-/// `POST /api/v1/review/{id}/undo`: takes back the category or split the login gave a transaction
-/// that waited in Review; it waits again, exactly as before.
+/// `POST /api/v1/review/{id}/undo`: takes back the category, split or transfer the login gave a
+/// transaction that waited in Review; it waits again, exactly as before.
 #[utoipa::path(
     post,
     path = "/api/v1/review/{id}/undo",
@@ -174,7 +174,9 @@ pub async fn undo(
     Extension(current): Extension<Current>,
     Id(id): Id,
 ) -> Result<StatusCode, ApiError> {
-    db::undo_review(&state.pool, id, current.login.user_id)
+    // A transfer's other side goes through the pipeline, so not in the middle of a sync.
+    let _rows = state.rows_lock.lock().await;
+    db::undo_review(&state.pool, id, current.login.user_id, state.now())
         .await
         .map_err(|error| match error {
             db::ReviewUndoError::NotFound => ApiError::new(

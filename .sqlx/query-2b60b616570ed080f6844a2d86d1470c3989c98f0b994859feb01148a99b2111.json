@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT u.previous_by, u.previous_reason, u.previous_updated_at, u.previous_updated_by,\n             u.decided_at\n         FROM review_undos u JOIN transactions t ON t.id = u.transaction_id\n         WHERE t.id = ? AND u.user_id = ? AND t.updated_by = u.user_id\n           AND t.updated_at = u.decided_at\n           AND NOT EXISTS (SELECT 1 FROM transfers tr\n                           WHERE tr.from_txn_id = t.id OR tr.to_txn_id = t.id)",
+  "query": "SELECT u.previous_by, u.previous_reason, u.previous_updated_at, u.previous_updated_by,\n             u.decided_at\n         FROM review_undos u JOIN transactions t ON t.id = u.transaction_id\n         WHERE t.id = ? AND u.user_id = ? AND t.updated_by = u.user_id\n           AND t.updated_at = u.decided_at\n           AND NOT EXISTS (SELECT 1 FROM transfers tr\n                           WHERE (tr.from_txn_id = t.id OR tr.to_txn_id = t.id)\n                             AND NOT (tr.matched_by = 'manual' AND tr.confirmed_by = u.user_id))",
   "describe": {
     "columns": [
       {
@@ -70,5 +70,5 @@
       false
     ]
   },
-  "hash": "f350facb67329d32ee294ba4890690de14c215960ee84165e3d9f032f8685a85"
+  "hash": "2b60b616570ed080f6844a2d86d1470c3989c98f0b994859feb01148a99b2111"
 }

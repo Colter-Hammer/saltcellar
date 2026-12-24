@@ -1,9 +1,10 @@
 //! The Transfers screen (docs/spec/m3-categorization-review.md#transfers-screen): the Transfer
-//! candidates and recent matched transfers, and what the household decides about each.
+//! candidates, lone legs and recent transfers, and what the household decides about each. Making one
+//! row a transfer with a chosen account is Review's **Transfer** too.
 
 use sqlx::SqliteConnection;
 
-use crate::{Error, SqlitePool};
+use crate::{Author, Error, SqlitePool, stamp};
 
 /// How many matched transfers the screen lists, besides the flagged ones *(agent)*.
 const RECENT: i64 = 50;
@@ -32,10 +33,22 @@ pub struct Transfer {
     pub mismatch: bool,
 }
 
+/// A row that looks like one side of a transfer, with no other side here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoneLeg {
+    pub leg: TransferLeg,
+    pub account_id: i64,
+    pub account: String,
+    /// Why it's here, in words; `None` until the pipeline has been over it.
+    pub reason: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Transfers {
     /// Suggested pairs, newest first.
     pub candidates: Vec<Transfer>,
+    /// Newest first.
+    pub lone: Vec<LoneLeg>,
     /// Matched ones: every flagged one, then the [`RECENT`] newest others.
     pub matched: Vec<Transfer>,
 }
@@ -57,8 +70,8 @@ impl From<sqlx::Error> for TransferError {
     }
 }
 
-/// Both lists of the screen. A one-legged transfer still waiting for its other row, or into a
-/// balances-only account, isn't a matched pair, so it isn't listed *(agent)*.
+/// The lists of the screen. A one-legged transfer, waiting for its other row or with a balances-only
+/// account, is among the matched ones, so that it can be taken back *(agent)*.
 ///
 /// # Errors
 /// If the database fails.
@@ -66,8 +79,38 @@ pub async fn transfers(pool: &SqlitePool) -> Result<Transfers, Error> {
     let mut tx = pool.begin().await?;
     Ok(Transfers {
         candidates: listed(&mut tx, "suggested").await?,
+        lone: lone(&mut tx).await?,
         matched: listed(&mut tx, "confirmed").await?,
     })
+}
+
+async fn lone(tx: &mut SqliteConnection) -> Result<Vec<LoneLeg>, sqlx::Error> {
+    let rows = sqlx::query!(
+        r#"SELECT t.id AS "id!: i64", t.date, t.amount_minor, p.name AS "payee?",
+             t.raw_description, t.account_id, a.name AS account, t.categorization_reason
+           FROM v_lone_legs l
+           JOIN transactions t ON t.id = l.id
+           JOIN accounts a ON a.id = t.account_id
+           LEFT JOIN payees p ON p.id = t.payee_id
+           ORDER BY t.date DESC, t.id DESC"#
+    )
+    .fetch_all(tx)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| LoneLeg {
+            leg: TransferLeg {
+                transaction_id: row.id,
+                date: row.date,
+                amount_minor: row.amount_minor,
+                payee: row.payee,
+                raw_description: row.raw_description,
+            },
+            account_id: row.account_id,
+            account: row.account,
+            reason: row.categorization_reason,
+        })
+        .collect())
 }
 
 async fn listed(tx: &mut SqliteConnection, state: &str) -> Result<Vec<Transfer>, sqlx::Error> {
@@ -86,7 +129,6 @@ async fn listed(tx: &mut SqliteConnection, state: &str) -> Result<Vec<Transfer>,
            LEFT JOIN transactions t ON t.id = tr.to_txn_id
            LEFT JOIN payees tp ON tp.id = t.payee_id
            WHERE tr.state = ?1
-             AND (tr.mismatch_flag = 1 OR (f.id IS NOT NULL AND t.id IS NOT NULL))
            ORDER BY tr.mismatch_flag DESC,
              max(coalesce(f.date, t.date), coalesce(t.date, f.date)) DESC, tr.id DESC
            LIMIT CASE WHEN ?1 = 'suggested' THEN -1
@@ -217,6 +259,14 @@ async fn take_apart(
         .execute(&mut *tx)
         .await?;
     }
+    // What Review's Undo would take back is gone.
+    sqlx::query!(
+        "DELETE FROM review_undos WHERE transaction_id IN (?, ?)",
+        from,
+        to
+    )
+    .execute(&mut *tx)
+    .await?;
     // A manual candidate keeps the category typed with it. A typed Transfer to… has none, and is
     // the person's no longer.
     sqlx::query!(
@@ -231,6 +281,81 @@ async fn take_apart(
     let today = crate::pipeline::today(&mut tx, now).await?;
     let legs: Vec<i64> = [from, to].into_iter().flatten().collect();
     crate::pipeline::run_without(&mut tx, today, &legs).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum MakeTransferError {
+    #[error("there's no such transaction")]
+    NotFound,
+    /// No such account, or the transaction's own.
+    #[error("there's no such account to transfer with")]
+    NoSuchAccount,
+    /// It has a category, is split or is a transfer leg already.
+    #[error("the transaction was decided already")]
+    Decided,
+    #[error(transparent)]
+    Db(#[from] Error),
+}
+
+impl From<sqlx::Error> for MakeTransferError {
+    fn from(error: sqlx::Error) -> Self {
+        MakeTransferError::Db(Error::Sqlx(error))
+    }
+}
+
+/// Makes transaction `id`, which has no category, a transfer with account `other`: to it for money
+/// out, from it for money in. Its other side is the row that fits in that account, now or once it
+/// comes; a balances-only account never has one. Review's Undo takes it back.
+///
+/// # Errors
+/// As [`MakeTransferError`]; nothing changes then.
+pub async fn make_transfer(
+    pool: &SqlitePool,
+    id: i64,
+    other: i64,
+    author: &Author<'_>,
+) -> Result<(), MakeTransferError> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let row = sqlx::query!(
+        r#"SELECT account_id,
+             (category_id IS NOT NULL
+               OR EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)
+               OR EXISTS (SELECT 1 FROM transfers tr
+                          WHERE tr.from_txn_id = t.id OR tr.to_txn_id = t.id)) AS "decided!: bool"
+           FROM transactions t WHERE id = ?"#,
+        id
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(MakeTransferError::NotFound)?;
+    if row.decided {
+        return Err(MakeTransferError::Decided);
+    }
+    let account = sqlx::query_scalar!("SELECT id FROM accounts WHERE id = ?", other)
+        .fetch_optional(&mut *tx)
+        .await?;
+    if account.is_none() || other == row.account_id {
+        return Err(MakeTransferError::NoSuchAccount);
+    }
+    crate::review_undo::keep(&mut tx, id, author.user_id, author.at).await?;
+    let reason = format!("Set by {}", author.display_name);
+    let at = stamp(author.at);
+    // Its wait stays, like that of a lone leg given a category, so that Undo finds it.
+    sqlx::query!(
+        "UPDATE transactions
+         SET categorized_by = 'transfer', categorization_reason = ?, updated_at = ?, updated_by = ?
+         WHERE id = ?",
+        reason,
+        at,
+        author.user_id,
+        id
+    )
+    .execute(&mut *tx)
+    .await?;
+    crate::transfers::write_one_leg(&mut tx, id, other, author.user_id).await?;
+    crate::transfers::fill_missing_legs(&mut tx).await?;
     tx.commit().await?;
     Ok(())
 }

@@ -3080,7 +3080,7 @@
         "tags": [
           "review"
         ],
-        "summary": "`POST /api/v1/review/{id}/undo`: takes back the category or split the login gave a transaction\nthat waited in Review; it waits again, exactly as before.",
+        "summary": "`POST /api/v1/review/{id}/undo`: takes back the category, split or transfer the login gave a\ntransaction that waited in Review; it waits again, exactly as before.",
         "operationId": "undoReview",
         "parameters": [
           {
@@ -4288,16 +4288,99 @@
         }
       }
     },
+    "/api/v1/transactions/{id}/transfer": {
+      "put": {
+        "tags": [
+          "transfers"
+        ],
+        "summary": "`PUT /api/v1/transactions/{id}/transfer`: makes a transaction with no category a transfer with\nanother account. Its other side is the transaction that fits in that account, now or once it\ncomes; a balances-only account never has one. `POST /api/v1/review/{id}/undo` takes it back.",
+        "operationId": "makeTransfer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The transaction.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferWith"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The transaction, now a transfer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Transaction"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: there's no such transaction.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`already_decided`: it has a category, is split or is a transfer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: there's no such account, or it's the transaction's own.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/transfers": {
       "get": {
         "tags": [
           "transfers"
         ],
-        "summary": "`GET /api/v1/transfers`: the Transfer candidates and the recent matched transfers.",
+        "summary": "`GET /api/v1/transfers`: the Transfer candidates, the lone legs and the recent transfers.",
         "operationId": "getTransfers",
         "responses": {
           "200": {
-            "description": "Both lists.",
+            "description": "The lists.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6880,6 +6963,36 @@
           }
         }
       },
+      "LoneLeg": {
+        "type": "object",
+        "description": "A transaction that looks like one side of a transfer, with no other side here.",
+        "required": [
+          "transaction",
+          "account_id",
+          "account",
+          "reason"
+        ],
+        "properties": {
+          "account": {
+            "type": "string",
+            "description": "The name of the account it's in."
+          },
+          "account_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it's here, in words; null before the app has looked at it."
+          },
+          "transaction": {
+            "$ref": "#/components/schemas/TransferLeg"
+          }
+        }
+      },
       "ManualEntry": {
         "type": "object",
         "description": "A manual transaction, whole: what `POST` writes and `PUT` replaces.",
@@ -8181,7 +8294,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/TransferLeg",
-                "description": "The transaction in `from_account`; null when it's gone."
+                "description": "The transaction in `from_account`; null when there's none, or it's gone (`mismatch`)."
               },
               {
                 "type": "null"
@@ -8204,7 +8317,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/TransferLeg",
-                "description": "The transaction in `to_account`; null when it's gone."
+                "description": "The transaction in `to_account`; null when there's none, or it's gone (`mismatch`)."
               },
               {
                 "type": "null"
@@ -8257,6 +8370,7 @@
         "description": "What the Transfers screen lists.",
         "required": [
           "candidates",
+          "lone",
           "matched"
         ],
         "properties": {
@@ -8267,12 +8381,33 @@
             },
             "description": "Possible transfers to confirm or reject, newest first."
           },
+          "lone": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LoneLeg"
+            },
+            "description": "Transactions with no other side, to categorize or make a transfer, newest first."
+          },
           "matched": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Transfer"
             },
             "description": "Matched transfers: those that no longer match first, then the 50 newest."
+          }
+        }
+      },
+      "TransferWith": {
+        "type": "object",
+        "description": "The account a transaction is a transfer with.",
+        "required": [
+          "account_id"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Any other account: where money out went, or money in came from."
           }
         }
       },

@@ -1,12 +1,13 @@
 <script setup lang="ts">
 // Review's big card (docs/spec/m3-categorization-review.md#review): one waiting transaction, why
 // it's here, its suggestions as large buttons with their confidence, and Other category for the
-// rest. Below them Split and Skip, and the payee's Always review; a look-alike payee is offered for
+// rest. Below them Split, Transfer and Skip, and the payee's Always review; a look-alike payee is offered for
 // merging, which asks first. It only says what was chosen; the screen does it.
 import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef } from 'vue'
 import type { Payee } from '@/api/payees'
 import type { ReviewItem } from '@/api/review'
 import type { SplitLineEntry } from '@/api/transactions'
+import AccountSheet from '@/components/AccountSheet.vue'
 import CategorySheet from '@/components/CategorySheet.vue'
 import MergeConfirm from '@/components/MergeConfirm.vue'
 import GroupMark from '@/components/GroupMark.vue'
@@ -32,6 +33,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   pick: [categoryId: number]
+  transfer: [accountId: number]
   skip: []
   alwaysReview: [on: boolean]
   merge: []
@@ -177,6 +179,22 @@ function pickSuggestion(categoryId: number) {
           Split
         </button>
       </SplitSheet>
+      <AccountSheet
+        :about="payeeLabel(item.transaction)"
+        :minor="item.transaction.amount_minor"
+        :own="item.transaction.account_id"
+        :disabled="saving"
+        @pick="emit('transfer', $event)"
+      >
+        <button
+          type="button"
+          class="min-h-row-touch flex-1 rounded-md border px-3 py-2 hover:bg-accent"
+          :class="{ 'opacity-50': saving }"
+          :aria-disabled="saving"
+        >
+          Transfer
+        </button>
+      </AccountSheet>
       <button
         type="button"
         class="min-h-row-touch flex-1 rounded-md border px-3 py-2 hover:bg-accent disabled:opacity-50"

@@ -7,6 +7,9 @@ use simplefin_fake::Scenario;
 
 use super::sync::{claimed_app, sync_now, track};
 use super::{App, get, post, send, with};
+use axum::body::Body;
+use axum::http::{Request, header};
+use serde_json::json;
 
 async fn read(app: &App, uri: &str) -> Value {
     send(app.router.clone(), with(&app.cookie, get(uri)))
@@ -140,4 +143,47 @@ async fn candidates_are_listed_confirmed_rejected_and_unmatched() {
         .as_i64()
         .unwrap();
     assert!(now > waiting, "{now} waiting, {waiting} before");
+}
+
+#[tokio::test]
+async fn a_lone_leg_is_listed_and_becomes_a_transfer_that_undo_takes_back() {
+    let (server, app) = claimed_app(Scenario::Steady).await;
+    track(&app, "ACT-demo-checking", false).await;
+    let card = track(&app, "ACT-demo-card", false).await;
+    server.set_scenario(Scenario::CardPayment);
+    sync_now(&app).await;
+    let before = read(&app, "/api/v1/transfers").await;
+    let lone = &before["lone"][0];
+    let reason = lone["reason"].as_str().unwrap();
+    assert!(reason.starts_with("looks like a transfer"), "{reason}");
+    let id = lone["transaction"]["transaction_id"].as_i64().unwrap();
+    let own = read(&app, &format!("/api/v1/transactions/{id}")).await["account_id"].clone();
+    assert_ne!(own, card);
+
+    let make = |id: i64, account: Value| {
+        let request = Request::put(format!("/api/v1/transactions/{id}/transfer"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({ "account_id": account }).to_string()))
+            .unwrap();
+        send(app.router.clone(), with(&app.cookie, request))
+    };
+    let (status, body) = make(id, own).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        body["error"]["fields"]["account_id"],
+        "Choose another account."
+    );
+    assert_eq!(make(9999, json!(card)).await.0, StatusCode::NOT_FOUND);
+    let (status, body) = make(id, json!(card)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["transfer_account_id"], json!(card));
+    let (status, body) = make(id, json!(card)).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["error"]["code"], "already_decided");
+    assert_ne!(read(&app, "/api/v1/transfers").await, before);
+
+    let undo = post(&format!("/api/v1/review/{id}/undo"), &json!({}));
+    let (status, _) = send(app.router.clone(), with(&app.cookie, undo)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(read(&app, "/api/v1/transfers").await, before);
 }

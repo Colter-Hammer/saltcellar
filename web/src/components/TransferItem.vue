@@ -44,7 +44,7 @@ const problem = computed(() => {
           <Money :minor="leg.amount_minor" signed class="shrink-0" />
         </RouterLink>
         <p v-else class="px-3 py-2 text-sm text-muted-foreground">
-          No transaction in {{ account }} any more.
+          No transaction in {{ account }}{{ transfer.mismatch ? ' any more' : '' }}.
         </p>
       </li>
     </ul>

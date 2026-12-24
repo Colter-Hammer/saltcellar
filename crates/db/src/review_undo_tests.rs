@@ -97,16 +97,16 @@ async fn undoing_a_pick_or_a_split_restores_everything_exactly() {
 
     pick(&pool, 1, 2, 1, 0).await;
     assert_ne!(everything(&pool).await, before);
-    undo_review(&pool, 1, 1).await.unwrap();
+    undo_review(&pool, 1, 1, at(100)).await.unwrap();
     assert_eq!(everything(&pool).await, before);
 
     split(&pool, 1, &[(1, -600), (2, -400)], 1).await;
-    undo_review(&pool, 1, 1).await.unwrap();
+    undo_review(&pool, 1, 1, at(100)).await.unwrap();
     assert_eq!(everything(&pool).await, before);
 
     // One line leaves it unsplit, in that category.
     split(&pool, 1, &[(1, -1000)], 2).await;
-    undo_review(&pool, 1, 1).await.unwrap();
+    undo_review(&pool, 1, 1, at(100)).await.unwrap();
     assert_eq!(everything(&pool).await, before);
 }
 
@@ -114,7 +114,7 @@ async fn undoing_a_pick_or_a_split_restores_everything_exactly() {
 async fn what_cant_be_undone_is_refused_and_changes_nothing() {
     async fn refused(pool: &SqlitePool, id: i64, user_id: i64) {
         let before = everything(pool).await;
-        let answer = undo_review(pool, id, user_id).await;
+        let answer = undo_review(pool, id, user_id, at(100)).await;
         assert!(
             matches!(answer, Err(ReviewUndoError::CantUndo)),
             "{answer:?}"
@@ -122,7 +122,7 @@ async fn what_cant_be_undone_is_refused_and_changes_nothing() {
         assert_eq!(everything(pool).await, before);
     }
     let (_dir, pool) = ledger().await;
-    let missing = undo_review(&pool, 99, 1).await;
+    let missing = undo_review(&pool, 99, 1, at(100)).await;
     assert!(
         matches!(missing, Err(ReviewUndoError::NotFound)),
         "{missing:?}"

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM review_undos WHERE transaction_id IN (?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "352eb6ab0a448a6677f9e938dfc13585b6d0d11cdb6e4084d1f243c9f41b9249"
+}

@@ -322,8 +322,7 @@ pub(crate) async fn payee_id(
     .await
 }
 
-/// For a transfer, row `id`'s one-leg transfer: money out goes from its account to the other,
-/// money in comes from the other.
+/// For a transfer, row `id`'s one-leg transfer.
 async fn write_transfer(
     tx: &mut sqlx::SqliteConnection,
     id: i64,
@@ -331,30 +330,7 @@ async fn write_transfer(
     author: &Author<'_>,
 ) -> Result<(), ManualError> {
     if let Lands::TransferWith(other) = entry.lands {
-        let out = entry.amount.minor() < 0;
-        let (from_account, to_account) = if out {
-            (entry.account_id, other)
-        } else {
-            (other, entry.account_id)
-        };
-        let (from_txn, to_txn) = if out {
-            (Some(id), None)
-        } else {
-            (None, Some(id))
-        };
-        sqlx::query!(
-            "INSERT INTO transfers
-               (from_account_id, to_account_id, from_txn_id, to_txn_id, matched_by, state,
-                confirmed_by)
-             VALUES (?, ?, ?, ?, 'manual', 'confirmed', ?)",
-            from_account,
-            to_account,
-            from_txn,
-            to_txn,
-            author.user_id
-        )
-        .execute(&mut *tx)
-        .await?;
+        crate::transfers::write_one_leg(tx, id, other, author.user_id).await?;
     }
     Ok(())
 }

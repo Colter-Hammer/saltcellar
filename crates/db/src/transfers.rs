@@ -28,7 +28,7 @@ pub(crate) struct LegOf {
     /// An Actual import linked them, and no person has confirmed it.
     imported: bool,
     /// The other leg, where it's in the app.
-    other: Option<i64>,
+    pub(crate) other: Option<i64>,
 }
 
 /// The transfer row `id` is a leg of, if any.
@@ -153,9 +153,9 @@ pub(crate) async fn leg_changed(tx: &mut SqliteConnection, id: i64) -> Result<()
     Ok(())
 }
 
-/// Fills the missing leg of each transfer a person entered (a manual row's **Transfer to…**): the
-/// row in that account, equal and opposite and at most
-/// five days apart, closest in date then oldest *(agent)*.
+/// Fills the missing leg of each transfer a person made of one row (a manual row's **Transfer to…**,
+/// or Review's **Transfer**): the row in that account, equal and opposite and at most five days
+/// apart, closest in date then oldest *(agent)*.
 pub(crate) async fn fill_missing_legs(tx: &mut SqliteConnection) -> Result<(), Error> {
     let open = sqlx::query!(
         r#"SELECT tr.id AS "id!: i64", tr.from_txn_id IS NULL AS "out!: bool",
@@ -320,6 +320,31 @@ async fn accounts(tx: &mut SqliteConnection) -> Result<Vec<Account>, sqlx::Error
     .collect())
 }
 
+/// Makes row `id` one leg of a transfer with account `other`, on login `user_id`'s word: money out
+/// went from its account to the other, money in came from it. The other leg is empty until
+/// [`fill_missing_legs`] finds it.
+pub(crate) async fn write_one_leg(
+    tx: &mut SqliteConnection,
+    id: i64,
+    other: i64,
+    user_id: i64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "INSERT INTO transfers
+           (from_account_id, to_account_id, from_txn_id, to_txn_id, matched_by, state, confirmed_by)
+         SELECT iif(amount_minor < 0, account_id, ?1), iif(amount_minor < 0, ?1, account_id),
+                iif(amount_minor < 0, id, NULL), iif(amount_minor < 0, NULL, id),
+                'manual', 'confirmed', ?2
+         FROM transactions WHERE id = ?3",
+        other,
+        user_id,
+        id
+    )
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
 async fn write_pair(
     tx: &mut SqliteConnection,
     pair: Pair,
@@ -364,8 +389,8 @@ async fn became_leg(
     Ok(())
 }
 
-/// Keeps a lone leg out of the rest of the pipeline: out of Review until its wait ends, or, for a
-/// row Actual marked Transfer, in Review for the household to decide *(agent)*.
+/// Keeps a lone leg out of the rest of the pipeline: on the Transfers screen, out of Review,
+/// until its wait ends, or, for a row Actual marked Transfer, until the household decides.
 async fn wait(tx: &mut SqliteConnection, lone: Lone) -> Result<(), sqlx::Error> {
     let (until, reason) = match lone.wait {
         Wait::Until(day) => (
