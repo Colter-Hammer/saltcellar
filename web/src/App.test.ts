@@ -50,8 +50,13 @@ interface FakeServer {
   payees: Payee[]
   /** What Review suggests for each of them. */
   suggestions: { category_id: number; category: string; confidence: number }[]
-  /** The category each `POST /api/v1/undecided/move` and `PUT …/category` was sent. */
-  decided: { actual_category?: string; id?: number; category_id: number }[]
+  /** What each `POST /api/v1/undecided/move`, `PUT …/category` and `PUT …/transfer` was sent. */
+  decided: {
+    actual_category?: string
+    id?: number
+    category_id?: number
+    account_id?: number
+  }[]
   /** What each `PATCH /api/v1/transactions/{id}` was sent. */
   edits: Record<string, unknown>[]
   /** The import batches, as `GET /api/v1/imports` lists them. */
@@ -335,6 +340,18 @@ async function transactions(request: Request, path: string): Promise<Response> {
     server.undecided = server.undecided.filter((g) => g.ids.length > 0)
     return Response.json(found)
   }
+  const transfer = /^\/api\/v1\/transactions\/(\d+)\/transfer$/.exec(path)
+  if (transfer !== null) {
+    const id = Number(transfer[1])
+    const { account_id } = (await request.json()) as { account_id: number }
+    server.decided.push({ id, account_id })
+    server.reviewing = server.reviewing.filter((other) => other !== id)
+    return Response.json({
+      ...server.transactions.find((t) => t.id === id),
+      transfer_account: server.accounts.find((a) => a.id === account_id)?.name,
+      transfer_account_id: account_id,
+    })
+  }
   const splits = /^\/api\/v1\/transactions\/(\d+)\/splits$/.exec(path)
   if (splits !== null) {
     const id = Number(splits[1])
@@ -588,6 +605,29 @@ beforeEach(() => {
   serverUp()
   os.dark = false
   localStorage.clear()
+})
+
+/** An account, with `fields` in place of the usual ones. */
+const fakeAccount = (id: number, fields: Partial<Account>): Account => ({
+  id,
+  name: `Account ${String(id)}`,
+  institution: null,
+  type: 'checking',
+  role: 'budgeted',
+  closed: false,
+  in_net_worth: true,
+  balances_only: false,
+  connection_id: null,
+  balance_entry: 'manual',
+  sync: null,
+  balance_minor: 0,
+  app_balance_minor: 0,
+  opening_balance_minor: 0,
+  opening_date: '2025-12-31',
+  rows: 0,
+  last_transaction_date: null,
+  drift: { sign_corrected: false, bank_comparison: null, flag: null, adjustments: [] },
+  ...fields,
 })
 
 // Every test's app is unmounted after it, so a leftover one can't fetch from the next test's
@@ -1728,27 +1768,7 @@ describe('Settings › Categories', () => {
 })
 
 describe('Accounts', () => {
-  const fake = (id: number, fields: Partial<Account>): Account => ({
-    id,
-    name: `Account ${String(id)}`,
-    institution: null,
-    type: 'checking',
-    role: 'budgeted',
-    closed: false,
-    in_net_worth: true,
-    balances_only: false,
-    connection_id: null,
-    balance_entry: 'manual',
-    sync: null,
-    balance_minor: 0,
-    app_balance_minor: 0,
-    opening_balance_minor: 0,
-    opening_date: '2025-12-31',
-    rows: 0,
-    last_transaction_date: null,
-    drift: { sign_corrected: false, bank_comparison: null, flag: null, adjustments: [] },
-    ...fields,
-  })
+  const fake = fakeAccount
 
   beforeEach(() => {
     server.accounts = [
@@ -2617,6 +2637,30 @@ describe('From Actual, undecided', () => {
       await press(wrapper, 'Undo')
       expect(payee(wrapper)).toBe('Bakery')
       expect(done(wrapper)).toBe('0 of 1 done')
+      expect(server.decided).toEqual([])
+    })
+
+    it('makes a transfer with another account, which Undo takes back', async () => {
+      server.reviewing = [3, 2]
+      server.accounts = [
+        fakeAccount(1, { name: 'Checking' }),
+        fakeAccount(8, { name: 'Old card', closed: true }),
+        fakeAccount(9, { name: 'Demo fund', balances_only: true }),
+      ]
+      const { wrapper } = await open('/review')
+      await settled()
+      await press(wrapper, 'Transfer')
+      const sheet = document.querySelector('[role="dialog"]')
+      const buttons = [...(sheet?.querySelectorAll<HTMLElement>('li button') ?? [])]
+      // Not its own account, and closed ones last.
+      expect(buttons.map((b) => b.textContent.trim())).toEqual(['Demo fund', 'Old cardClosed'])
+      buttons[0]?.click()
+      await flushPromises()
+      expect(server.decided).toEqual([{ id: 3, account_id: 9 }])
+      expect(payee(wrapper)).toBe('Bakery')
+      expect(status(wrapper)).toBe('Pet Shop: Transfer to Demo fund')
+      await press(wrapper, 'Undo')
+      expect(payee(wrapper)).toBe('Pet Shop')
       expect(server.decided).toEqual([])
     })
 

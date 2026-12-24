@@ -508,7 +508,7 @@ CREATE TABLE categorization_feedback (
 ) STRICT;
 CREATE INDEX idx_feedback_txn ON categorization_feedback(transaction_id); -- (agent)
 
--- What a waiting row was before a person categorized or split it, for Review's Undo. *(agent)*
+-- What a waiting row was before a person categorized it, split it or made it a transfer, for Review's Undo. *(agent)*
 CREATE TABLE review_undos (
   transaction_id       INTEGER PRIMARY KEY REFERENCES transactions(id) ON DELETE CASCADE,
   previous_by          TEXT,               -- categorized_by
@@ -664,7 +664,8 @@ CREATE TABLE user_reminder_prefs (          -- M6. Per-login review reminder.
 -- Only budgeted accounts; transfer legs carry no category so they drop out.
 -- Uncategorized rows appear with category_id NULL: reported as a temporary "Uncategorized" line so totals
 -- never look better than reality, one waiting for its transfer partner included. Legs of a Transfer
--- candidate (state 'suggested') are left out, a manual one that still has its category too.
+-- candidate (state 'suggested') are left out, a manual one that still has its category too, and so are the
+-- undecided rows Actual marked Transfer.
 CREATE VIEW v_category_lines AS
 SELECT t.id AS txn_id, t.account_id, t.date, t.status, sp.category_id, sp.amount_minor
 FROM transactions t
@@ -677,7 +678,8 @@ FROM transactions t
 JOIN accounts a ON a.id = t.account_id AND a.role = 'budgeted'
 WHERE t.exclude_from_budget = 0
   AND NOT EXISTS (SELECT 1 FROM transaction_splits sp WHERE sp.transaction_id = t.id)
-  AND NOT EXISTS (SELECT 1 FROM transfers tr WHERE tr.from_txn_id = t.id OR tr.to_txn_id = t.id);
+  AND NOT EXISTS (SELECT 1 FROM transfers tr WHERE tr.from_txn_id = t.id OR tr.to_txn_id = t.id)
+  AND NOT EXISTS (SELECT 1 FROM v_lone_legs l WHERE l.id = t.id AND l.marked_transfer);
 
 -- M3. The rows that could still be a transfer's leg: not a leg already, not split, and not
 -- categorized by the household (by a person, or in Actual) or left to it ("Decide later").
@@ -696,9 +698,16 @@ WHERE (t.categorized_by IS NULL OR t.categorized_by IN ('history','rule') OR t.s
                   WHERE ib.transaction_id = t.id AND b.undone_at IS NULL
                     AND ib.source_disposition = 'undecided');
 
+-- M3. Lone legs, on the Transfers screen: rows with no category that wait for their transfer partner, or
+-- that an Actual import marked Transfer.
+CREATE VIEW v_lone_legs AS
+SELECT l.id, l.marked_transfer
+FROM v_possible_legs l JOIN transactions t ON t.id = l.id
+WHERE t.category_id IS NULL AND (t.awaiting_transfer_until IS NOT NULL OR l.marked_transfer);
+
 -- M3. The Review inbox: uncategorized, unsplit rows on budgeted accounts that aren't transfer legs (confirmed or
--- candidate), aren't waiting for a transfer partner, aren't review_quiet, and aren't Actual "Decide later" rows.
--- Ordered oldest first by the API.
+-- candidate), aren't waiting for a transfer partner, aren't review_quiet, and aren't Actual "Decide later" or
+-- Transfer rows. Ordered oldest first by the API.
 CREATE VIEW v_review_inbox AS
 SELECT t.*
 FROM transactions t
@@ -711,7 +720,7 @@ WHERE t.category_id IS NULL
   AND NOT EXISTS (SELECT 1 FROM transfers tr WHERE tr.from_txn_id = t.id OR tr.to_txn_id = t.id)
   AND NOT EXISTS (SELECT 1 FROM import_batch_rows ib JOIN import_batches b ON b.id = ib.batch_id
                   WHERE ib.transaction_id = t.id AND b.undone_at IS NULL
-                    AND ib.source_disposition = 'undecided');
+                    AND ib.source_disposition IN ('undecided','transfer'));
 
 -- M4. Cash flow "Saved": net money moved from budgeted into tracking accounts (negative = withdrawn).
 CREATE VIEW v_saved_lines AS

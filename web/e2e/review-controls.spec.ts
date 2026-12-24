@@ -1,12 +1,13 @@
 // Review's controls beside the pick (docs/spec/m3-categorization-review.md#review): Skip, Undo, the
-// progress bar, Split, Always review and the merge prompt, on rows of its own.
+// progress bar, Split, Transfer, Always review and the merge prompt, on rows of its own.
 import { expect, test } from '@playwright/test'
 import { smallTargets } from './look.js'
-import { ago, onlyWaiting } from './review-rows.js'
+import { ago, newAccount, onlyWaiting } from './review-rows.js'
 
 test.use({ locale: 'en-US' })
 
-test('skip, undo, split, always review and merge', async ({ page }) => {
+test('skip, undo, split, transfer, always review and merge', async ({ page }) => {
+  await newAccount(page, 'Fake other side')
   await onlyWaiting(page, 'Fake controls account', [
     `${ago(9)},QUIBBLEMART,-14.00`,
     `${ago(8)},ZANZIFRUIT,-9.25`,
@@ -25,8 +26,6 @@ test('skip, undo, split, always review and merge', async ({ page }) => {
   await expect(payee).toHaveText('Quibblemart')
   await expect(progress).toHaveText('0 of 3 done')
   await expect(undo).toBeDisabled()
-  // Its button arrives with the Transfers screen.
-  await expect(button('Transfer')).toHaveCount(0)
   expect(await smallTargets(page)).toEqual([])
 
   // Skipped ones come back after the rest, in turn; Undo takes the last skip back.
@@ -75,6 +74,20 @@ test('skip, undo, split, always review and merge', async ({ page }) => {
     await expect(payee).toHaveText('Quibblemart')
     expect(await inbox()).toEqual(before)
   }
+
+  // A transfer with another account, undone.
+  const waiting = await inbox()
+  await button('Transfer').click()
+  const picker = page.getByRole('dialog', { name: 'Transfer to which account?' })
+  await expect(picker.getByRole('button', { name: 'Fake controls account' })).toHaveCount(0)
+  expect(await smallTargets(page)).toEqual([])
+  await picker.getByRole('button', { name: 'Fake other side' }).click()
+  await expect(payee).toHaveText('Quibblemart Annex')
+  await expect(page.getByText('Zanzifruit: Transfer to Fake other side')).toBeVisible()
+  await expect(progress).toHaveText('2 of 3 done')
+  await undo.click()
+  await expect(payee).toHaveText('Zanzifruit')
+  expect(await inbox()).toEqual(waiting)
 
   // Always review is the payee's setting, saved at once and kept.
   const always = card.getByRole('checkbox', { name: 'Always review Zanzifruit' })

@@ -14,7 +14,10 @@ use crate::{
     resolve_sync_flag, restore_dropped, review_count, run_pipeline, set_category, start_sync_run,
     undo_import, update_manual_transaction,
 };
-use crate::{TransferError, confirm_transfer, unmatch_transfer};
+use crate::{
+    Decision, MakeTransferError, TransferError, confirm_transfer, make_transfer, undo_review,
+    unmatch_transfer,
+};
 
 const CHECKING: i64 = 1;
 const CARD: i64 = 2;
@@ -640,7 +643,7 @@ async fn a_file_row_pairs_with_a_synced_one_and_undoing_the_file_lets_it_go() {
 }
 
 #[tokio::test]
-async fn a_row_actual_marked_transfer_pairs_on_its_mark_and_alone_stays_in_review() {
+async fn a_row_actual_marked_transfer_pairs_on_its_mark_and_alone_is_a_lone_leg() {
     let (_dir, pool) = ledger().await;
     exec(
         &pool,
@@ -664,7 +667,10 @@ async fn a_row_actual_marked_transfer_pairs_on_its_mark_and_alone_stays_in_revie
     );
     // Its payee's history doesn't categorize it: the household marked it a transfer.
     assert_eq!(filed(&pool, "alone").await, NONE);
-    assert_eq!(review_count(&pool).await.unwrap(), 1);
+    assert_eq!(lone(&pool).await, ["alone"]);
+    // Like any Transfer candidate, it neither waits in Review nor counts as spending.
+    assert_eq!(review_count(&pool).await.unwrap(), 0);
+    assert_eq!(counted(&pool).await, []);
     assert_eq!(categorize_leftovers(&pool, now()).await.unwrap(), 0);
 }
 
@@ -1050,8 +1056,8 @@ async fn unmatching_a_typed_transfer_sends_both_rows_to_review() {
     add_manual_transaction(&pool, &entry(Lands::TransferWith(CARD)), &author())
         .await
         .unwrap();
-    // Alone it isn't a pair, so there's nothing to list.
-    assert_eq!(on_screen(&pool).await, (0, 0));
+    // Listed even alone, so it can be taken back.
+    assert_eq!(on_screen(&pool).await, (0, 1));
     sync(&pool, CARD, &payment()[1].1).await;
     assert_eq!(on_screen(&pool).await, (0, 1));
     unmatch_transfer(&pool, only_transfer(&pool).await, now())
@@ -1087,7 +1093,8 @@ async fn a_row_actual_marked_transfer_isnt_categorized_after_a_rejection() {
         reason,
         "marked Transfer in Actual, with no other side found"
     );
-    assert_eq!(review_count(&pool).await.unwrap(), 2);
+    assert_eq!(lone(&pool).await, ["out"]);
+    assert_eq!(review_count(&pool).await.unwrap(), 1);
 }
 
 #[tokio::test]
@@ -1138,4 +1145,215 @@ async fn a_rejection_outlives_a_merge_of_one_of_its_rows() {
         .unwrap();
     let out = id_of(&pool, "out").await;
     assert_eq!(kept, [(out, 13)]);
+}
+
+/// The bank ids of the lone legs on the Transfers screen.
+async fn lone(pool: &SqlitePool) -> Vec<String> {
+    let mut ids = Vec::new();
+    for lone in crate::transfers(pool).await.unwrap().lone {
+        ids.push(
+            sqlx::query_scalar("SELECT external_id FROM transactions WHERE id = ?")
+                .bind(lone.leg.transaction_id)
+                .fetch_one(pool)
+                .await
+                .unwrap(),
+        );
+    }
+    ids
+}
+
+const FUND: i64 = 4;
+
+/// The ledger with a balances-only account, a payment waiting for its other side, and a row Actual
+/// marked Transfer that names the fund.
+async fn lone_legs() -> (tempfile::TempDir, SqlitePool) {
+    let (dir, pool) = ledger().await;
+    exec(
+        &pool,
+        "INSERT INTO accounts (id, name, type, role, has_transactions)
+           VALUES (4, 'Demo Fund 0044', 'investment', 'tracking', 0);
+         INSERT INTO import_batches (id, format, file_name, added, matched, skipped, imported_at)
+           VALUES (1, 'actual', 'fake.zip', 1, 0, 0, '2026-10-21T09:00:00.000Z');
+         INSERT INTO transactions (id, account_id, date, amount_minor, payee_id, raw_description,
+             source, external_id, dedupe_key)
+           VALUES (31, 1, '2026-06-10', -700, 1, 'TRANSFER TO DEMO FUND 0044', 'import', 'marked',
+                   'a');
+         INSERT INTO import_batch_rows
+             (batch_id, transaction_id, outcome, import_ref, source_disposition)
+           VALUES (1, 31, 'inserted', 'a', 'transfer');",
+    )
+    .await;
+    categorize_leftovers(&pool, now()).await.unwrap();
+    sync(&pool, CHECKING, &payment()[0].1).await;
+    (dir, pool)
+}
+
+async fn make(pool: &SqlitePool, id: &str, other: i64) -> Result<(), MakeTransferError> {
+    make_transfer(pool, id_of(pool, id).await, other, &author()).await
+}
+
+#[tokio::test]
+async fn lone_legs_wait_for_the_household_and_are_never_matched_alone() {
+    let (_dir, pool) = lone_legs().await;
+    // Even one that names the balances-only account, and however often the pipeline runs.
+    exec(
+        &pool,
+        "UPDATE transactions SET needs_pipeline = 1 WHERE id = 31",
+    )
+    .await;
+    run_pipeline(&pool, now()).await.unwrap();
+    assert_eq!(transfers(&pool).await, []);
+    let shown = crate::transfers(&pool).await.unwrap().lone;
+    let said: Vec<_> = shown
+        .iter()
+        .map(|l| (l.account.as_str(), l.leg.amount_minor, l.reason.as_deref()))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            (
+                "Checking 0011",
+                -900,
+                Some("looks like a transfer, waiting for its other side until 2026-10-25")
+            ),
+            (
+                "Checking 0011",
+                -700,
+                Some("marked Transfer in Actual, with no other side found")
+            ),
+        ]
+    );
+    assert_eq!(review_count(&pool).await.unwrap(), 0);
+    // The waiting one counts as Uncategorized; the marked one is a Transfer candidate.
+    assert_eq!(counted(&pool).await, [(None, -900)]);
+    // Old, but its place is the Transfers screen, not Imported, uncategorized.
+    let filter = crate::Filter {
+        imported_uncategorized: true,
+        ..crate::Filter::default()
+    };
+    let listed = crate::transactions(&pool, &filter, None, 10).await.unwrap();
+    assert!(listed.transactions.is_empty(), "{listed:?}");
+}
+
+#[tokio::test]
+async fn a_category_or_a_balances_only_account_resolves_a_lone_leg() {
+    for id in ["marked", "out"] {
+        for transfer in [false, true] {
+            let (_dir, pool) = lone_legs().await;
+            assert_eq!(lone(&pool).await, ["out", "marked"]);
+            if transfer {
+                make(&pool, id, FUND).await.unwrap();
+                assert_eq!(
+                    transfers(&pool).await,
+                    [(Some(id.to_owned()), None, "confirmed".to_owned(), false)]
+                );
+                let (by, sides): (Option<String>, String) = sqlx::query_as(
+                    "SELECT t.categorized_by, tr.from_account_id || ' ' || tr.to_account_id || ' '
+                       || tr.matched_by || ' ' || tr.confirmed_by
+                     FROM transfers tr JOIN transactions t ON t.id = tr.from_txn_id",
+                )
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+                assert_eq!((by.as_deref(), &*sides), (Some("transfer"), "1 4 manual 1"));
+            } else {
+                let decision = Decision {
+                    category_id: 2,
+                    user_id: 1,
+                    display_name: "Alex",
+                    at: now(),
+                };
+                set_category(&pool, id_of(&pool, id).await, &decision)
+                    .await
+                    .unwrap();
+                assert_eq!(filed(&pool, id).await.0, Some(2));
+            }
+            let other = if id == "out" { "marked" } else { "out" };
+            assert_eq!(lone(&pool).await, [other]);
+            // Its wait's end doesn't bring it back.
+            run_pipeline(&pool, at("2026-11-21T09:00:00Z"))
+                .await
+                .unwrap();
+            assert!(!lone(&pool).await.contains(&id.to_owned()));
+            assert_eq!(on_screen(&pool).await, (0, usize::from(transfer)));
+        }
+    }
+}
+
+#[tokio::test]
+async fn unmatching_a_one_legged_transfer_lets_its_row_go() {
+    let (_dir, pool) = lone_legs().await;
+    make(&pool, "marked", FUND).await.unwrap();
+    unmatch_transfer(&pool, only_transfer(&pool).await, now())
+        .await
+        .unwrap();
+    assert_eq!(lone(&pool).await, ["out", "marked"]);
+    // Unmatched since, so Review has nothing to take back.
+    let undone = undo_review(&pool, 31, 1, now()).await;
+    assert!(undone.is_err(), "{undone:?}");
+}
+
+#[tokio::test]
+async fn a_transfer_made_in_review_takes_its_other_side_and_undo_gives_both_back() {
+    let (_dir, pool) = ledger().await;
+    let id = candidate(&pool).await;
+    reject_transfer(&pool, id, now()).await.unwrap();
+    let whole = "SELECT json_array(id, category_id, categorized_by, categorization_reason,
+                   awaiting_transfer_until, needs_pipeline, updated_at, updated_by)
+                 FROM transactions ORDER BY id";
+    let before: Vec<String> = sqlx::query_scalar(whole).fetch_all(&pool).await.unwrap();
+
+    // Money in: from the account. A person's word outweighs the rejection and the history's category.
+    make(&pool, "in", CHECKING).await.unwrap();
+    assert_eq!(transfers(&pool).await, [pair("out", "in", "confirmed")]);
+    assert_eq!(filed(&pool, "out").await, leg());
+    assert_eq!(review_count(&pool).await.unwrap(), 0);
+
+    let into = id_of(&pool, "in").await;
+    undo_review(&pool, into, 1, now()).await.unwrap();
+    assert_eq!(transfers(&pool).await, []);
+    let after: Vec<String> = sqlx::query_scalar(whole).fetch_all(&pool).await.unwrap();
+    assert_eq!(after, before);
+    run_pipeline(&pool, now()).await.unwrap();
+    assert_eq!(transfers(&pool).await, []);
+}
+
+#[tokio::test]
+async fn a_transfer_with_an_account_whose_side_comes_later_fills_in() {
+    let (_dir, pool) = lone_legs().await;
+    make(&pool, "out", CARD).await.unwrap();
+    sync(&pool, CARD, &payment()[1].1).await;
+    assert_eq!(transfers(&pool).await, [pair("out", "in", "confirmed")]);
+    assert_eq!(on_screen(&pool).await, (0, 1));
+}
+
+#[tokio::test]
+async fn only_an_undecided_row_becomes_a_transfer_with_another_account() {
+    let (_dir, pool) = lone_legs().await;
+    for account in [CHECKING, 99] {
+        let refused = make(&pool, "out", account).await;
+        assert!(
+            matches!(refused, Err(MakeTransferError::NoSuchAccount)),
+            "{refused:?}"
+        );
+    }
+    let missing = make_transfer(&pool, 999, FUND, &author()).await;
+    assert!(
+        matches!(missing, Err(MakeTransferError::NotFound)),
+        "{missing:?}"
+    );
+    make(&pool, "out", FUND).await.unwrap();
+    // A leg already, and a categorized row.
+    let past: i64 = sqlx::query_scalar("SELECT id FROM transactions WHERE dedupe_key = 'past'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    for id in [id_of(&pool, "out").await, past] {
+        let refused = make_transfer(&pool, id, FUND, &author()).await;
+        assert!(
+            matches!(refused, Err(MakeTransferError::Decided)),
+            "{refused:?}"
+        );
+    }
+    assert_eq!(transfers(&pool).await.len(), 1);
 }

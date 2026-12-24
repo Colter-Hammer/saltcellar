@@ -1,5 +1,5 @@
 //! Review's **Undo** (docs/spec/m3-categorization-review.md#review): a row that had no category
-//! goes back to exactly what it was before a person gave it one or split it. What it was is kept
+//! goes back to exactly what it was before a person gave it one, split it or made it a transfer. What it was is kept
 //! in `review_undos` when they do; one step back per row *(agent)*.
 
 use sqlx::SqliteConnection;
@@ -23,8 +23,8 @@ impl From<sqlx::Error> for ReviewUndoError {
     }
 }
 
-/// Keeps what row `id` is now, just before login `user_id` categorizes or splits it at `at`, if it
-/// has no category and isn't split; otherwise does nothing.
+/// Keeps what row `id` is now, just before login `user_id` categorizes it, splits it or
+/// makes it a transfer at `at`, if it has no category and isn't split; otherwise does nothing.
 pub(crate) async fn keep(
     tx: &mut SqliteConnection,
     id: i64,
@@ -48,12 +48,18 @@ pub(crate) async fn keep(
     Ok(())
 }
 
-/// Takes back the category or split login `user_id` gave row `id` while it had none: the row, its
-/// split lines and its feedback are as they were.
+/// Takes back the category, split or transfer login `user_id` gave row `id` while it had none: the
+/// row, its split lines and its feedback are as they were. A row that had become the transfer's
+/// other side goes through the pipeline's steps after transfer detection at `now` *(agent)*.
 ///
 /// # Errors
 /// As [`ReviewUndoError`]; nothing changes then.
-pub async fn undo_review(pool: &SqlitePool, id: i64, user_id: i64) -> Result<(), ReviewUndoError> {
+pub async fn undo_review(
+    pool: &SqlitePool,
+    id: i64,
+    user_id: i64,
+    now: jiff::Timestamp,
+) -> Result<(), ReviewUndoError> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query_scalar!("SELECT id FROM transactions WHERE id = ?", id)
         .fetch_optional(&mut *tx)
@@ -66,7 +72,8 @@ pub async fn undo_review(pool: &SqlitePool, id: i64, user_id: i64) -> Result<(),
          WHERE t.id = ? AND u.user_id = ? AND t.updated_by = u.user_id
            AND t.updated_at = u.decided_at
            AND NOT EXISTS (SELECT 1 FROM transfers tr
-                           WHERE tr.from_txn_id = t.id OR tr.to_txn_id = t.id)",
+                           WHERE (tr.from_txn_id = t.id OR tr.to_txn_id = t.id)
+                             AND NOT (tr.matched_by = 'manual' AND tr.confirmed_by = u.user_id))",
         id,
         user_id
     )
@@ -74,6 +81,10 @@ pub async fn undo_review(pool: &SqlitePool, id: i64, user_id: i64) -> Result<(),
     .await?
     .ok_or(ReviewUndoError::CantUndo)?;
 
+    let other = crate::transfers::leg_of(&mut tx, id)
+        .await?
+        .and_then(|leg| leg.other);
+    crate::transfers::unpair(&mut tx, id).await?;
     sqlx::query!(
         "DELETE FROM transaction_splits WHERE transaction_id = ?",
         id
@@ -83,7 +94,7 @@ pub async fn undo_review(pool: &SqlitePool, id: i64, user_id: i64) -> Result<(),
     sqlx::query!(
         "UPDATE transactions
          SET category_id = NULL, categorized_by = ?, categorization_reason = ?, updated_at = ?,
-             updated_by = ?
+             updated_by = ?, needs_pipeline = 0
          WHERE id = ?",
         kept.previous_by,
         kept.previous_reason,
@@ -106,6 +117,10 @@ pub async fn undo_review(pool: &SqlitePool, id: i64, user_id: i64) -> Result<(),
     sqlx::query!("DELETE FROM review_undos WHERE transaction_id = ?", id)
         .execute(&mut *tx)
         .await?;
+    if let Some(other) = other {
+        let today = crate::pipeline::today(&mut tx, now).await?;
+        crate::pipeline::run_without(&mut tx, today, &[other]).await?;
+    }
     tx.commit().await?;
     Ok(())
 }

@@ -115,8 +115,8 @@ pub use transactions::{
     set_excluded, tags, transaction, transactions,
 };
 pub use transfer_list::{
-    Transfer, TransferError, TransferLeg, Transfers, confirm_transfer, reject_transfer, transfers,
-    unmatch_transfer,
+    LoneLeg, MakeTransferError, Transfer, TransferError, TransferLeg, Transfers, confirm_transfer,
+    make_transfer, reject_transfer, transfers, unmatch_transfer,
 };
 pub use undecided::{DecideError, UndecidedGroup, decide_group, undecided_groups};
 

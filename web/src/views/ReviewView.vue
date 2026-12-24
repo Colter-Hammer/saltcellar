@@ -1,14 +1,15 @@
 <script setup lang="ts">
 // The Review inbox (docs/spec/m3-categorization-review.md#review), one transaction at a time,
-// oldest first: a pick or a split is the person's own choice and brings up the next. Skip sends one
-// to the back of the queue while this screen is open, and Undo takes back the last pick, split or
-// skip.
+// oldest first: a pick, a split or a transfer is the person's own choice and brings up the next.
+// Skip sends one to the back of the queue while this screen is open, and Undo takes back the last
+// of these.
 import { CircleCheck } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { ApiError } from '@/api/client'
 import { type ReviewMode, usePayeeEdits, useSetReviewMode } from '@/api/payees'
 import { type ReviewItem, useReviewCount, useReviewInbox, useUndoReview } from '@/api/review'
 import { type SplitLineEntry, usePayees, useSetCategory, useSetSplits } from '@/api/transactions'
+import { useMakeTransfer } from '@/api/transfers'
 import ReviewCard from '@/components/ReviewCard.vue'
 import { closestLookAlike } from '@/lib/payees'
 import { reviewQueue, skipToBack } from '@/lib/review'
@@ -19,6 +20,7 @@ const count = useReviewCount()
 const payees = usePayees()
 const setCategory = useSetCategory()
 const setSplits = useSetSplits()
+const makeTransfer = useMakeTransfer()
 const setReviewMode = useSetReviewMode()
 const payeeEdits = usePayeeEdits()
 const undoReview = useUndoReview()
@@ -76,7 +78,7 @@ const lookAlike = computed(() =>
 
 const saving = ref(false)
 const failure = ref<{ id: number; message: string }>()
-/** The last pick, split or skip, in words, and what Undo needs to take it back. */
+/** The last pick, split, transfer or skip, in words, and what Undo needs to take it back. */
 const last = ref<{ id: number; message: string; skippedBefore?: number[] }>()
 const undoFailure = ref('')
 /** What a merge moved. */
@@ -140,6 +142,15 @@ function pick({ transaction }: ReviewItem, categoryId: number) {
   })
 }
 
+function transfer({ transaction }: ReviewItem, accountId: number) {
+  const { id } = transaction
+  return changeCard(id, async () => {
+    const row = await makeTransfer.mutateAsync({ id, accountId })
+    decided.value.add(id)
+    last.value = { id, message: `${payeeLabel(transaction)}: ${categoryLabel(row)}` }
+  })
+}
+
 /** The split sheet stays open and says why when this throws. */
 async function split({ transaction }: ReviewItem, lines: SplitLineEntry[]) {
   const { id } = transaction
@@ -173,7 +184,7 @@ function skip({ transaction }: ReviewItem) {
   return focusNext()
 }
 
-/** Puts the last pick, split or skip back as it was, on the card again. */
+/** Puts the last pick, split, transfer or skip back as it was, on the card again. */
 async function undo() {
   const action = last.value
   if (saving.value || !action) return
@@ -278,6 +289,7 @@ async function merge(id: number) {
       :split="splitCurrent"
       :failure="failure?.id === current.transaction.id ? failure.message : undefined"
       @pick="pick(current, $event)"
+      @transfer="transfer(current, $event)"
       @skip="skip(current)"
       @always-review="alwaysReview(current.transaction.id, $event)"
       @merge="merge(current.transaction.id)"

@@ -106,6 +106,7 @@ pub use simplefin::{ClaimPolicy, SecretKey};
         transfers::confirm,
         transfers::reject,
         transfers::unmatch,
+        transfers::make,
         undecided::list,
         undecided::move_group,
         transactions::set_category,

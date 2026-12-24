@@ -331,6 +331,7 @@ pub(crate) async fn rows(
              AND (NOT ?15 OR t.sync_flag IS NOT NULL)
              AND (NOT ?16 OR t.categorized_by IN ('rule', 'history'))
              AND (NOT ?17 OR (t.review_quiet = 1 AND t.category_id IS NULL
+               AND t.id NOT IN (SELECT id FROM v_lone_legs WHERE marked_transfer)
                AND t.id NOT IN (SELECT transaction_id FROM transaction_splits)
                AND t.id NOT IN (SELECT from_txn_id FROM transfers WHERE from_txn_id IS NOT NULL
                                 UNION ALL
