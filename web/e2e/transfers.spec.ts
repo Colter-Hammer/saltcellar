@@ -2,7 +2,7 @@
 // own: two weak pairs, one confirmed and one rejected, and the confirmed one unmatched.
 import { expect, test } from '@playwright/test'
 import { smallTargets } from './look.js'
-import { ago, importRows, newAccount } from './review-rows.js'
+import { ago, clearInbox, importRows, newAccount } from './review-rows.js'
 
 test.use({ locale: 'en-US' })
 
@@ -10,6 +10,8 @@ test('a candidate is confirmed, another rejected, and a match undone', async ({ 
   const [from, to] = ['Fake transfers out', 'Fake transfers in']
   await newAccount(page, from)
   await newAccount(page, to)
+  // So that the one page of Review read below has every row of this test's.
+  await clearInbox(page)
   // Neither side says transfer, so the app only suggests them.
   await importRows(page, from, [
     `${ago(4)},DEMO MOVED ONE,-41.17`,

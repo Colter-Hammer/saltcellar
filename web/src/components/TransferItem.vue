@@ -23,13 +23,13 @@ const problem = computed(() => {
 
 <template>
   <li class="flex flex-col gap-3 p-4">
-    <h3 class="font-medium break-words">
+    <h3 tabindex="-1" class="font-medium break-words outline-none">
       {{ transfer.from_account }} <span aria-hidden="true">→</span><span class="sr-only">to</span>
       {{ transfer.to_account }}
     </h3>
     <p v-if="problem" class="text-sm text-destructive">{{ problem }}</p>
     <ul class="flex flex-col divide-y rounded-lg border">
-      <li v-for="{ account, leg } in sides" :key="account">
+      <li v-for="({ account, leg }, side) in sides" :key="side">
         <RouterLink
           v-if="leg"
           :to="`/transactions/${String(leg.transaction_id)}`"

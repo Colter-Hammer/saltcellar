@@ -25,14 +25,30 @@ const OUTCOMES: Record<TransferDecision, string> = {
 
 const done = ref('')
 const failure = ref('')
-const status = ref<HTMLElement>()
+const screen = ref<HTMLElement>()
 
 function between(transfer: Transfer): string {
   return `${transfer.from_account} to ${transfer.to_account}`
 }
 
+/**
+ * The pressed button goes with its row: the focus goes to the row that took its place, or the last,
+ * or the section's heading, so a long list keeps its place. Not to a button, which a second press
+ * would set off *(agent)*.
+ */
+async function focusAt(decision: TransferDecision, index: number) {
+  await nextTick()
+  const section = screen.value?.querySelector(
+    `[aria-labelledby="${decision === 'unmatch' ? 'matched' : 'candidates'}-heading"]`,
+  )
+  const rows = section?.querySelectorAll<HTMLElement>('h3') ?? []
+  const next = rows[Math.min(index, rows.length - 1)] ?? section?.querySelector('h2')
+  next?.focus()
+}
+
 async function answer(transfer: Transfer, decision: TransferDecision) {
   if (decide.isPending.value) return
+  const index = (decision === 'unmatch' ? matched : candidates).value.indexOf(transfer)
   done.value = ''
   failure.value = ''
   try {
@@ -40,21 +56,24 @@ async function answer(transfer: Transfer, decision: TransferDecision) {
     await decide.mutateAsync({ id: transfer.id, decision })
     const outcome = `${OUTCOMES[decision]}: ${between(transfer)}.`
     done.value = decision === 'confirm' ? outcome : `${outcome} ${APART}`
+    await focusAt(decision, index)
   } catch (error) {
     failure.value = error instanceof ApiError ? error.message : 'Something went wrong.'
+    // At the top, where it says why.
+    await nextTick()
+    screen.value?.querySelector<HTMLElement>('[role="alert"]')?.focus()
   }
-  // The pressed button went with its row *(agent)*.
-  await nextTick()
-  status.value?.focus()
 }
 </script>
 
 <template>
-  <div class="flex flex-col gap-6 p-4 lg:max-w-2xl lg:px-6">
+  <div ref="screen" class="flex flex-col gap-6 p-4 lg:max-w-2xl lg:px-6">
     <!-- Always here, so a screen reader hears what arrives in it. -->
-    <div ref="status" tabindex="-1" class="outline-none" :class="{ 'sr-only': !done && !failure }">
+    <div :class="{ 'sr-only': !done && !failure }">
       <p role="status">{{ done }}</p>
-      <p v-if="failure" role="alert" class="text-destructive">{{ failure }}</p>
+      <p v-if="failure" role="alert" tabindex="-1" class="text-destructive outline-none">
+        {{ failure }}
+      </p>
     </div>
     <p v-if="transfers.isError.value" role="alert" class="text-destructive">
       {{ transfers.error.value?.message }}
@@ -62,7 +81,9 @@ async function answer(transfer: Transfer, decision: TransferDecision) {
 
     <template v-if="transfers.data.value">
       <section aria-labelledby="candidates-heading" class="flex flex-col gap-3">
-        <h2 id="candidates-heading" class="text-lg font-semibold">Transfer candidates</h2>
+        <h2 id="candidates-heading" tabindex="-1" class="text-lg font-semibold outline-none">
+          Transfer candidates
+        </h2>
         <p v-if="candidates.length === 0" class="text-sm text-muted-foreground">
           No possible transfers to check.
         </p>
@@ -97,7 +118,9 @@ async function answer(transfer: Transfer, decision: TransferDecision) {
       </section>
 
       <section aria-labelledby="matched-heading" class="flex flex-col gap-3">
-        <h2 id="matched-heading" class="text-lg font-semibold">Recent transfers</h2>
+        <h2 id="matched-heading" tabindex="-1" class="text-lg font-semibold outline-none">
+          Recent transfers
+        </h2>
         <p v-if="matched.length === 0" class="text-sm text-muted-foreground">
           No matched transfers yet.
         </p>

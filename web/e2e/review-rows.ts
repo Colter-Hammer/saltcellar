@@ -8,7 +8,7 @@ const now = Date.now()
 export const ago = (days: number) => new Date(now - days * 86_400_000).toISOString().slice(0, 10)
 
 /** Categorizes whatever waits in Review. */
-async function clearInbox(page: Page) {
+export async function clearInbox(page: Page) {
   const { groups } = (await (await page.request.get('/api/v1/categories')).json()) as {
     groups: { categories: { id: number }[] }[]
   }
