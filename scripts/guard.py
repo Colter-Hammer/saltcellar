@@ -56,8 +56,20 @@ ALWAYS_DENIED = [
 CO_AUTHOR = re.compile(r"co-authored-by:\s*(.+?)\s*", re.IGNORECASE)
 PUBLIC_REF = "refs/remotes/origin/main"
 
+# The only non-ASCII letters that `re.IGNORECASE` matches with an ASCII one and `str.lower()` doesn't
+# turn into it. scripts/guard_test.py checks this against every Unicode character.
+FOLDED_BY_RE = {"\u0130": "i", "\u0131": "i", "\u017f": "s"}
+
 PUSH_REVS = ["--branches", "--tags", "--not", "--remotes"]
 HISTORY_REVS = ["--all"]
+
+
+def fold(text: str) -> str:
+    """The text with every letter `re.IGNORECASE` matches with an ASCII one turned into that one, in lower case."""
+    if not text.isascii():
+        for letter, ascii_letter in FOLDED_BY_RE.items():
+            text = text.replace(letter, ascii_letter)
+    return text.lower()
 
 
 class Term:
@@ -67,10 +79,18 @@ class Term:
         if self.is_regex:
             self.text = text[3:]
             self.regex = re.compile(self.text, re.IGNORECASE)
+            self.first_word = None
         else:
             self.text = text
             body = r"\s+".join(re.escape(word) for word in text.split())
             self.regex = re.compile(rf"(?<![a-z0-9]){body}(?![a-z0-9])", re.IGNORECASE)
+            # `fold` is only exact for ASCII, so any other word goes straight to the regex.
+            word = text.split()[0]
+            self.first_word = fold(word) if word.isascii() else None
+
+    def may_match(self, folded: str) -> bool:
+        """False only when the regex can't match the text `folded` was made from; much faster than it."""
+        return self.first_word is None or self.first_word in folded
 
     def label(self, matched: str) -> str:
         """The term for a plain line; the matched text for a regex line, whose pattern says little."""
@@ -211,8 +231,11 @@ def blob_sizes(shas: list[str]) -> dict[str, int]:
 
 def find_terms(terms: list[Term], text: str) -> list[tuple[str, int]]:
     """(label, line number) for every denylist match in the text."""
+    folded = fold(text)
     hits = []
     for term in terms:
+        if not term.may_match(folded):
+            continue
         for match in term.regex.finditer(text):
             hits.append((term.label(match.group()), text.count("\n", 0, match.start()) + 1))
     return hits

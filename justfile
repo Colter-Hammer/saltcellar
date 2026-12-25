@@ -38,8 +38,9 @@ check-quiet:
 check-quiet-fast:
     scripts/check-quiet check-fast
 
-# Denylisted personal terms anywhere in the history.
+# Denylisted personal terms anywhere in the history, after the guard's own test.
 leak-guard:
+    python3 scripts/guard_test.py
     python3 scripts/guard.py leak history
 
 # Denied file types outside fixtures/ and files over 1 MiB anywhere in the history.
