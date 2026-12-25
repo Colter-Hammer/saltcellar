@@ -210,8 +210,6 @@ pub(crate) async fn run_without(
         .execute(&mut *tx)
         .await?;
     }
-    // The other side of what a rule just made a transfer may be here already.
-    crate::transfers::fill_missing_legs(tx).await?;
     Ok((expired.len() + fresh.len()) as u64)
 }
 
@@ -301,6 +299,8 @@ async fn decide(tx: &mut SqliteConnection, id: i64, outcome: Outcome) -> Result<
             .execute(&mut *tx)
             .await?;
             crate::transfers::write_one_leg(tx, id, account_id, None).await?;
+            // At once: a row later in this run may be its other side, with a transfer rule too.
+            crate::transfers::fill_missing_legs(tx).await?;
         }
         Outcome::Review { reason } => {
             sqlx::query!(

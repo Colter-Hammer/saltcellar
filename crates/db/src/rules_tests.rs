@@ -395,6 +395,31 @@ async fn a_rule_s_transfer_takes_its_other_side_when_it_comes_unless_rejected() 
 }
 
 #[tokio::test]
+async fn two_new_rows_with_a_transfer_rule_each_make_one_transfer() {
+    let (_dir, pool) = ledger().await;
+    let stash = |account| [says("stash"), Condition::AccountIs(account)];
+    let mark = |account| [Action::MarkTransferTo(account)];
+    add(&pool, "Out", &stash(CHECKING), &mark(SAVINGS)).await;
+    add(&pool, "In", &stash(SAVINGS), &mark(CHECKING)).await;
+    // Naming the card's digits rules the pair out for detection, so both rows reach the rules.
+    exec(
+        &pool,
+        "INSERT INTO accounts (id, name, type, role) VALUES (4, 'Card 0099', 'credit_card', 'budgeted');
+         INSERT INTO transactions (account_id, date, amount_minor, raw_description, source,
+             external_id, dedupe_key, needs_pipeline)
+           VALUES (1, '2026-10-20', -500, 'STASH 0099', 'import', 'out', 'a', 1),
+                  (2, '2026-10-20', 500, 'STASH', 'import', 'in', 'b', 1)",
+    )
+    .await;
+    run_pipeline(&pool, now()).await.unwrap();
+    let matched = transfers(&pool).await.unwrap().matched;
+    let [transfer] = matched.as_slice() else {
+        panic!("one transfer: {matched:?}");
+    };
+    assert!(transfer.from.is_some() && transfer.to.is_some());
+}
+
+#[tokio::test]
 async fn a_category_a_rule_names_cant_be_deleted_even_when_it_s_disabled() {
     let (_dir, pool) = ledger().await;
     let id = add(&pool, "Fuel", &[says("x")], &[Action::SetCategory(GAS)]).await;
