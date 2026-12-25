@@ -19,6 +19,7 @@ mod payees;
 mod profile;
 mod reset;
 mod review;
+mod rules;
 mod schedule;
 mod session;
 mod setup;
@@ -95,6 +96,11 @@ pub use simplefin::{ClaimPolicy, SecretKey};
         payees::aliases,
         payees::add_alias,
         payees::remove_alias,
+        rules::list,
+        rules::create,
+        rules::update,
+        rules::set_enabled,
+        rules::delete,
         sync_flags::resolve,
         sync_flags::set_splits,
         sync_flags::dropped,
@@ -352,6 +358,7 @@ pub fn router(state: AppState) -> Router {
         .route("/undecided/move", post(undecided::move_group))
         .route("/tags", get(transactions::tags))
         .merge(payees::routes())
+        .merge(rules::routes())
         .route(
             "/categories",
             get(categories::list).post(categories::add_category),

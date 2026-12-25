@@ -37,7 +37,7 @@ pub enum CategoryError {
     GroupNotEmpty,
     #[error("there are categories already")]
     NotEmpty,
-    #[error("transactions or split lines use the category")]
+    #[error("transactions, split lines or rules use the category")]
     InUse,
     #[error(transparent)]
     Order(#[from] OrderError),
@@ -288,8 +288,8 @@ pub async fn update_category(
     found(updated.rows_affected())
 }
 
-/// Deletes a category. One that transactions or split lines use is refused and can only be hidden
-/// (rules join the check in milestone 3).
+/// Deletes a category. One that transactions, split lines or rules (disabled ones too) use is refused
+/// and can only be hidden.
 ///
 /// # Errors
 /// [`CategoryError::InUse`] while anything uses it, [`CategoryError::NotFound`] if there's no such
@@ -298,7 +298,9 @@ pub async fn delete_category(pool: &SqlitePool, id: i64) -> Result<(), CategoryE
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let in_use = sqlx::query_scalar!(
         r#"SELECT (EXISTS (SELECT 1 FROM transactions WHERE category_id = ?1)
-                OR EXISTS (SELECT 1 FROM transaction_splits WHERE category_id = ?1)) AS "in_use!: bool""#,
+                OR EXISTS (SELECT 1 FROM transaction_splits WHERE category_id = ?1)
+                OR EXISTS (SELECT 1 FROM v_rule_refs WHERE kind = 'category' AND ref_id = ?1))
+             AS "in_use!: bool""#,
         id
     )
     .fetch_one(&mut *tx)

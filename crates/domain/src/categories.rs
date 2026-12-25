@@ -39,7 +39,7 @@ impl FromStr for GroupKind {
     }
 }
 
-/// A group's or a category's name: any text, trimmed.
+/// A group's, a category's or a rule's name: any text, trimmed.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Name(String);
 

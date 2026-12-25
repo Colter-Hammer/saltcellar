@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO transfers\n           (from_account_id, to_account_id, from_txn_id, to_txn_id, matched_by, state, confirmed_by)\n         SELECT iif(amount_minor < 0, account_id, ?1), iif(amount_minor < 0, ?1, account_id),\n                iif(amount_minor < 0, id, NULL), iif(amount_minor < 0, NULL, id),\n                iif(?2 IS NULL, 'rule', 'manual'), 'confirmed', ?2\n         FROM transactions WHERE id = ?3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "272789528114710213257952b99b6384c6e16e1de88c35c9af19452c2663f030"
+}

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: i64\" FROM v_possible_legs\n               WHERE account_id = ?1 AND amount_minor = -?2 AND amount_minor <> 0 AND NOT manual\n                 AND date BETWEEN date(?3, '-5 days') AND date(?3, '+5 days')\n                 AND NOT (?4 AND EXISTS (SELECT 1 FROM rejected_transfers r\n                                         WHERE (r.from_txn_id = ?5 AND r.to_txn_id = v_possible_legs.id)\n                                            OR (r.to_txn_id = ?5 AND r.from_txn_id = v_possible_legs.id)))\n               ORDER BY abs(julianday(date) - julianday(?3)), date, id LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "2a7e084a3e122b1670bcc51e4ca3b981d2e038e53f51bc8ee800d8cd08099cda"
+}

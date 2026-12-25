@@ -16,6 +16,10 @@ const PATTERN_MAX_CHARS: usize = 200;
 /// The most memory a compiled regex may take, so that `a{1000}{1000}` is refused *(agent)*.
 /// Ordinary Unicode classes need room: `\w{4,20}` alone takes more than 256 KiB.
 const PATTERN_MAX_BYTES: usize = 1024 * 1024;
+/// The longest text a contains or bank category condition may hold, in characters *(agent)*.
+const TEXT_MAX_CHARS: usize = 200;
+/// The most conditions, and the most actions, a rule may have *(agent)*.
+const PARTS_MAX: usize = 20;
 
 /// A case-insensitive regex that's safe to run: the engine doesn't backtrack, so a search
 /// takes time linear in the text, and the pattern's length and compiled size are capped.
@@ -142,6 +146,87 @@ pub enum Action {
     MarkTransferTo(i64),
 }
 
+/// Why a rule can't be saved as it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ConditionsError {
+    #[error("Add a condition.")]
+    None,
+    #[error("Use at most {PARTS_MAX} conditions.")]
+    TooMany,
+    #[error("Enter the text to look for.")]
+    BlankText,
+    #[error("Use at most {TEXT_MAX_CHARS} characters of text.")]
+    LongText,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ActionsError {
+    #[error("Add an action.")]
+    None,
+    #[error("Use at most {PARTS_MAX} actions.")]
+    TooMany,
+    /// More than one of set category, send to Review and mark as transfer: a transaction ends up
+    /// in one place.
+    #[error("Choose one of a category, Review and a transfer.")]
+    SeveralOutcomes,
+    #[error("Choose one payee.")]
+    SeveralPayees,
+}
+
+/// Whether a rule can have these conditions *(agent)*.
+///
+/// # Errors
+/// [`ConditionsError`] if there are none or too many, or one's text is blank or too long.
+pub fn check_conditions(conditions: &[Condition]) -> Result<(), ConditionsError> {
+    if conditions.is_empty() {
+        return Err(ConditionsError::None);
+    }
+    if conditions.len() > PARTS_MAX {
+        return Err(ConditionsError::TooMany);
+    }
+    for condition in conditions {
+        if let Condition::DescriptionContains(text)
+        | Condition::BankCategoryIs(text)
+        | Condition::BankCategoryContains(text) = condition
+        {
+            if text.trim().is_empty() {
+                return Err(ConditionsError::BlankText);
+            }
+            if text.chars().count() > TEXT_MAX_CHARS {
+                return Err(ConditionsError::LongText);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Whether a rule can take these actions together *(agent)*.
+///
+/// # Errors
+/// [`ActionsError`] if there are none or too many, or two contradict each other.
+pub fn check_actions(actions: &[Action]) -> Result<(), ActionsError> {
+    if actions.is_empty() {
+        return Err(ActionsError::None);
+    }
+    if actions.len() > PARTS_MAX {
+        return Err(ActionsError::TooMany);
+    }
+    let count = |wanted: fn(&Action) -> bool| actions.iter().filter(|a| wanted(a)).count();
+    let outcomes = count(|action| {
+        matches!(
+            action,
+            Action::SetCategory(_) | Action::SendToReview | Action::MarkTransferTo(_)
+        )
+    });
+    if outcomes > 1 {
+        return Err(ActionsError::SeveralOutcomes);
+    }
+    if count(|action| matches!(action, Action::RenamePayee(_))) > 1 {
+        return Err(ActionsError::SeveralPayees);
+    }
+    Ok(())
+}
+
 /// A user-approved rule.
 #[derive(Debug, Clone)]
 pub struct Rule {
@@ -163,6 +248,8 @@ pub struct Facts<'a> {
     /// The bank's description, as sent.
     pub raw_description: &'a str,
     pub bank_category: Option<&'a str>,
+    /// Whether a rule may make it a transfer: not once a person said it isn't one.
+    pub may_transfer: bool,
 }
 
 impl Rule {
@@ -171,6 +258,17 @@ impl Rule {
     #[must_use]
     pub fn matches(&self, row: &Facts<'_>) -> bool {
         !self.conditions.is_empty() && self.conditions.iter().all(|c| c.matches(row))
+    }
+
+    /// Whether its actions can be taken on `row`: a transfer is with another account, moves some
+    /// money, and isn't one a person said no to *(agent)*.
+    fn can_act(&self, row: &Facts<'_>) -> bool {
+        self.actions.iter().all(|action| match action {
+            Action::MarkTransferTo(account) => {
+                row.may_transfer && *account != row.account && !row.amount.is_zero()
+            }
+            _ => true,
+        })
     }
 
     /// Sorts the rule that should be tried first lowest: more conditions, then more exact
@@ -208,10 +306,13 @@ impl RuleSet {
         &self.0
     }
 
-    /// The rule that applies to `row`: the first that matches. Rules don't stack *(agent)*.
+    /// The rule that applies to `row`: the first that matches and whose actions can be taken on
+    /// it. Rules don't stack *(agent)*.
     #[must_use]
     pub fn first_match(&self, row: &Facts<'_>) -> Option<&Rule> {
-        self.0.iter().find(|rule| rule.matches(row))
+        self.0
+            .iter()
+            .find(|rule| rule.matches(row) && rule.can_act(row))
     }
 }
 
@@ -229,6 +330,7 @@ mod tests {
             amount: money(-450),
             raw_description: "SQ *DEMO COFFEE 0042",
             bank_category: Some("Food & Drink"),
+            may_transfer: true,
         }
     }
 
@@ -252,6 +354,76 @@ mod tests {
             conditions,
             actions: vec![Action::SetCategory(id)],
         }
+    }
+
+    #[test]
+    fn a_transfer_rule_that_cant_act_is_passed_over() {
+        let transfer = |account| Rule {
+            actions: vec![Action::MarkTransferTo(account)],
+            ..rule(1, 0, vec![Condition::DescriptionContains("demo".into())])
+        };
+        let next = rule(2, 0, vec![Condition::DescriptionContains("sq".into())]);
+        let applies = |account, row: &Facts<'_>| {
+            let rules = RuleSet::new(vec![transfer(account), next.clone()]);
+            rules.first_match(row).map(|rule| rule.id)
+        };
+        assert_eq!(applies(CHECKING + 1, &row()), Some(1));
+        assert_eq!(applies(CHECKING, &row()), Some(2), "its own account");
+        let zero = Facts {
+            amount: Money::ZERO,
+            ..row()
+        };
+        assert_eq!(applies(CHECKING + 1, &zero), Some(2));
+        let refused = Facts {
+            may_transfer: false,
+            ..row()
+        };
+        assert_eq!(applies(CHECKING + 1, &refused), Some(2));
+    }
+
+    #[test]
+    fn conditions_need_something_to_look_for() {
+        assert_eq!(check_conditions(&[]), Err(ConditionsError::None));
+        let long = "x".repeat(TEXT_MAX_CHARS + 1);
+        for make in [
+            Condition::DescriptionContains,
+            Condition::BankCategoryIs,
+            Condition::BankCategoryContains,
+        ] {
+            let check = |text: &str| check_conditions(&[make(text.to_owned())]);
+            assert_eq!(check("gas"), Ok(()));
+            assert_eq!(check(" "), Err(ConditionsError::BlankText));
+            assert_eq!(check(&long), Err(ConditionsError::LongText));
+        }
+        let many = vec![Condition::PayeeIs(1); PARTS_MAX + 1];
+        assert_eq!(check_conditions(&many), Err(ConditionsError::TooMany));
+        assert_eq!(check_conditions(&many[1..]), Ok(()));
+    }
+
+    #[test]
+    fn actions_cant_contradict_each_other() {
+        use Action::{AddTag, MarkTransferTo, RenamePayee, SendToReview, SetCategory};
+        assert_eq!(check_actions(&[]), Err(ActionsError::None));
+        assert_eq!(
+            check_actions(&[SetCategory(1), RenamePayee(1), AddTag(1), AddTag(2)]),
+            Ok(())
+        );
+        for pair in [
+            [SetCategory(1), SendToReview],
+            [SetCategory(1), SetCategory(2)],
+            [MarkTransferTo(1), SetCategory(2)],
+            [SendToReview, MarkTransferTo(1)],
+        ] {
+            assert_eq!(check_actions(&pair), Err(ActionsError::SeveralOutcomes));
+        }
+        assert_eq!(
+            check_actions(&[RenamePayee(1), RenamePayee(2)]),
+            Err(ActionsError::SeveralPayees)
+        );
+        assert_eq!(
+            check_actions(&[AddTag(1); PARTS_MAX + 1]),
+            Err(ActionsError::TooMany)
+        );
     }
 
     fn order(rules: Vec<Rule>) -> Vec<i64> {

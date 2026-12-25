@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"transfer!: i64\",\n             (matched_by = 'auto' AND confirmed_by IS NULL) AS \"automatic!: bool\",\n             (matched_by = 'import' AND confirmed_by IS NULL) AS \"imported!: bool\",\n             CASE WHEN from_txn_id = ?1 THEN to_txn_id ELSE from_txn_id END AS \"other?: i64\"\n           FROM transfers WHERE from_txn_id = ?1 OR to_txn_id = ?1",
+  "query": "SELECT id AS \"transfer!: i64\",\n             (matched_by IN ('auto', 'rule') AND confirmed_by IS NULL) AS \"automatic!: bool\",\n             (matched_by = 'import' AND confirmed_by IS NULL) AS \"imported!: bool\",\n             CASE WHEN from_txn_id = ?1 THEN to_txn_id ELSE from_txn_id END AS \"other?: i64\"\n           FROM transfers WHERE from_txn_id = ?1 OR to_txn_id = ?1",
   "describe": {
     "columns": [
       {
@@ -43,5 +43,5 @@
       true
     ]
   },
-  "hash": "5d556f13709ea4b2f28abab3adda781109812b0f1a552a7303a27b0bf4d72e7b"
+  "hash": "31a54f3d744cb8be50279777f28c21d9c1958cf5ba0e68a149fe0715b1948fb9"
 }

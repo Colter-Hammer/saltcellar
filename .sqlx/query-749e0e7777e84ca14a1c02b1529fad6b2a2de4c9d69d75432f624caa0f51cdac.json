@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE connection_accounts SET decision = 'pending', account_id = NULL\n         WHERE account_id IN (SELECT id FROM accounts WHERE created_by_batch_id = ?\n           AND NOT EXISTS (SELECT 1 FROM transactions WHERE account_id = accounts.id)\n           AND NOT EXISTS (SELECT 1 FROM transfers\n                           WHERE accounts.id IN (from_account_id, to_account_id))\n           AND NOT EXISTS (SELECT 1 FROM v_rule_refs\n                           WHERE kind = 'account' AND ref_id = accounts.id))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "749e0e7777e84ca14a1c02b1529fad6b2a2de4c9d69d75432f624caa0f51cdac"
+}

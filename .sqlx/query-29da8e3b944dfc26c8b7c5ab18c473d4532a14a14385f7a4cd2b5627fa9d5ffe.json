@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM payees WHERE id = ?1\n                   AND (created_by_batch_id = ?2 OR created_by_batch_id IN\n                        (SELECT id FROM import_batches WHERE undone_at IS NOT NULL))\n                   AND NOT EXISTS (SELECT 1 FROM transactions WHERE payee_id = ?1)\n                   AND NOT EXISTS (SELECT 1 FROM v_rule_refs WHERE kind = 'payee' AND ref_id = ?1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "29da8e3b944dfc26c8b7c5ab18c473d4532a14a14385f7a4cd2b5627fa9d5ffe"
+}

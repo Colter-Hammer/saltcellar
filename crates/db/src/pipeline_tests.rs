@@ -199,15 +199,27 @@ async fn no_usable_history_passes_the_row_on() {
     // Row 0 doesn't exist, so the payee's one past row is its history.
     let mut new = NewRow {
         id: 0,
-        payee_id,
-        mode: ReviewMode::Auto,
+        payee: Some((payee_id, ReviewMode::Auto)),
+        account_id: 1,
+        amount: Money::from_minor(-575),
+        raw_description: String::new(),
+        bank_category: None,
+        may_transfer: true,
     };
+    let rules = RuleSet::default();
     assert!(matches!(
-        Step::History.run(&mut conn, &new).await.unwrap(),
+        Step::History
+            .run(&mut conn, &mut new, &rules)
+            .await
+            .unwrap(),
         ControlFlow::Break(Outcome::Apply { .. })
     ));
-    new.payee_id = 0;
-    let ControlFlow::Continue(reason) = Step::History.run(&mut conn, &new).await.unwrap() else {
+    new.payee = Some((0, ReviewMode::Auto));
+    let ControlFlow::Continue(reason) = Step::History
+        .run(&mut conn, &mut new, &rules)
+        .await
+        .unwrap()
+    else {
         panic!("a payee with no history passes on");
     };
     assert_eq!(reason.as_deref(), Some("new payee"));
@@ -277,7 +289,9 @@ async fn a_category_a_person_set_is_never_overwritten() {
         .await
         .unwrap();
     let mut conn = pool.acquire().await.unwrap();
-    categorize_new_row(&mut conn, id).await.unwrap();
+    categorize_new_row(&mut conn, id, &RuleSet::default(), true)
+        .await
+        .unwrap();
     drop(conn);
     assert_eq!(filed(&pool, "pend").await, set);
 }

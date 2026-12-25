@@ -471,7 +471,7 @@ CREATE TABLE rules (
   enabled    INTEGER NOT NULL DEFAULT 1,
   conditions TEXT NOT NULL,                 -- JSON array, ALL must match. Each: {"field": ..., "op": ..., "value": ...}
                                             --   payee_id: is | raw_description: contains, matches (regex, case-insensitive)
-                                            --   amount_minor: is, between, sign (in/out) | account_id: is
+                                            --   amount_minor: is, between ([a, b]), sign ("in"/"out") | account_id: is
                                             --   bank_category: is, contains (case-insensitive)
   actions    TEXT NOT NULL,                 -- JSON array. Each one of: {"set_category": id}, {"rename_payee": id},
                                             --   {"send_to_review": true}, {"add_tag": id}, {"mark_transfer_to": account_id}
@@ -479,6 +479,22 @@ CREATE TABLE rules (
   created_by INTEGER REFERENCES users(id),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 ) STRICT;
+
+-- What rules name, disabled ones included: looked at before deleting a payee, account, category or tag,
+-- since foreign keys can't reach into the JSON. *(agent)*
+CREATE VIEW v_rule_refs AS
+SELECT r.id AS rule_id,
+       CASE c.value ->> '$.field' WHEN 'payee_id' THEN 'payee' ELSE 'account' END AS kind,
+       c.value ->> '$.value' AS ref_id
+FROM rules r, json_each(r.conditions) c
+WHERE c.value ->> '$.field' IN ('payee_id', 'account_id')
+UNION ALL
+SELECT r.id,
+       CASE a.key WHEN 'set_category' THEN 'category' WHEN 'rename_payee' THEN 'payee'
+                  WHEN 'add_tag' THEN 'tag' ELSE 'account' END,
+       a.value
+FROM rules r, json_each(r.actions) one, json_each(one.value) a
+WHERE a.key <> 'send_to_review';
 
 -- A rule the app proposes; never applied until a user accepts it (one tap, pre-filled, editable).
 CREATE TABLE rule_suggestions (

@@ -157,7 +157,7 @@ pub struct CategoryChange {
 
 #[derive(Serialize, ToSchema)]
 pub struct Created {
-    id: i64,
+    pub(crate) id: i64,
 }
 
 /// `POST /api/v1/category-groups`: adds a group at the end.
@@ -432,7 +432,7 @@ impl From<Refused> for ApiError {
             db::CategoryError::InUse => ApiError::new(
                 StatusCode::CONFLICT,
                 "category_in_use",
-                "Transactions use this category, so it can't be deleted. Hide it instead.",
+                "Transactions or rules use this category, so it can't be deleted. Hide it instead.",
             ),
             db::CategoryError::Order(_) => ApiError::new(
                 StatusCode::CONFLICT,

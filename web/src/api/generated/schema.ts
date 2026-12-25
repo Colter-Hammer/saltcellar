@@ -915,6 +915,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /api/v1/rules`: every rule, disabled ones included. */
+        get: operations["getRules"];
+        put?: never;
+        /** `POST /api/v1/rules`: adds a rule, enabled. It applies to transactions that arrive from now on. */
+        post: operations["addRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * `PUT /api/v1/rules/{id}`: replaces a rule's name, conditions and actions. It stays enabled or
+         *     disabled, and what it did to earlier transactions stays.
+         */
+        put: operations["changeRule"];
+        post?: never;
+        /** `DELETE /api/v1/rules/{id}`: deletes a rule. What it did to earlier transactions stays. */
+        delete: operations["deleteRule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rules/{id}/enabled": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** `PUT /api/v1/rules/{id}/enabled`: turns a rule on or off. */
+        put: operations["setRuleEnabled"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/session": {
         parameters: {
             query?: never;
@@ -2454,6 +2510,105 @@ export interface components {
          * @enum {string}
          */
         RowChange: "added" | "changed" | "dropped";
+        Rule: {
+            actions: components["schemas"]["RuleAction"][];
+            /** @description All must match. */
+            conditions: components["schemas"]["RuleCondition"][];
+            /** @description A disabled rule is skipped. */
+            enabled: boolean;
+            /** Format: int64 */
+            id: number;
+            name: string;
+        };
+        /**
+         * @description What a matched rule does. At most one of `set_category`, `send_to_review` and
+         *     `mark_transfer_to`, and one `rename_payee`.
+         */
+        RuleAction: {
+            /** Format: int64 */
+            category_id: number;
+            /** @enum {string} */
+            type: "set_category";
+        } | {
+            /** Format: int64 */
+            payee_id: number;
+            /** @enum {string} */
+            type: "rename_payee";
+        } | {
+            /** @enum {string} */
+            type: "send_to_review";
+        } | {
+            /** Format: int64 */
+            tag_id: number;
+            /** @enum {string} */
+            type: "add_tag";
+        } | {
+            /** Format: int64 */
+            account_id: number;
+            /** @enum {string} */
+            type: "mark_transfer_to";
+        };
+        /** @description One thing a transaction must be. Amounts are signed: money out is negative. Text ignores case. */
+        RuleCondition: {
+            /** Format: int64 */
+            payee_id: number;
+            /** @enum {string} */
+            type: "payee_is";
+        } | {
+            text: string;
+            /** @enum {string} */
+            type: "description_contains";
+        } | {
+            pattern: string;
+            /** @enum {string} */
+            type: "description_matches";
+        } | {
+            /** Format: int64 */
+            amount_minor: number;
+            /** @enum {string} */
+            type: "amount_is";
+        } | {
+            /** Format: int64 */
+            from_minor: number;
+            /** Format: int64 */
+            to_minor: number;
+            /** @enum {string} */
+            type: "amount_between";
+        } | {
+            /** @enum {string} */
+            type: "money_in";
+        } | {
+            /** @enum {string} */
+            type: "money_out";
+        } | {
+            /** Format: int64 */
+            account_id: number;
+            /** @enum {string} */
+            type: "account_is";
+        } | {
+            text: string;
+            /** @enum {string} */
+            type: "bank_category_is";
+        } | {
+            text: string;
+            /** @enum {string} */
+            type: "bank_category_contains";
+        };
+        RuleContent: {
+            /** @description At least one. */
+            actions: components["schemas"]["RuleAction"][];
+            /** @description At least one; all must match. */
+            conditions: components["schemas"]["RuleCondition"][];
+            name: string;
+        };
+        RuleEnabled: {
+            enabled: boolean;
+        };
+        /** @description Every rule the household has. */
+        RuleList: {
+            /** @description In the order they're tried, the most specific first; only the first that matches applies. */
+            rules: components["schemas"]["Rule"][];
+        };
         /** @description How one account fared in a run. */
         RunAccount: {
             /** Format: int64 */
@@ -5436,6 +5591,238 @@ export interface operations {
             };
             /** @description `cant_undo`: it had a category before, someone else decided it, or it changed since. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every rule, in the order they're tried. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleList"];
+                };
+            };
+            /** @description `login_required`: no live session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    addRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleContent"];
+            };
+        };
+        responses: {
+            /** @description The rule's id. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Created"];
+                };
+            };
+            /** @description `invalid_body`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `login_required`: no live session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `validation_failed`: `name`, `conditions` (none, blank text, an unusable pattern, a payee or account that doesn't exist) or `actions` (none, two that contradict each other, a category, payee, tag or account that doesn't exist). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    changeRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The rule. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleContent"];
+            };
+        };
+        responses: {
+            /** @description The rule is changed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_body`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `login_required`: no live session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `not_found`: no such rule. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `validation_failed`: as for adding one. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deleteRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The rule. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rule is gone. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `login_required`: no live session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `not_found`: no such rule. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    setRuleEnabled: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The rule. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleEnabled"];
+            };
+        };
+        responses: {
+            /** @description The rule is on or off. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_body`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `login_required`: no live session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `not_found`: no such rule. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
