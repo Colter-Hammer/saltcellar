@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO transaction_tags (transaction_id, tag_id)\n                     SELECT id, ? FROM transactions WHERE id = ? AND NOT tags_edited",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "de563ef2a936d02acdd38f7eb5abcde9fbf5b85da58ef316560ce19fc13fbe9e"
+}

@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT CASE ?1\n             WHEN 'payee' THEN EXISTS (SELECT 1 FROM payees WHERE id = ?2)\n             WHEN 'account' THEN EXISTS (SELECT 1 FROM accounts WHERE id = ?2)\n             WHEN 'category' THEN EXISTS (SELECT 1 FROM categories WHERE id = ?2)\n             WHEN 'tag' THEN EXISTS (SELECT 1 FROM tags WHERE id = ?2)\n             ELSE 0 END AS \"exists!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "exists!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0c117d4de6a2b1f0da70a920fd61ea5f39bbfaab9decb669677b656dd535e246"
+}

@@ -354,7 +354,7 @@ pub async fn make_transfer(
     )
     .execute(&mut *tx)
     .await?;
-    crate::transfers::write_one_leg(&mut tx, id, other, author.user_id).await?;
+    crate::transfers::write_one_leg(&mut tx, id, other, Some(author.user_id)).await?;
     crate::transfers::fill_missing_legs(&mut tx).await?;
     tx.commit().await?;
     Ok(())

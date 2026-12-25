@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM accounts WHERE created_by_batch_id = ?\n           AND NOT EXISTS (SELECT 1 FROM transactions WHERE account_id = accounts.id)\n           AND NOT EXISTS (SELECT 1 FROM transfers\n                           WHERE accounts.id IN (from_account_id, to_account_id))\n           AND NOT EXISTS (SELECT 1 FROM v_rule_refs\n                           WHERE kind = 'account' AND ref_id = accounts.id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "b2fd4329672deceda361ec78f883529f3c2b6a29501186e322ef6b4b59601c4f"
+}

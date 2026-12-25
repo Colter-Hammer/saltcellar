@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT (EXISTS (SELECT 1 FROM transactions WHERE category_id = ?1)\n                OR EXISTS (SELECT 1 FROM transaction_splits WHERE category_id = ?1)\n                OR EXISTS (SELECT 1 FROM v_rule_refs WHERE kind = 'category' AND ref_id = ?1))\n             AS \"in_use!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "in_use!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "cb9503f379ff7600c0153367809d79ccb6742473798a498d27830c0166b98270"
+}

@@ -1,0 +1,83 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT tr.id AS \"id!: i64\", tr.from_txn_id IS NULL AS \"out!: bool\",\n             CASE WHEN tr.from_txn_id IS NULL THEN tr.from_account_id\n                  ELSE tr.to_account_id END AS \"account_id!: i64\",\n             t.id AS \"leg!: i64\", t.date, t.amount_minor, tr.matched_by = 'rule' AS \"by_rule!: bool\"\n           FROM transfers tr JOIN transactions t ON t.id = coalesce(tr.from_txn_id, tr.to_txn_id)\n           WHERE (tr.from_txn_id IS NULL OR tr.to_txn_id IS NULL) AND tr.state = 'confirmed'\n             AND tr.matched_by IN ('manual', 'rule')\n           ORDER BY t.date, tr.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transfers",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "out!: bool",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "account_id!: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "leg!: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "date",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "date"
+          }
+        }
+      },
+      {
+        "name": "amount_minor",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "amount_minor"
+          }
+        }
+      },
+      {
+        "name": "by_rule!: bool",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "dd2ef1e181c0a1a1a993bd65b12c261754157f319d703c6eae14e9cc77b295fe"
+}

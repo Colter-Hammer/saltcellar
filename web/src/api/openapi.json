@@ -3131,6 +3131,282 @@
         }
       }
     },
+    "/api/v1/rules": {
+      "get": {
+        "tags": [
+          "rules"
+        ],
+        "summary": "`GET /api/v1/rules`: every rule, disabled ones included.",
+        "operationId": "getRules",
+        "responses": {
+          "200": {
+            "description": "Every rule, in the order they're tried.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "rules"
+        ],
+        "summary": "`POST /api/v1/rules`: adds a rule, enabled. It applies to transactions that arrive from now on.",
+        "operationId": "addRule",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleContent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The rule's id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Created"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: `name`, `conditions` (none, blank text, an unusable pattern, a payee or account that doesn't exist) or `actions` (none, two that contradict each other, a category, payee, tag or account that doesn't exist).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rules/{id}": {
+      "put": {
+        "tags": [
+          "rules"
+        ],
+        "summary": "`PUT /api/v1/rules/{id}`: replaces a rule's name, conditions and actions. It stays enabled or\ndisabled, and what it did to earlier transactions stays.",
+        "operationId": "changeRule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The rule.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleContent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The rule is changed."
+          },
+          "400": {
+            "description": "`invalid_body`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such rule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: as for adding one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "rules"
+        ],
+        "summary": "`DELETE /api/v1/rules/{id}`: deletes a rule. What it did to earlier transactions stays.",
+        "operationId": "deleteRule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The rule.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The rule is gone."
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such rule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rules/{id}/enabled": {
+      "put": {
+        "tags": [
+          "rules"
+        ],
+        "summary": "`PUT /api/v1/rules/{id}/enabled`: turns a rule on or off.",
+        "operationId": "setRuleEnabled",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The rule.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleEnabled"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The rule is on or off."
+          },
+          "400": {
+            "description": "`invalid_body`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such rule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/session": {
       "get": {
         "tags": [
@@ -7582,6 +7858,383 @@
           "changed",
           "dropped"
         ]
+      },
+      "Rule": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "enabled",
+          "conditions",
+          "actions"
+        ],
+        "properties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleAction"
+            }
+          },
+          "conditions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleCondition"
+            },
+            "description": "All must match."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "A disabled rule is skipped."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "RuleAction": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "category_id",
+              "type"
+            ],
+            "properties": {
+              "category_id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "set_category"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Gives the transaction this payee.",
+            "required": [
+              "payee_id",
+              "type"
+            ],
+            "properties": {
+              "payee_id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "rename_payee"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "send_to_review"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "tag_id",
+              "type"
+            ],
+            "properties": {
+              "tag_id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "add_tag"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A transfer to this account for money out, from it for money in.",
+            "required": [
+              "account_id",
+              "type"
+            ],
+            "properties": {
+              "account_id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "mark_transfer_to"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "What a matched rule does. At most one of `set_category`, `send_to_review` and\n`mark_transfer_to`, and one `rename_payee`."
+      },
+      "RuleCondition": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "payee_id",
+              "type"
+            ],
+            "properties": {
+              "payee_id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "payee_is"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The bank's own description.",
+            "required": [
+              "text",
+              "type"
+            ],
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "description_contains"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A regular expression over the bank's own description, without backreferences or look-around.",
+            "required": [
+              "pattern",
+              "type"
+            ],
+            "properties": {
+              "pattern": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "description_matches"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "amount_minor",
+              "type"
+            ],
+            "properties": {
+              "amount_minor": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "amount_is"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Both ends included, in either order.",
+            "required": [
+              "from_minor",
+              "to_minor",
+              "type"
+            ],
+            "properties": {
+              "from_minor": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "to_minor": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "amount_between"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "money_in"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "money_out"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "account_id",
+              "type"
+            ],
+            "properties": {
+              "account_id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "account_is"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The bank's own label for the transaction, from an imported file.",
+            "required": [
+              "text",
+              "type"
+            ],
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "bank_category_is"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "text",
+              "type"
+            ],
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "bank_category_contains"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "One thing a transaction must be. Amounts are signed: money out is negative. Text ignores case."
+      },
+      "RuleContent": {
+        "type": "object",
+        "required": [
+          "name",
+          "conditions",
+          "actions"
+        ],
+        "properties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleAction"
+            },
+            "description": "At least one."
+          },
+          "conditions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleCondition"
+            },
+            "description": "At least one; all must match."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "RuleEnabled": {
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RuleList": {
+        "type": "object",
+        "description": "Every rule the household has.",
+        "required": [
+          "rules"
+        ],
+        "properties": {
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rule"
+            },
+            "description": "In the order they're tried, the most specific first; only the first that matches applies."
+          }
+        }
       },
       "RunAccount": {
         "type": "object",

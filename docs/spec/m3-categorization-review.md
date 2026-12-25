@@ -73,6 +73,15 @@ A **rule** is user-approved: when a transaction matches **all** its conditions, 
 - *(agent)* Matching: only the **first** matching rule in that order applies; rules don't stack. Score ties go from condition count to the number of exact conditions, then of range ones (payee is, account is, amount is, bank category is are exact; amount between and in/out are ranges; the contains and regex ones are contains). The lower `priority` number goes first, then the older rule.
 - *(agent)* Text matching ignores case. Amounts are signed, as stored (money out is negative); **between** includes both ends, in either order; zero is neither in nor out. A rule with no conditions, or an empty contains, matches nothing.
 - *(agent)* A regex runs on a linear-time engine (no backreferences or look-around), is 1 to 200 characters, and is refused if it compiles too large (over 1 MiB). The logic is `domain::rules`.
+- *(agent)* Taking the actions:
+  - A rule has at most one of set category, send to Review and mark as transfer, and one rename. **Rename payee** gives the row another existing payee; no payee is renamed. All the actions of the matching rule are taken together.
+  - A rule that only renames or tags passes the row on: the history vote is then the new payee's. If the new payee is an always-review one, the row goes to Review, not to a category.
+  - A payee or tags a person set on the row stay. A category that is hidden, or in a hidden group, isn't applied: the row waits, "rule: Fuel, but its category is hidden: Gas".
+  - **Mark as transfer** makes a transfer with one side (`matched_by = 'rule'`), to the account for money out, from it for money in; any account can be named. In an account with transactions, the other side is the row that fits, now or when it comes, as for a manual **Transfer to…**, but never one the household said isn't it. It counts as an automatic pair when a side changes or goes. A rule that can't act (the row's own account, a zero amount, or a row a person just unmatched or rejected as a transfer) is passed over for the next that matches.
+  - An always-review payee's rows never reach the rules, so none of a rule's actions are taken on them.
+  - Rules see new rows only, disabled ones are skipped, and a row with no payee can match too. Changing, disabling or deleting a rule leaves what it did.
+- *(agent)* What a rule names is kept while it exists, disabled or not: its category can't be deleted, undoing an import leaves its payees, tags and accounts, and merging a payee points the rule at the kept one.
+- *(agent)* `GET /api/v1/rules` lists them in the order they're tried; `POST /api/v1/rules`, `PUT` and `DELETE /api/v1/rules/{id}` and `PUT /api/v1/rules/{id}/enabled` change them. A new rule is enabled. Names are at most 64 characters and needn't be unique; at most 20 conditions and 20 actions; a condition's text is 1 to 200 characters. `priority` isn't offered: every rule has the default.
 - Rules are **never created by the app on its own**. It suggests them (below).
 - A new or edited rule offers **Apply to N past transactions?**, touching only uncategorized and auto-applied rows.
 

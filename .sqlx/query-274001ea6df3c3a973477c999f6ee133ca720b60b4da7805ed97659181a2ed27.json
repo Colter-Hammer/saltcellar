@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE rules SET name = ?, conditions = ?, actions = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "274001ea6df3c3a973477c999f6ee133ca720b60b4da7805ed97659181a2ed27"
+}

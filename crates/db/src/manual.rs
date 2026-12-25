@@ -330,7 +330,7 @@ async fn write_transfer(
     author: &Author<'_>,
 ) -> Result<(), ManualError> {
     if let Lands::TransferWith(other) = entry.lands {
-        crate::transfers::write_one_leg(tx, id, other, author.user_id).await?;
+        crate::transfers::write_one_leg(tx, id, other, Some(author.user_id)).await?;
     }
     Ok(())
 }

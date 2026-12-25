@@ -85,7 +85,7 @@ const MATCHED: &str = "(SELECT transaction_id FROM import_batch_rows
 /// Undoes a batch in one database transaction: deletes the rows it inserted with their split
 /// lines, tags and transfers, restores `prior_fields` on the rows it matched (except what a person
 /// set since), clears the bank categories it set, deletes the accounts it created that have no rows
-/// left and that no transfer a person made names and the tags its rows used that nothing else uses *(agent for tags)*, and marks it undone.
+/// left and that no transfer a person made and no rule names, and the tags its rows used that nothing else uses *(agent for tags)*, and marks it undone.
 /// Categories stay. A payee its rows used goes only if nothing uses it now, this batch (or one
 /// already undone) made it, and the household hasn't changed it since.
 /// Rows sync has adopted since (`source = 'provider'`) stay, as the bank's own.
@@ -175,7 +175,9 @@ pub async fn undo_import(
          WHERE account_id IN (SELECT id FROM accounts WHERE created_by_batch_id = ?
            AND NOT EXISTS (SELECT 1 FROM transactions WHERE account_id = accounts.id)
            AND NOT EXISTS (SELECT 1 FROM transfers
-                           WHERE accounts.id IN (from_account_id, to_account_id)))",
+                           WHERE accounts.id IN (from_account_id, to_account_id))
+           AND NOT EXISTS (SELECT 1 FROM v_rule_refs
+                           WHERE kind = 'account' AND ref_id = accounts.id))",
         batch_id
     )
     .execute(&mut *tx)
@@ -185,7 +187,9 @@ pub async fn undo_import(
         "DELETE FROM accounts WHERE created_by_batch_id = ?
            AND NOT EXISTS (SELECT 1 FROM transactions WHERE account_id = accounts.id)
            AND NOT EXISTS (SELECT 1 FROM transfers
-                           WHERE accounts.id IN (from_account_id, to_account_id))",
+                           WHERE accounts.id IN (from_account_id, to_account_id))
+           AND NOT EXISTS (SELECT 1 FROM v_rule_refs
+                           WHERE kind = 'account' AND ref_id = accounts.id)",
         batch_id
     )
     .execute(&mut *tx)
@@ -342,7 +346,7 @@ impl Used {
         Ok(Used { payees, tags })
     }
 
-    /// Deletes those no transaction or tagging uses now (a payee's aliases go with it).
+    /// Deletes those no transaction, tagging or rule uses now (a payee's aliases go with it).
     async fn delete_unused(
         self,
         tx: &mut sqlx::SqliteConnection,
@@ -353,7 +357,8 @@ impl Used {
                 "DELETE FROM payees WHERE id = ?1
                    AND (created_by_batch_id = ?2 OR created_by_batch_id IN
                         (SELECT id FROM import_batches WHERE undone_at IS NOT NULL))
-                   AND NOT EXISTS (SELECT 1 FROM transactions WHERE payee_id = ?1)",
+                   AND NOT EXISTS (SELECT 1 FROM transactions WHERE payee_id = ?1)
+                   AND NOT EXISTS (SELECT 1 FROM v_rule_refs WHERE kind = 'payee' AND ref_id = ?1)",
                 id,
                 batch_id
             )
@@ -363,7 +368,8 @@ impl Used {
         for id in self.tags {
             sqlx::query!(
                 "DELETE FROM tags WHERE id = ?1
-                   AND NOT EXISTS (SELECT 1 FROM transaction_tags WHERE tag_id = ?1)",
+                   AND NOT EXISTS (SELECT 1 FROM transaction_tags WHERE tag_id = ?1)
+                   AND NOT EXISTS (SELECT 1 FROM v_rule_refs WHERE kind = 'tag' AND ref_id = ?1)",
                 id
             )
             .execute(&mut *tx)

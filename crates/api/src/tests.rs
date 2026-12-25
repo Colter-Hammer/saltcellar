@@ -1240,6 +1240,7 @@ mod matching;
 mod ofx_import;
 mod payees;
 mod review;
+mod rules;
 mod schedule;
 mod sync;
 mod sync_flags;

@@ -153,7 +153,7 @@ pub(crate) async fn payee_by_name(
 }
 
 /// Merges payee `from` into payee `into`, which keeps its name and review setting: every row,
-/// alias and record that pointed at `from` points at `into`, typed and imported uses of `from`'s
+/// alias, rule and record that pointed at `from` points at `into`, typed and imported uses of `from`'s
 /// name land on `into`, and `from` is deleted. `from`'s name also becomes one of `into`'s bank
 /// aliases, unless a third payee has that spelling, which keeps it. Resolves to the number of transactions moved.
 ///
@@ -244,6 +244,8 @@ pub async fn merge_payees(pool: &SqlitePool, from: i64, into: i64) -> Result<u64
         .execute(&mut *tx)
         .await?;
     }
+
+    crate::rules::repoint_payee(&mut tx, from, into).await?;
 
     // A payee that looked like the merged one now looks like the kept one, the newer of the two
     // suggesting the older, so no two suggest each other. The merged payee's own pairs, and any

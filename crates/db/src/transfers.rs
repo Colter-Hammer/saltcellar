@@ -23,7 +23,7 @@ const SUGGESTED: &str = "possible transfer, not confirmed yet";
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct LegOf {
     transfer: i64,
-    /// The app paired them and no person has confirmed it, so the app may take it apart.
+    /// The app, or a rule, paired them and no person has confirmed it, so the app may take it apart.
     pub(crate) automatic: bool,
     /// An Actual import linked them, and no person has confirmed it.
     imported: bool,
@@ -39,7 +39,7 @@ pub(crate) async fn leg_of(
     sqlx::query_as!(
         LegOf,
         r#"SELECT id AS "transfer!: i64",
-             (matched_by = 'auto' AND confirmed_by IS NULL) AS "automatic!: bool",
+             (matched_by IN ('auto', 'rule') AND confirmed_by IS NULL) AS "automatic!: bool",
              (matched_by = 'import' AND confirmed_by IS NULL) AS "imported!: bool",
              CASE WHEN from_txn_id = ?1 THEN to_txn_id ELSE from_txn_id END AS "other?: i64"
            FROM transfers WHERE from_txn_id = ?1 OR to_txn_id = ?1"#,
@@ -153,18 +153,18 @@ pub(crate) async fn leg_changed(tx: &mut SqliteConnection, id: i64) -> Result<()
     Ok(())
 }
 
-/// Fills the missing leg of each transfer a person made of one row (a manual row's **Transfer to…**,
-/// or Review's **Transfer**): the row in that account, equal and opposite and at most five days
-/// apart, closest in date then oldest *(agent)*.
+/// Fills the missing leg of each transfer a person or a rule made of one row (a manual row's
+/// **Transfer to…**, Review's **Transfer**, **mark as transfer to**): the row in that account, equal and opposite and at most five days
+/// apart, closest in date then oldest *(agent)*. A rule's never takes a row a person said isn't its other leg.
 pub(crate) async fn fill_missing_legs(tx: &mut SqliteConnection) -> Result<(), Error> {
     let open = sqlx::query!(
         r#"SELECT tr.id AS "id!: i64", tr.from_txn_id IS NULL AS "out!: bool",
              CASE WHEN tr.from_txn_id IS NULL THEN tr.from_account_id
                   ELSE tr.to_account_id END AS "account_id!: i64",
-             t.date, t.amount_minor
+             t.id AS "leg!: i64", t.date, t.amount_minor, tr.matched_by = 'rule' AS "by_rule!: bool"
            FROM transfers tr JOIN transactions t ON t.id = coalesce(tr.from_txn_id, tr.to_txn_id)
            WHERE (tr.from_txn_id IS NULL OR tr.to_txn_id IS NULL) AND tr.state = 'confirmed'
-             AND tr.matched_by = 'manual'
+             AND tr.matched_by IN ('manual', 'rule')
            ORDER BY t.date, tr.id"#
     )
     .fetch_all(&mut *tx)
@@ -174,10 +174,15 @@ pub(crate) async fn fill_missing_legs(tx: &mut SqliteConnection) -> Result<(), E
             r#"SELECT id AS "id!: i64" FROM v_possible_legs
                WHERE account_id = ?1 AND amount_minor = -?2 AND amount_minor <> 0 AND NOT manual
                  AND date BETWEEN date(?3, '-5 days') AND date(?3, '+5 days')
+                 AND NOT (?4 AND EXISTS (SELECT 1 FROM rejected_transfers r
+                                         WHERE (r.from_txn_id = ?5 AND r.to_txn_id = v_possible_legs.id)
+                                            OR (r.to_txn_id = ?5 AND r.from_txn_id = v_possible_legs.id)))
                ORDER BY abs(julianday(date) - julianday(?3)), date, id LIMIT 1"#,
             transfer.account_id,
             transfer.amount_minor,
-            transfer.date
+            transfer.date,
+            transfer.by_rule,
+            transfer.leg
         )
         .fetch_optional(&mut *tx)
         .await?;
@@ -320,21 +325,21 @@ async fn accounts(tx: &mut SqliteConnection) -> Result<Vec<Account>, sqlx::Error
     .collect())
 }
 
-/// Makes row `id` one leg of a transfer with account `other`, on login `user_id`'s word: money out
-/// went from its account to the other, money in came from it. The other leg is empty until
+/// Makes row `id` one leg of a transfer with account `other`, on login `user_id`'s word, or
+/// a rule's when that's `None`: money out went from its account to the other, money in came from it. The other leg is empty until
 /// [`fill_missing_legs`] finds it.
 pub(crate) async fn write_one_leg(
     tx: &mut SqliteConnection,
     id: i64,
     other: i64,
-    user_id: i64,
+    user_id: Option<i64>,
 ) -> Result<(), sqlx::Error> {
     sqlx::query!(
         "INSERT INTO transfers
            (from_account_id, to_account_id, from_txn_id, to_txn_id, matched_by, state, confirmed_by)
          SELECT iif(amount_minor < 0, account_id, ?1), iif(amount_minor < 0, ?1, account_id),
                 iif(amount_minor < 0, id, NULL), iif(amount_minor < 0, NULL, id),
-                'manual', 'confirmed', ?2
+                iif(?2 IS NULL, 'rule', 'manual'), 'confirmed', ?2
          FROM transactions WHERE id = ?3",
         other,
         user_id,
