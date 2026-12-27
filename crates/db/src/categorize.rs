@@ -2,7 +2,7 @@
 //! (docs/spec/m3-categorization-review.md#transactions-editing-arrives): the row becomes
 //! `categorized_by = 'user'`, and every change is kept in `categorization_feedback`.
 
-use crate::{Error, SqlitePool, stamp};
+use crate::{Error, SqlitePool, Suggestion, stamp};
 
 /// Who gave the category, and when.
 #[derive(Debug, Clone)]
@@ -96,10 +96,11 @@ pub(crate) async fn assign(
     tx: &mut sqlx::SqliteConnection,
     id: i64,
     decision: &Decision<'_>,
-    shown: Option<i64>,
+    shown: Option<Suggestion>,
 ) -> Result<(), sqlx::Error> {
     let had = Had {
-        top_suggestion_id: shown,
+        top_suggestion_id: shown.as_ref().map(|first| first.category_id),
+        top_suggestion_by: shown.map(|first| first.by.stored().to_owned()),
         ..Had::read(tx, id).await?
     };
     if had.category_id == Some(decision.category_id) {
@@ -130,13 +131,16 @@ pub(crate) struct Had {
     categorized_by: Option<String>,
     /// The first suggestion Review had for it, if it waited there.
     top_suggestion_id: Option<i64>,
+    /// What suggested it.
+    top_suggestion_by: Option<String>,
 }
 
 impl Had {
     pub(crate) async fn read(tx: &mut sqlx::SqliteConnection, id: i64) -> Result<Had, sqlx::Error> {
         sqlx::query_as!(
             Had,
-            r#"SELECT category_id, categorized_by, NULL AS "top_suggestion_id: i64"
+            r#"SELECT category_id, categorized_by, NULL AS "top_suggestion_id: i64",
+                 NULL AS "top_suggestion_by: String"
                FROM transactions WHERE id = ?"#,
             id
         )
@@ -158,13 +162,15 @@ impl Had {
         }
         sqlx::query!(
             "INSERT INTO categorization_feedback (transaction_id, previous_category_id,
-                 previous_by, final_category_id, top_suggestion_id, user_id, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?)",
+                 previous_by, final_category_id, top_suggestion_id, top_suggestion_by,
+                 user_id, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             id,
             self.category_id,
             self.categorized_by,
             category_id,
             self.top_suggestion_id,
+            self.top_suggestion_by,
             user_id,
             at
         )

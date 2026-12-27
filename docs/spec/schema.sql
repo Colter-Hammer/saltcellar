@@ -520,6 +520,7 @@ CREATE TABLE categorization_feedback (
   previous_by           TEXT,               -- categorized_by before the change
   final_category_id     INTEGER REFERENCES categories(id),
   top_suggestion_id     INTEGER REFERENCES categories(id), -- Review only: the first suggestion shown
+  top_suggestion_by     TEXT CHECK (top_suggestion_by IN ('history','classifier')), -- what suggested it (agent)
   user_id               INTEGER REFERENCES users(id),
   created_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 ) STRICT;

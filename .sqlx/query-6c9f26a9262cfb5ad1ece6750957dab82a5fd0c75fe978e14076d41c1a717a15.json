@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT c.name FROM categories c JOIN category_groups g ON g.id = c.group_id\n             WHERE c.id = ? AND NOT c.hidden AND NOT g.hidden",
+  "query": "SELECT c.name FROM categories c JOIN category_groups g ON g.id = c.group_id\n         WHERE c.id = ? AND NOT c.hidden AND NOT g.hidden",
   "describe": {
     "columns": [
       {
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "5b0aab9316b5ed65f1ce7ce58c84a29502311c12ac94e3a24aeb984b0bf513f3"
+  "hash": "6c9f26a9262cfb5ad1ece6750957dab82a5fd0c75fe978e14076d41c1a717a15"
 }

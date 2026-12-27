@@ -113,6 +113,8 @@ For payees with no usable history: a character n-gram TF-IDF + logistic regressi
 - **Stored** as versioned bytes. A model from another version, or a truncated or malformed one, is refused and needs a retrain. The same rows in the same order with the same seed give the same bytes.
 - **Retrains** (`domain::retrain_schedule`, run by the in-process scheduler) at 03:30 household time, and once a Review session is over: 15 minutes after the last transaction anyone decided in Review. A night missed because the app was off runs 3 minutes after it starts; one missed while the machine slept runs as soon as it wakes. One retrain at a time; what comes due meanwhile runs after it.
 - **Each run is recorded** in `classifier_runs` for 90 days, with how many transactions it learned from or why it failed. A failed run leaves the old model, and the next try is the next night or session. One cut short by a restart is done again after it, once. A run that finds too little to learn from isn't a failure: it removes the model, since what that learned is gone.
+- **In Review** its three show like history's, with its confidence, rounded. A category hidden or deleted since the last retrain is left out, so there can be fewer until the next; before the first model there are none. A model the app refuses counts as none.
+- **Feedback** keeps which one made the first suggestion (`top_suggestion_by`), so the accuracy page can grade the classifier alone, and a pick other than the classifier's guess isn't a correction that suggests a rule.
 
 ### 7. Decide
 
@@ -170,7 +172,7 @@ A suggestion shows as a **Make a rule?** card right after the action that trigge
 
 ## Review
 
-The **Review inbox** is every uncategorized transaction on a budgeted account that isn't a transfer leg or Transfer candidate, isn't waiting for a transfer partner, isn't quiet, and isn't an Actual "Decide later" row (the `v_review_inbox` view). Tracking-account rows never enter Review *(agent: their activity never counts toward budgets)*. Oldest first. The Review tab shows the count as a badge. *(agent)* The badge reads "99+" past 99 and goes at zero; the sidebar's Review item carries it too. `GET /api/v1/review` pages the inbox, each row with its reason, its payee's review setting and at most three suggestions, worked out when asked for: the payee's history categories by votes, hidden ones left out, with their share of the votes as the confidence. `GET /api/v1/review/count` is the badge's.
+The **Review inbox** is every uncategorized transaction on a budgeted account that isn't a transfer leg or Transfer candidate, isn't waiting for a transfer partner, isn't quiet, and isn't an Actual "Decide later" row (the `v_review_inbox` view). Tracking-account rows never enter Review *(agent: their activity never counts toward budgets)*. Oldest first. The Review tab shows the count as a badge. *(agent)* The badge reads "99+" past 99 and goes at zero; the sidebar's Review item carries it too. `GET /api/v1/review` pages the inbox, each row with its reason, its payee's review setting and at most three suggestions, worked out when asked for: the payee's history categories by votes, hidden ones left out, with their share of the votes as the confidence. When history has nothing to suggest, or the row has no payee, they're the classifier's top three. `GET /api/v1/review/count` is the badge's.
 
 **Layout: one transaction at a time**, same on phone and desktop (desktop centres the card *(agent)*):
 

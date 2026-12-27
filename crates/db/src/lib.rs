@@ -102,7 +102,7 @@ pub use profile::{
     update_profile,
 };
 pub use reset::{UseReset, issue_password_reset, password_reset, use_password_reset};
-pub use review::{ReviewItem, ReviewPage, Suggestion, review_count, review_inbox};
+pub use review::{ReviewItem, ReviewPage, SuggestedBy, Suggestion, review_count, review_inbox};
 pub use review_undo::{ReviewUndoError, undo_review};
 pub use rule_suggestions::{
     RuleSuggestion, accept_rule_suggestion, dismiss_rule_suggestion, rule_suggestions,

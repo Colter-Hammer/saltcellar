@@ -87,15 +87,18 @@ async fn a_row_says_why_and_suggests_its_payees_shown_categories() {
     };
     assert_eq!(market.reason.as_deref(), Some("always-review payee"));
     assert_eq!(market.review_mode, Some(ReviewMode::Always));
-    let suggested = |category_id, category: &str, votes| Suggestion {
+    let suggested = |category_id, category: &str, confidence| Suggestion {
         category_id,
         category: category.to_owned(),
-        votes,
-        of: 6,
+        confidence,
+        by: SuggestedBy::History,
     };
     assert_eq!(
         market.suggestions,
-        [suggested(1, "Groceries", 3), suggested(2, "Dining out", 1)]
+        [
+            suggested(1, "Groceries", 50),
+            suggested(2, "Dining out", 16)
+        ]
     );
     assert_eq!(florist.review_mode, Some(ReviewMode::Auto));
     assert_eq!(florist.suggestions, []);

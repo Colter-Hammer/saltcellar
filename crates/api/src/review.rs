@@ -31,7 +31,8 @@ pub(crate) fn routes() -> Router<AppState> {
 pub struct ReviewSuggestion {
     category_id: i64,
     category: String,
-    /// How sure it is, 0 to 100: the share of the payee's past transactions in it.
+    /// How sure it is, 0 to 100: the share of the payee's past transactions in it, or for a payee
+    /// with none, how likely the classifier finds it.
     confidence: u32,
 }
 
@@ -130,8 +131,7 @@ impl From<db::ReviewItem> for ReviewItem {
                 .map(|suggestion| ReviewSuggestion {
                     category_id: suggestion.category_id,
                     category: suggestion.category,
-                    confidence: u32::try_from(suggestion.votes * 100 / suggestion.of.max(1))
-                        .unwrap_or_default(),
+                    confidence: suggestion.confidence,
                 })
                 .collect(),
         }

@@ -367,13 +367,15 @@ async fn evidence_for(
     payee: i64,
     mode: ReviewMode,
 ) -> Result<Vec<Proposal>, Error> {
-    // A pick in Review corrects the app when it isn't the first suggestion.
+    // A pick in Review corrects the app when it isn't the first suggestion from history. The
+    // classifier's are guesses about a payee with none.
     let corrections = sqlx::query_scalar!(
         r#"SELECT f.final_category_id AS "category!: i64"
            FROM categorization_feedback f
            JOIN transactions t ON t.id = f.transaction_id AND t.category_id = f.final_category_id
            WHERE t.payee_id = ?
-             AND (f.previous_category_id IS NOT NULL OR f.top_suggestion_id <> f.final_category_id)
+             AND (f.previous_category_id IS NOT NULL
+                  OR (f.top_suggestion_id <> f.final_category_id AND f.top_suggestion_by = 'history'))
            GROUP BY f.transaction_id
            ORDER BY max(f.id)"#,
         payee
