@@ -60,3 +60,10 @@ print_stdout = "deny"
 # slows linking and fills target/ is dropped.
 [profile.dev]
 debug = "line-tables-only"
+
+# Most `api` tests hash a password, and argon2 is many times slower unoptimized. The test profile
+# inherits this; the hashing cost itself is the same everywhere.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
