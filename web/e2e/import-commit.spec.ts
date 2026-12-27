@@ -42,6 +42,8 @@ test('the fake export is imported and summed up', async ({ page }) => {
     "Actual's rules weren't copied, since payee history covers them.",
   )
   await expect(done.getByRole('link', { name: 'Decide on undecided rows' })).toBeVisible()
+  // Nothing for the history re-check: Dining out isn't decided yet.
+  await expect(done).not.toContainText('likely slip')
 
   await done.getByRole('link', { name: 'See transactions' }).click()
   await expect(page).toHaveURL(/\/transactions$/)

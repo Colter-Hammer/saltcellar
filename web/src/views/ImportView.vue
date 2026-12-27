@@ -23,6 +23,7 @@ import {
 import Money from '@/components/Money.vue'
 import ImportAccountRow from '@/components/ImportAccountRow.vue'
 import ImportCategoryRow from '@/components/ImportCategoryRow.vue'
+import ImportSlips from '@/components/ImportSlips.vue'
 import { formatDate, useFormatting } from '@/lib/format'
 import {
   type AccountChoice,
@@ -30,6 +31,7 @@ import {
   commitRequest,
   describeDone,
   describePreview,
+  describeSlips,
   describeUpload,
   LATER,
   startAccountChoices,
@@ -134,6 +136,7 @@ const queryClient = useQueryClient()
 const done = ref<ActualImportDone | null>(null)
 const committing = ref(false)
 const doneLines = computed(() => done.value && describeDone(done.value, formatting.value.locale))
+const slips = computed(() => done.value && describeSlips(done.value, formatting.value.locale))
 
 /** The preview, once Import has found possible duplicates to decide on; null otherwise. */
 const preview = ref<ActualPreview | null>(null)
@@ -438,6 +441,7 @@ async function commit() {
       <ul aria-label="Summary" class="flex flex-col gap-1 rounded-xl border p-4">
         <li v-for="line in doneLines" :key="line">{{ line }}</li>
       </ul>
+      <ImportSlips v-if="slips" :words="slips" />
       <table role="table" aria-label="Rows imported per account" class="w-full">
         <thead class="text-left text-muted-foreground">
           <tr class="border-b">

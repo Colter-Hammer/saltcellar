@@ -334,3 +334,16 @@ export function describeDone(done: ActualImportDone, locale: string): string[] {
     counted(done.linked_transfers, ['linked transfer', 'linked transfers'], locale),
   ]
 }
+
+/**
+ * What the history re-check found, over the whole history: "3 likely slips across 2 payees". Null
+ * when it found none, and the Done step then says nothing of it *(agent)*.
+ */
+export function describeSlips(
+  done: Pick<ActualImportDone, 'likely_slips' | 'slip_payees'>,
+  locale: string,
+): string | null {
+  if (done.likely_slips === 0) return null
+  const slips = counted(done.likely_slips, ['likely slip', 'likely slips'], locale)
+  return `${slips} across ${counted(done.slip_payees, ['payee', 'payees'], locale)}`
+}
