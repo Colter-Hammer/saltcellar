@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO rule_suggestions (trigger, payee_id, conditions, actions, batch_id)\n             SELECT 'actual_import', id, ?2, ?3, ?4 FROM payees\n             WHERE id = ?1 AND review_mode <> 'always'\n               AND NOT EXISTS (SELECT 1 FROM rule_suggestions\n                               WHERE trigger = 'actual_import' AND payee_id = ?1\n                                 AND conditions = ?2 AND actions = ?3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "90307f8bdbcd29255527f78f649dde7260eb19a213ce8c17683535d3fff1aea2"
+}

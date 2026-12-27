@@ -1,0 +1,69 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT amount_minor, category_id, account_id, bank_category,\n             EXISTS (SELECT 1 FROM recheck_keeps k WHERE k.transaction_id = t.id) AS \"kept!: bool\"\n         FROM transactions t\n         WHERE payee_id = ?\n           AND (category_id IS NOT NULL\n                OR EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id))\n         ORDER BY id",
+  "describe": {
+    "columns": [
+      {
+        "name": "amount_minor",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "amount_minor"
+          }
+        }
+      },
+      {
+        "name": "category_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "category_id"
+          }
+        }
+      },
+      {
+        "name": "account_id",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "name": "bank_category",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "bank_category"
+          }
+        }
+      },
+      {
+        "name": "kept!: bool",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "dc78aa92439f79c13fbcd6d6d0a97eb4a3ddb24d8779ddd3f3bdab7d34170914"
+}

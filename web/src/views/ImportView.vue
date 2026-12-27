@@ -31,6 +31,7 @@ import {
   commitRequest,
   describeDone,
   describePreview,
+  describeRules,
   describeSlips,
   describeUpload,
   LATER,
@@ -136,6 +137,7 @@ const queryClient = useQueryClient()
 const done = ref<ActualImportDone | null>(null)
 const committing = ref(false)
 const doneLines = computed(() => done.value && describeDone(done.value, formatting.value.locale))
+const rules = computed(() => done.value && describeRules(done.value, formatting.value.locale))
 const slips = computed(() => done.value && describeSlips(done.value, formatting.value.locale))
 
 /** The preview, once Import has found possible duplicates to decide on; null otherwise. */
@@ -464,8 +466,11 @@ async function commit() {
           </tr>
         </tbody>
       </table>
-      <p class="text-sm text-muted-foreground">
-        Actual's rules weren't copied, since payee history covers them.
+      <p v-if="rules" class="text-sm text-muted-foreground">
+        {{ rules }}
+        <RouterLink v-if="done.rules_suggested > 0" to="/settings/rules" class="underline"
+          >See suggested rules</RouterLink
+        >
       </p>
       <div class="flex flex-wrap justify-end gap-2">
         <RouterLink

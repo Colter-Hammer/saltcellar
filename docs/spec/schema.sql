@@ -508,6 +508,7 @@ CREATE TABLE rule_suggestions (
   actions     TEXT NOT NULL,
   status      TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','accepted','dismissed')),
   rule_id     INTEGER REFERENCES rules(id) ON DELETE SET NULL, -- set when accepted
+  batch_id    INTEGER REFERENCES import_batches(id) ON DELETE CASCADE, -- 'actual_import': the import it came with
   created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 ) STRICT;
 

@@ -7,6 +7,7 @@ import {
   commitRequest,
   describeDone,
   describePreview,
+  describeRules,
   describeSlips,
   fromSameAsValue,
   sameAsValue,
@@ -393,6 +394,8 @@ describe('the commit', () => {
       linked_transfers: 0,
       likely_slips: 0,
       slip_payees: 0,
+      actual_rules: 0,
+      rules_suggested: 0,
     }
     expect(describeDone(done, 'en-US')).toEqual([
       '1 account created',
@@ -403,6 +406,20 @@ describe('the commit', () => {
       '0 linked transfers',
     ])
     expect(describeDone({ ...done, matched: 4 }, 'en-US')[1]).toBe('4 rows already here')
+  })
+
+  it("says what came of Actual's rules, if it has any", () => {
+    const rules = (actual_rules: number, rules_suggested: number) =>
+      describeRules({ actual_rules, rules_suggested }, 'en-US')
+    expect(rules(0, 0)).toBeNull()
+    expect(rules(1, 0)).toBe("Actual's 1 rule wasn't copied, since payee history covers it.")
+    expect(rules(1234, 0)).toBe(
+      "Actual's 1,234 rules weren't copied, since payee history covers them.",
+    )
+    expect(rules(12, 1)).toBe(
+      "Actual's 12 rules weren't copied, since payee history covers them. 1 rule suggested.",
+    )
+    expect(rules(12, 3)).toContain(' 3 rules suggested.')
   })
 
   it('says how many likely slips the re-check found, if any', () => {

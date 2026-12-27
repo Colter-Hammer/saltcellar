@@ -321,6 +321,33 @@ async fn keeping_all_changes_no_row_and_never_flags_them_again() {
 }
 
 #[tokio::test]
+async fn keeping_rows_that_an_amount_sets_apart_suggests_a_rule() {
+    let (_dir, pool) = ledger().await;
+    let slips = [
+        row(&pool, STATION, 1, Some(FOOD)).await,
+        row(&pool, STATION, 2, Some(FOOD)).await,
+    ];
+    usual(&pool, STATION, 8).await;
+    exec(
+        &pool,
+        "UPDATE transactions SET amount_minor = -4000 - id WHERE category_id = 1",
+    )
+    .await;
+    let now = NOW.parse().unwrap();
+    // One isn't a pattern.
+    keep_slips(&pool, &[seen(slips[0])], 1, now).await.unwrap();
+    assert!(crate::rule_suggestions(&pool).await.unwrap().is_empty());
+    keep_slips(&pool, &[seen(slips[1])], 1, now).await.unwrap();
+    let suggested = crate::rule_suggestions(&pool).await.unwrap().remove(0);
+    assert_eq!(suggested.trigger, "recheck_keep");
+    assert_eq!(
+        format!("{:?}", suggested.conditions),
+        "[PayeeIs(1), AmountBetween(Money(-1999), Money(-1))]"
+    );
+    assert_eq!(format!("{:?}", suggested.actions), "[SetCategory(2)]");
+}
+
+#[tokio::test]
 async fn one_by_one_leaves_the_rest_waiting() {
     let (_dir, pool) = ledger().await;
     let slips = [

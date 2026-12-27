@@ -76,6 +76,7 @@ mod tests {
     const GAS: i64 = 10;
     const FOOD: i64 = 20;
     const FUN: i64 = 5;
+    const NONE: [i64; 0] = [];
 
     /// Rows in these categories, oldest first, with ids from 1.
     fn rows(categories: &[(i64, usize)]) -> Vec<Row> {
@@ -112,7 +113,7 @@ mod tests {
 
     #[test]
     fn a_payee_needs_five_rows() {
-        assert_eq!(flagged(&[(FOOD, 1), (GAS, 3)]), []);
+        assert_eq!(flagged(&[(FOOD, 1), (GAS, 3)]), NONE);
         assert_eq!(flagged(&[(FOOD, 1), (GAS, 4)]), [1]);
     }
 
@@ -120,9 +121,9 @@ mod tests {
     fn the_top_category_needs_seventy_percent() {
         assert_eq!(flagged(&[(FOOD, 3), (GAS, 7)]), [1, 2, 3]);
         // 69 of 100, then 2 of 3.
-        assert_eq!(flagged(&[(FOOD, 31), (GAS, 69)]), []);
-        assert_eq!(flagged(&[(FOOD, 2), (GAS, 4)]), []);
-        assert_eq!(flagged(&[(FOOD, 2), (FUN, 2), (GAS, 6)]), []);
+        assert_eq!(flagged(&[(FOOD, 31), (GAS, 69)]), NONE);
+        assert_eq!(flagged(&[(FOOD, 2), (GAS, 4)]), NONE);
+        assert_eq!(flagged(&[(FOOD, 2), (FUN, 2), (GAS, 6)]), NONE);
     }
 
     #[test]
@@ -134,8 +135,8 @@ mod tests {
     #[test]
     fn three_newest_rows_in_one_other_category_are_a_switch() {
         assert_eq!(flagged(&[(GAS, 10), (FOOD, 2)]), [11, 12]);
-        assert_eq!(flagged(&[(GAS, 10), (FOOD, 3)]), []);
-        assert_eq!(flagged(&[(GAS, 10), (FOOD, 4)]), []);
+        assert_eq!(flagged(&[(GAS, 10), (FOOD, 3)]), NONE);
+        assert_eq!(flagged(&[(GAS, 10), (FOOD, 4)]), NONE);
     }
 
     #[test]

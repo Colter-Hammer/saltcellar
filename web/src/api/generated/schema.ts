@@ -1775,6 +1775,11 @@ export interface components {
             accounts_created: number;
             /**
              * Format: int64
+             * @description How many rules Actual has. None is copied, since payee history covers them.
+             */
+            actual_rules: number;
+            /**
+             * Format: int64
              * @description The import batch, which Settings › Imports can undo.
              */
             batch_id: number;
@@ -1801,6 +1806,12 @@ export interface components {
              *     category, notes and payee instead of coming in again.
              */
             matched: number;
+            /**
+             * Format: int64
+             * @description How many rules it suggested, made of those that name a payee and an amount: they wait in
+             *     `GET /api/v1/rule-suggestions`. One suggested by an earlier import doesn't count.
+             */
+            rules_suggested: number;
             /**
              * Format: int64
              * @description How many payees those are across.

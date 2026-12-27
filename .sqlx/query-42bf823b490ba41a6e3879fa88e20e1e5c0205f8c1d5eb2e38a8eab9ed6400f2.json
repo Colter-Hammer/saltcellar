@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM rule_suggestions AS s\n         WHERE payee_id = ?1 AND status = 'open' AND trigger = 'actual_import'\n           AND ((SELECT review_mode FROM payees WHERE id = ?1) = 'always'\n                OR (SELECT c.hidden OR g.hidden FROM categories c\n                    JOIN category_groups g ON g.id = c.group_id\n                    WHERE c.id = s.actions ->> '$[0].set_category')\n                OR EXISTS (SELECT 1 FROM rule_suggestions o\n                           WHERE o.payee_id = ?1 AND o.trigger = 'actual_import'\n                             AND o.conditions = s.conditions AND o.actions = s.actions\n                             AND (o.status <> 'open' OR o.id < s.id)))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "42bf823b490ba41a6e3879fa88e20e1e5c0205f8c1d5eb2e38a8eab9ed6400f2"
+}

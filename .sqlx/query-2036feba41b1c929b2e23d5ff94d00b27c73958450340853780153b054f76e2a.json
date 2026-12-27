@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM rule_suggestions\n         WHERE payee_id = ? AND status = 'open'\n           AND trigger IN ('repeated_correction', 'amount_pattern', 'consistent_review_pick',\n                           'recheck_keep')\n           AND id NOT IN (SELECT value FROM json_each(?))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "2036feba41b1c929b2e23d5ff94d00b27c73958450340853780153b054f76e2a"
+}

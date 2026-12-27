@@ -114,7 +114,7 @@ Details *(agent)*: a split's lines count one row each in their own categories; s
 
 ### Step 4: Done
 
-Commits in one database transaction, then shows a summary: accounts created, rows imported per account, rows mapped / undecided / marked transfer / uncategorized, linked transfers, and "Actual's rules weren't copied, since payee history covers them." *(The "N rules suggested" part and the [History re-check](m3-categorization-review.md#history-re-check) result join this step in milestone 3.)* Buttons: **See transactions**, **Decide on undecided rows** (if any).
+Commits in one database transaction, then shows a summary: accounts created, rows imported per account, rows mapped / undecided / marked transfer / uncategorized, linked transfers, and "Actual's N rules weren't copied, since payee history covers them. M rules suggested." *(The [rules](m3-categorization-review.md#rule-suggestions) counts and the [History re-check](m3-categorization-review.md#history-re-check) result joined this step in milestone 3.)* Buttons: **See transactions**, **Decide on undecided rows** (if any).
 
 Details *(agent)*: step 3's last button reads **Import** and commits; the uploaded export is deleted once it has. The server checks the choices again (every Actual account has one, new names are free ignoring case, Same as and Goes to name things that exist) and refuses the commit, writing nothing, if they don't hold. A split that takes its lines counts as mapped, one on the fallback path counts as undecided (a split's `source_category` is empty); linked transfers counts the `transfers` rows, and their legs are counted among the rows marked transfer, as is a leg whose pair isn't complete. A second row in an account with a bank id it already has comes in without one, as an account's bank ids are unique. Tags are stored without the `#`. Each account's balance snapshot is dated its last imported row's day (a balances-only account's: its last Actual row's), or the import day with none, and records the app balance beside it. A Same as account's opening balance is worked out from all its rows after the import.  **Decide on undecided rows** leads to **From Actual, undecided**.
 
@@ -129,7 +129,8 @@ Read raw tables, not Actual's views (views can be missing or stale in older expo
 - **Transfers:** a payee with `transfer_acct` set is an account, not a merchant. Twin rows link through `transferred_id`.
 - **Splits:** parent row (`isParent = 1`, category NULL, amount = total) plus child rows (`isChild = 1`, `parent_id`). Never sum both.
 - **Starting balances:** rows with `starting_balance_flag = 1`.
-- Budgets (`reflect_budgets` / `zero_budgets`), rules, schedules and the CRDT message tables are not imported. *(agent: budgets aren't carried over, because the category set usually changes during import; budgets are set up fresh in milestone 4.)*
+- **Rules** (`rules`) are counted, and read only for the ones to [suggest](m3-categorization-review.md#rule-suggestions); none is imported.
+- Budgets (`reflect_budgets` / `zero_budgets`), schedules and the CRDT message tables are not imported. *(agent: budgets aren't carried over, because the category set usually changes during import; budgets are set up fresh in milestone 4.)*
 
 ### Turning Actual rows into transactions
 
@@ -168,6 +169,7 @@ Lists import batches (date, format, file, who, rows added / matched). **Undo** o
 
 - Asks first if any of its rows were edited since.
 - Deletes the rows it inserted (and their splits, tags and transfers), restores fields it filled on matched rows (keeping what a person set since, see [M3](m3-categorization-review.md#transactions-editing-arrives) *(agent)*), and marks the batch undone.
+- Deletes the rule suggestions it brought that are still waiting *(agent)*.
 - Deletes accounts the batch created if they have no rows left, and payees left with no transactions that the batch made and the household hasn't changed since *(agent; see [Rules & payees](m3-categorization-review.md#rules--payees))*. Categories created with + New category stay.
 - Never deletes rows that bank sync has since taken over (milestone 2).
 

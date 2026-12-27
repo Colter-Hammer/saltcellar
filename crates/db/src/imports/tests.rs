@@ -1,5 +1,6 @@
 use domain::accounts::{AccountType, Role};
-use domain::import::{LinkedTransfer, NewAccount, SplitLine};
+use domain::actual_rules::AmountRange;
+use domain::import::{LinkedTransfer, NewAccount, SplitLine, SuggestedRule};
 
 use super::*;
 use crate::tests::set_up;
@@ -141,6 +142,7 @@ fn full_plan(category: i64) -> Plan {
         ],
         skipped: 4,
         transfers: Vec::new(),
+        rules: Vec::new(),
     }
 }
 
@@ -394,6 +396,7 @@ async fn an_unworkable_balance_is_refused() {
         )],
         skipped: 0,
         transfers: Vec::new(),
+        rules: Vec::new(),
     };
     let failed = commit(&pool, &plan, user).await;
     assert!(
@@ -421,6 +424,7 @@ async fn rows_go_into_an_account_that_is_the_same_as_theirs() {
         )],
         skipped: 0,
         transfers: Vec::new(),
+        rules: Vec::new(),
     };
     let committed = commit(&pool, &plan, user).await.unwrap();
     assert_eq!(
@@ -515,6 +519,7 @@ fn split_and_transfer_plan(groceries: i64, fuel: i64) -> Plan {
             from: "out".to_owned(),
             to: "in".to_owned(),
         }],
+        rules: Vec::new(),
     }
 }
 
@@ -640,6 +645,7 @@ fn fakepay_plan(bank_text_first: bool) -> Plan {
         accounts: vec![planned(new_account("Checking", false), 1_000, rows)],
         skipped: 0,
         transfers: Vec::new(),
+        rules: Vec::new(),
     }
 }
 
@@ -697,6 +703,7 @@ async fn undoing_an_import_keeps_the_payees_that_were_there_or_were_changed() {
         accounts: vec![planned(new_account("Checking", false), 1_000, rows)],
         skipped: 0,
         transfers: Vec::new(),
+        rules: Vec::new(),
     };
     let batch = commit(&pool, &plan, user).await.unwrap().batch_id;
     let id = async |name: &str| -> i64 {
@@ -737,6 +744,7 @@ async fn a_payee_two_imports_used_goes_with_the_last_of_them() {
             accounts: vec![planned(new_account(import_ref, false), 1_000, vec![row])],
             skipped: 0,
             transfers: Vec::new(),
+            rules: Vec::new(),
         }
     };
     let first = commit(&pool, &plan("a"), user).await.unwrap().batch_id;
@@ -834,4 +842,102 @@ async fn the_re_check_sees_the_imported_rows_as_mapped_and_changes_none() {
         .await
         .unwrap();
     assert_eq!(still, 1);
+}
+
+/// An Actual rule: `payee` for up to that many minor units goes in `category_id`.
+fn actual_rule(payee: &str, up_to: i64, category_id: i64) -> SuggestedRule {
+    SuggestedRule {
+        payee: payee.to_owned(),
+        amount: AmountRange {
+            from: Money::from_minor(-up_to),
+            to: Money::ZERO,
+        },
+        category_id,
+    }
+}
+
+/// The payee, conditions, actions and import of what's waiting.
+async fn waiting(pool: &SqlitePool) -> Vec<(String, String, String, Option<i64>)> {
+    sqlx::query_as(
+        "SELECT p.name, s.conditions ->> '$[1].value', s.actions, s.batch_id
+         FROM rule_suggestions s JOIN payees p ON p.id = s.payee_id
+         WHERE s.status = 'open' AND s.trigger = 'actual_import' ORDER BY s.id",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn actual_rules_are_suggested_once_and_go_with_the_import() {
+    let (_dir, pool) = set_up().await;
+    let (user, category) = login_and_category(&pool).await;
+    sqlx::raw_sql(
+        "INSERT INTO categories (id, group_id, name, hidden) VALUES (50, 1, 'Old', 1);
+         INSERT INTO payees (id, name, review_mode)
+           VALUES (90, 'Demo Club', 'always'), (91, 'Demo Kiosk', 'auto');
+         INSERT INTO rules (name, conditions, actions)
+           SELECT 'Kiosk', '[{\"field\":\"amount_minor\",\"op\":\"between\",\"value\":[-500,0]},
+             {\"field\":\"payee_id\",\"op\":\"is\",\"value\":91}]',
+             json_array(json_object('set_category', id)) FROM categories WHERE name = 'Groceries';",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let plan = Plan {
+        rules: vec![
+            actual_rule("Corner Grocer", 500, category),
+            // The same again, and another amount.
+            actual_rule("Corner Grocer", 500, category),
+            actual_rule("Corner Grocer", 900, category),
+            // A hidden category, no such payee, one always reviewed, and a rule there already.
+            actual_rule("Corner Grocer", 500, 50),
+            actual_rule("Nobody", 500, category),
+            actual_rule("Demo Club", 500, category),
+            actual_rule("Demo Kiosk", 500, category),
+            // The payee was there before the import.
+            actual_rule("Demo Kiosk", 700, category),
+        ],
+        ..full_plan(category)
+    };
+    let committed = commit(&pool, &plan, user).await.unwrap();
+    assert_eq!(committed.rules_suggested, 3);
+    let actions = format!(r#"[{{"set_category":{category}}}]"#);
+    let suggested = |payee: &str, amounts: &str| {
+        (
+            payee.to_owned(),
+            amounts.to_owned(),
+            actions.clone(),
+            Some(committed.batch_id),
+        )
+    };
+    let first = [
+        suggested("Corner Grocer", "[-500,0]"),
+        suggested("Corner Grocer", "[-900,0]"),
+        suggested("Demo Kiosk", "[-700,0]"),
+    ];
+    assert_eq!(waiting(&pool).await, first);
+
+    // Neither one that waits nor one turned down is suggested again.
+    let id = crate::rule_suggestions(&pool).await.unwrap()[1].id;
+    crate::dismiss_rule_suggestion(&pool, id).await.unwrap();
+    let again = commit(
+        &pool,
+        &Plan {
+            accounts: Vec::new(),
+            ..plan
+        },
+        user,
+    )
+    .await
+    .unwrap();
+    assert_eq!(again.rules_suggested, 0);
+    assert_eq!(waiting(&pool).await, [first[0].clone(), first[2].clone()]);
+
+    let now = "2026-10-31T12:00:00Z".parse().unwrap();
+    undo_import(&pool, committed.batch_id, true, now)
+        .await
+        .unwrap();
+    assert_eq!(waiting(&pool).await, []);
+    assert!(payee_names(&pool).await.contains(&"Demo Kiosk".to_owned()));
 }

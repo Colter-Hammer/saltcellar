@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use super::*;
-use crate::actual::{Account, Category, Line};
+use crate::actual::{Account, AmountRule, Category, Line};
 
 fn date(text: &str) -> Date {
     text.parse().unwrap()
@@ -69,6 +69,8 @@ fn export(transactions: Vec<Transaction>) -> Export {
             category("c3", "Rent"),
         ],
         transactions,
+        rules: 0,
+        amount_rules: Vec::new(),
     }
 }
 
@@ -678,4 +680,40 @@ fn a_waiting_bank_account_is_tracked_with_the_role_chosen() {
         })
     );
     assert_eq!(plan.accounts[0].rows.len(), 1);
+}
+
+#[test]
+fn an_actual_rule_is_suggested_for_each_payee_if_its_category_goes_to_an_app_one() {
+    let amount = AmountRange {
+        from: Money::from_minor(-645),
+        to: Money::from_minor(-555),
+    };
+    let rule = |category: &str| AmountRule {
+        payees: vec!["Corner Grocer".to_owned(), "Fuel Stop".to_owned()],
+        amount,
+        category: category.to_owned(),
+    };
+    let export = Export {
+        rules: 9,
+        amount_rules: vec![rule("c1"), rule("c2"), rule("c3"), rule("c4")],
+        ..export(Vec::new())
+    };
+    // Nothing chosen for c4.
+    let choices = choices(
+        &both_created(),
+        &[
+            ("c1", GoesTo::Later),
+            ("c2", GoesTo::Category(APP_CATEGORY)),
+            ("c3", GoesTo::Transfer),
+        ],
+    );
+    let suggested = |payee: &str| SuggestedRule {
+        payee: payee.to_owned(),
+        amount,
+        category_id: APP_CATEGORY,
+    };
+    assert_eq!(
+        plan(&export, &choices).unwrap().rules,
+        [suggested("Corner Grocer"), suggested("Fuel Stop")]
+    );
 }

@@ -9,14 +9,15 @@
 //! payees and transactions; merged payees and categories; a split with a tombstoned child; linked
 //! transfer pairs, one to an account meant to be skipped; starting balances; a closed account; an
 //! off-budget account; notes with `#tags`; uncategorized rows; a NULL amount; a category that
-//! resolves to a tombstoned one; a tombstoned split parent; a row in a tombstoned account; and a
-//! stale view that the reader must not use.
+//! resolves to a tombstoned one; a tombstoned split parent; a row in a tombstoned account; rules that
+//! can be suggested and rules that can't; and a stale view that the reader must not use.
 
 use std::error::Error;
 use std::fs::File;
 use std::io::Write;
 use std::path::Path;
 
+use serde_json::{Value, json};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection};
 use sqlx::{ConnectOptions, Connection};
 use zip::write::SimpleFileOptions;
@@ -28,7 +29,8 @@ pub const EXPORT: &str = "actual-export.zip";
 /// The same export with both files inside one folder.
 pub const IN_A_FOLDER: &str = "actual-export-in-a-folder.zip";
 /// The same household from an older Actual, without `transactions.parent_id`: split children's
-/// ids are `<parent id>/<child id>` instead *(agent)*.
+/// ids are `<parent id>/<child id>` instead *(agent)*. Nor does it have `rules.conditions_op`, so
+/// all of a rule's conditions must match.
 pub const OLDER: &str = "actual-export-older.zip";
 /// A zip that isn't an Actual export.
 pub const NOT_ACTUAL: &str = "not-an-actual-export.zip";
@@ -226,7 +228,7 @@ fn write_zip(path: &Path, entries: &[(&str, &[u8])], folder: Option<&str>) -> Re
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Schema {
     Current,
-    /// No `transactions.parent_id`.
+    /// No `transactions.parent_id` or `rules.conditions_op`.
     Older,
 }
 
@@ -240,6 +242,15 @@ struct Household {
     /// `(id, targetId)`: a merged payee points at the one it went into.
     payee_mapping: Vec<(String, String)>,
     transactions: Vec<Transaction>,
+    rules: Vec<Rule>,
+}
+
+struct Rule {
+    conditions: Value,
+    /// Any of the conditions, not all.
+    any: bool,
+    actions: Value,
+    tombstone: bool,
 }
 
 struct Account {
@@ -342,7 +353,89 @@ fn household() -> Household {
         payees,
         payee_mapping,
         transactions: rows.list,
+        rules: rules(),
     }
+}
+
+/// Two rules that can be suggested, if their categories go to app ones, then one of each shape that
+/// can't be. Conditions and actions are as Actual stores them.
+fn rules() -> Vec<Rule> {
+    let payee = |op: &str, value: Value| json!({ "op": op, "field": "description", "value": value, "type": "id" });
+    let spent = |op: &str, value: Value| {
+        json!({ "op": op, "field": "amount", "value": value, "type": "number",
+                "options": { "outflow": true } })
+    };
+    let notes = || json!({ "op": "contains", "field": "notes", "value": "gift", "type": "string" });
+    let set = |category: u32| json!({ "op": "set", "field": "category", "value": c(category), "type": "id" });
+    let rule = |conditions: Value, actions: Value| Rule {
+        conditions,
+        any: false,
+        actions,
+        tombstone: false,
+    };
+    let five = || spent("is", json!(500));
+    let mut on_a_line = set(5);
+    on_a_line["options"] = json!({ "splitIndex": 1 });
+    vec![
+        // About 6.00 at Fuel Stop is snacks.
+        rule(
+            json!([payee("is", json!(p(2))), spent("isapprox", json!(600))]),
+            json!([set(1)]),
+        ),
+        // A merged payee (Corner Grocer) and another, into a merged category (Dining out).
+        rule(
+            json!([
+                payee("oneOf", json!([p(7), p(3)])),
+                spent("isbetween", json!({ "num1": 2_000, "num2": 3_000 }))
+            ]),
+            json!([set(8)]),
+        ),
+        // Payee only, as Actual makes them by itself.
+        rule(json!([payee("is", json!(p(1)))]), json!([set(1)])),
+        // Any of the conditions.
+        Rule {
+            any: true,
+            ..rule(json!([payee("is", json!(p(1))), five()]), json!([set(1)]))
+        },
+        // Notes conditions, with and without an amount, and a notes action.
+        rule(
+            json!([payee("is", json!(p(1))), five(), notes()]),
+            json!([set(1)]),
+        ),
+        rule(json!([payee("is", json!(p(1))), notes()]), json!([set(1)])),
+        rule(
+            json!([payee("is", json!(p(1))), five()]),
+            json!([set(1), { "op": "append-notes", "field": "notes", "value": "#snack", "type": "id" }]),
+        ),
+        // Bank text to a payee, not a category.
+        rule(
+            json!([{ "op": "contains", "field": "imported_description", "value": "corner grocer",
+                     "type": "string" }]),
+            json!([{ "op": "set", "field": "description", "value": p(1), "type": "id" }]),
+        ),
+        // A deleted category, another account's payee, and any payee but one.
+        rule(json!([payee("is", json!(p(1))), five()]), json!([set(9)])),
+        rule(json!([payee("is", json!(to(2))), five()]), json!([set(1)])),
+        rule(
+            json!([payee("isNot", json!(p(1))), five()]),
+            json!([set(1)]),
+        ),
+        // A schedule's, and one that sets the category of a split's line.
+        rule(
+            json!([payee("is", json!(p(5))), spent("isapprox", json!(150_000)),
+                   { "op": "isapprox", "field": "date", "value": "2025-01-03", "type": "date" }]),
+            json!([{ "op": "link-schedule", "field": null, "value": id(8, 1), "type": "id" }]),
+        ),
+        rule(
+            json!([payee("is", json!(p(6))), five()]),
+            json!([on_a_line]),
+        ),
+        // One that could be suggested, but was deleted.
+        Rule {
+            tombstone: true,
+            ..rule(json!([payee("is", json!(p(1))), five()]), json!([set(1)]))
+        },
+    ]
 }
 
 fn accounts() -> Vec<Account> {
@@ -814,6 +907,7 @@ fn overlap_household() -> Household {
         payees,
         payee_mapping,
         transactions: overlap_rows(),
+        rules: Vec::new(),
     }
 }
 
@@ -959,10 +1053,10 @@ impl Household {
             .create_if_missing(true)
             .connect()
             .await?;
-        let parent_id = if schema == Schema::Current {
-            ", parent_id TEXT"
+        let (parent_id, conditions_op) = if schema == Schema::Current {
+            (", parent_id TEXT", ", conditions_op TEXT DEFAULT 'and'")
         } else {
-            ""
+            ("", "")
         };
         for ddl in [
             "CREATE TABLE accounts (id TEXT PRIMARY KEY, account_id TEXT, name TEXT, \
@@ -991,6 +1085,10 @@ impl Household {
                  starting_balance_flag INTEGER DEFAULT 0, transferred_id TEXT, sort_order REAL, \
                  tombstone INTEGER DEFAULT 0, cleared INTEGER DEFAULT 1, pending INTEGER DEFAULT 0, \
                  schedule TEXT, reconciled INTEGER DEFAULT 0{parent_id})"
+            ),
+            format!(
+                "CREATE TABLE rules (id TEXT PRIMARY KEY, stage TEXT, conditions TEXT, \
+                 actions TEXT, tombstone INTEGER DEFAULT 0{conditions_op})"
             ),
             // A stale view, as an export last opened by an older Actual can have: reading it
             // instead of the raw tables would find nothing.
@@ -1077,7 +1175,31 @@ impl Household {
             .execute(&mut *db)
             .await?;
         }
+        self.insert_rules(db, schema).await?;
         self.insert_transactions(db, schema).await
+    }
+
+    async fn insert_rules(&self, db: &mut SqliteConnection, schema: Schema) -> Result<()> {
+        // An older Actual had no rules that any one condition is enough for.
+        let known = |rule: &&Rule| schema == Schema::Current || !rule.any;
+        for (n, rule) in (1..).zip(self.rules.iter().filter(known)) {
+            sqlx::query(
+                "INSERT INTO rules (id, conditions, actions, tombstone) VALUES (?, ?, ?, ?)",
+            )
+            .bind(id(7, n))
+            .bind(rule.conditions.to_string())
+            .bind(rule.actions.to_string())
+            .bind(rule.tombstone)
+            .execute(&mut *db)
+            .await?;
+            if rule.any {
+                sqlx::query("UPDATE rules SET conditions_op = 'or' WHERE id = ?")
+                    .bind(id(7, n))
+                    .execute(&mut *db)
+                    .await?;
+            }
+        }
+        Ok(())
     }
 
     async fn insert_transactions(&self, db: &mut SqliteConnection, schema: Schema) -> Result<()> {
