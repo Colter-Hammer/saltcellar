@@ -133,16 +133,7 @@ pub async fn undo_import(
     // The payees and tags its rows used, new and matched, before the matched ones get theirs back.
     let used = Used::of(&mut tx, batch_id).await?;
     // First, so a matched row whose other leg goes gets its category back below.
-    let legs: Vec<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT from_txn_id FROM transfers WHERE from_txn_id IN {INSERTED}
-         UNION SELECT to_txn_id FROM transfers WHERE to_txn_id IN {INSERTED}"
-    )))
-    .bind(batch_id)
-    .fetch_all(&mut *tx)
-    .await?;
-    for leg in legs {
-        crate::transfers::leg_undone(&mut tx, leg).await?;
-    }
+    release_legs(&mut tx, batch_id).await?;
     restore_matched(&mut tx, batch_id).await?;
     clear_bank_categories(&mut tx, batch_id).await?;
 
@@ -214,6 +205,24 @@ pub async fn undo_import(
         rows_deleted,
         accounts_deleted,
     })
+}
+
+/// The transfers of the rows the batch brought come apart.
+async fn release_legs(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    batch_id: i64,
+) -> Result<(), Error> {
+    let legs: Vec<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT from_txn_id FROM transfers WHERE from_txn_id IN {INSERTED}
+         UNION SELECT to_txn_id FROM transfers WHERE to_txn_id IN {INSERTED}"
+    )))
+    .bind(batch_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    for leg in legs {
+        crate::transfers::leg_undone(tx, leg).await?;
+    }
+    Ok(())
 }
 
 /// The rows the batch matched get back what it filled: their category and how and why it was
