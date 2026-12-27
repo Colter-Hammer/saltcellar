@@ -788,3 +788,50 @@ async fn a_commit_runs_the_pipeline_over_the_rows_it_leaves_uncategorized() {
         0
     );
 }
+
+#[tokio::test]
+async fn the_re_check_sees_the_imported_rows_as_mapped_and_changes_none() {
+    let (_dir, pool) = set_up().await;
+    let (user, groceries) = login_and_category(&pool).await;
+    let gas: i64 = sqlx::query_scalar(
+        "INSERT INTO categories (group_id, name) VALUES (1, 'Gas') RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let mapped = |category_id| Disposition::Mapped {
+        category_id,
+        reason: "From Actual".to_owned(),
+    };
+    let dispositions = [
+        mapped(gas),
+        Disposition::Undecided,
+        Disposition::Transfer,
+        mapped(groceries),
+        mapped(groceries),
+        mapped(groceries),
+        mapped(groceries),
+    ];
+    let rows = (1..).zip(dispositions).map(|(day, disposition)| Row {
+        payee: Some("Demo Shop".to_owned()),
+        disposition,
+        ..row(&format!("t{day}"), &format!("2026-09-0{day}"), -500)
+    });
+    let plan = Plan {
+        accounts: vec![planned(new_account("Checking", false), 0, rows.collect())],
+        ..full_plan(groceries)
+    };
+    let committed = commit(&pool, &plan, user).await.unwrap();
+    let [found] = committed.recheck.as_slice() else {
+        panic!("{:?}", committed.recheck);
+    };
+    assert_eq!((found.usual_rows, found.categorized_rows), (4, 5));
+    let flagged: Vec<i64> = found.flagged.iter().map(|row| row.category_id).collect();
+    assert_eq!(flagged, [gas]);
+    let still: i64 = sqlx::query_scalar("SELECT count(*) FROM transactions WHERE category_id = ?")
+        .bind(gas)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(still, 1);
+}

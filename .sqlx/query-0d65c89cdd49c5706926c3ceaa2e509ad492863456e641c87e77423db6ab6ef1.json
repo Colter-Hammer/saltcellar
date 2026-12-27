@@ -1,0 +1,100 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT t.id AS \"id!: i64\", t.payee_id AS \"payee_id!: i64\", p.name AS payee, t.date,\n             t.amount_minor, t.category_id AS \"category_id!: i64\",\n             (c.hidden OR g.hidden) AS \"hidden!: bool\",\n             EXISTS (SELECT 1 FROM recheck_keeps k WHERE k.transaction_id = t.id) AS \"kept!: bool\"\n           FROM transactions t\n           JOIN payees p ON p.id = t.payee_id\n           JOIN categories c ON c.id = t.category_id\n           JOIN category_groups g ON g.id = c.group_id\n           WHERE NOT EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)\n             AND NOT EXISTS (SELECT 1 FROM transfers tr\n                             WHERE tr.from_txn_id = t.id OR tr.to_txn_id = t.id)\n           ORDER BY t.payee_id, t.date, t.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "payee_id!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "payee_id"
+          }
+        }
+      },
+      {
+        "name": "payee",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payees",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "date",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "date"
+          }
+        }
+      },
+      {
+        "name": "amount_minor",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "amount_minor"
+          }
+        }
+      },
+      {
+        "name": "category_id!: i64",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "category_id"
+          }
+        }
+      },
+      {
+        "name": "hidden!: bool",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "kept!: bool",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "0d65c89cdd49c5706926c3ceaa2e509ad492863456e641c87e77423db6ab6ef1"
+}

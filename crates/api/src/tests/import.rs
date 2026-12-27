@@ -598,6 +598,22 @@ async fn the_fake_export_comes_in_with_every_balance_matching_actual() {
     assert_eq!(body["error"]["code"], "category_in_use");
 }
 
+#[tokio::test]
+async fn committing_re_checks_the_whole_history() {
+    let app = set_up().await;
+    let plan = fake_plan(&app).await;
+    super::history_recheck::a_slip(&app).await;
+    let (status, done) = commit(
+        &app,
+        plan["id"].as_str().unwrap(),
+        &json!({ "file_name": "a.zip", "accounts": create_all(&plan), "categories": [] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{done}");
+    assert_eq!(done["likely_slips"], 1);
+    assert_eq!(done["slip_payees"], 1);
+}
+
 /// Every account as step 2 starts it: Same as the account it was matched to, else Create new.
 pub(super) fn as_started(plan: &Value) -> Vec<Value> {
     create_all(plan)

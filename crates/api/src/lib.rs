@@ -10,6 +10,7 @@ mod connection_accounts;
 mod csv_import;
 mod error;
 mod health;
+mod history_recheck;
 mod household;
 mod import;
 mod manual;
@@ -107,6 +108,7 @@ pub use simplefin::{ClaimPolicy, SecretKey};
         rule_suggestions::list,
         rule_suggestions::accept,
         rule_suggestions::dismiss,
+        history_recheck::list,
         sync_flags::resolve,
         sync_flags::set_splits,
         sync_flags::dropped,
@@ -366,6 +368,7 @@ pub fn router(state: AppState) -> Router {
         .merge(payees::routes())
         .merge(rules::routes())
         .merge(rule_suggestions::routes())
+        .merge(history_recheck::routes())
         .route(
             "/categories",
             get(categories::list).post(categories::add_category),
