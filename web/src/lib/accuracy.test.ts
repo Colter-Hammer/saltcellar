@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { accuracyChart, formatMonth, formatShare } from './accuracy'
+import { accuracyChart, formatMonth, formatShare, nearestPoint } from './accuracy'
 
 const month = (name: string, applied: number, changed: number) => ({
   month: name,
@@ -39,4 +39,15 @@ it('lowers the scale for a bad month, and centres an only one', () => {
 
 it('has no points without months', () => {
   expect(accuracyChart([])).toEqual({ floor: 90, points: [] })
+})
+
+it('finds the month nearest to a press', () => {
+  const { points } = accuracyChart([
+    month('2026-01', 9, 0),
+    month('2026-02', 9, 0),
+    month('2026-05', 9, 0),
+  ])
+  const at = (x: number) => nearestPoint(points, x)?.month.month
+  expect([at(-5), at(20), at(60), at(70)]).toEqual(['2026-01', '2026-02', '2026-02', '2026-05'])
+  expect(nearestPoint([], 5)).toBeUndefined()
 })

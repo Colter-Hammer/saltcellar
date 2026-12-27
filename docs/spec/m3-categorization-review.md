@@ -277,10 +277,10 @@ Proposes fixes for past categories that disagree with a payee's strong majority.
 *(agent)* How it counts (`GET /api/v1/categorizer-accuracy`; the rules are `domain::accuracy`):
 
 - **When** a transaction was auto-applied is when the app got it, not its own date, so old rows in a new bank file count as recent. Months are in the household's timezone.
-- **Changed** means a person has it in another category now, or split it, however often they did. One put back where the app had it doesn't count. The layer is the one that categorized it before the first change.
+- **Changed** means a person has it in another category now, or split it, however often they did. One put back where the app had it doesn't count. The layer is the one that categorized it before the first change. One later paired as a transfer leaves the count.
 - **The warning** is about both layers together, and shows above 2%, not at it. It leads to Rules & payees, where a wrong rule or a payee's review setting is changed.
 - **First suggestions** are shown apart for history and the classifier, each as picked out of those decided with one there. Splits and transfers don't count.
-- **The chart** is the share of each month's auto-applied transactions not changed since, one line, with the numbers in a table under it. Its scale starts at the ten below the lowest month, 90% at most. A month with none has no point.
+- **The chart** is the share of each month's auto-applied transactions not changed since, one line, with the numbers in a table under it. Its scale starts at the multiple of ten at or below the lowest month, 90% at most. Pointing at or tapping the plot shows the nearest month's numbers. A month with none has no point.
 - With nothing auto-applied yet, the page says so.
 
 ## Possible later: an LLM categorizer (not v1)

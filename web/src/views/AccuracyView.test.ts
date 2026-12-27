@@ -55,15 +55,17 @@ it('says how much was changed by layer, how often suggestions were picked, and w
 
 it('shows a month’s numbers on its point, and all of them in the table', async () => {
   const view = await open(() => Response.json(numbers))
-  const points = view.findAll('figure button')
-  expect(points.map((point) => point.attributes('aria-label'))).toEqual([
-    'Sep 2026: 100%, 50 of 50 not changed',
-    'Oct 2026: 94%, 47 of 50 not changed',
-  ])
-  await points[1]?.trigger('focus')
-  expect(view.get('figure > p').text()).toBe('Oct 2026: 94%, 47 of 50 not changed')
-  await points[1]?.trigger('blur')
-  expect(view.get('figure > p').text()).toBe('Pick a point for its numbers.')
+  const plot = view.get('[data-plot]')
+  vi.spyOn(plot.element, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 0, 200, 100))
+  const said = () => view.get('figure > p').text()
+  await plot.trigger('pointermove', { clientX: 290, pointerType: 'mouse' })
+  expect(said()).toBe('Oct 2026: 94%, 47 of 50 not changed')
+  await plot.trigger('pointerleave', { pointerType: 'mouse' })
+  expect(said()).toBe('Point at a month for its numbers.')
+  // A tap stays once the finger lifts.
+  await plot.trigger('pointerdown', { clientX: 110, pointerType: 'touch' })
+  await plot.trigger('pointerleave', { pointerType: 'touch' })
+  expect(said()).toBe('Sep 2026: 100%, 50 of 50 not changed')
   expect(view.findAll('tbody tr').map((row) => row.text())).toEqual([
     'Oct 202650394%',
     'Sep 2026500100%',

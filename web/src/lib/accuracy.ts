@@ -28,6 +28,14 @@ export interface AccuracyPoint {
   y: number
 }
 
+/** The point nearest to `x`, 0 to 100 across the plot. */
+export function nearestPoint(
+  points: readonly AccuracyPoint[],
+  x: number,
+): AccuracyPoint | undefined {
+  return [...points].sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0]
+}
+
 /** The points of `months` (oldest first), on a scale from `floor` to 100 percent. */
 export function accuracyChart(months: readonly AccuracyMonth[]): {
   floor: number

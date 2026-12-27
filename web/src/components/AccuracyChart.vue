@@ -1,9 +1,9 @@
 <script setup lang="ts">
 // Overall accuracy by month (docs/spec/m3-categorization-review.md#accuracy): one line, a point per
-// month that says its numbers on hover, tap or focus, and the same numbers as a table.
+// month, the nearest one's numbers on hover or tap, and all of them as a table.
 import { computed, ref } from 'vue'
 import type { AccuracyMonth } from '@/api/accuracy'
-import { accuracyChart, formatMonth, formatShare } from '@/lib/accuracy'
+import { accuracyChart, formatMonth, formatShare, nearestPoint } from '@/lib/accuracy'
 import { useFormatting } from '@/lib/format'
 
 const props = defineProps<{
@@ -25,6 +25,19 @@ const said = computed(() => {
   return point ? words(point.month) : undefined
 })
 
+function pick(event: PointerEvent) {
+  const plot = event.currentTarget
+  if (!(plot instanceof HTMLElement)) return
+  const { left, width } = plot.getBoundingClientRect()
+  shown.value = nearestPoint(chart.value.points, ((event.clientX - left) / width) * 100)?.month
+    .month
+}
+
+/** A finger lifted leaves too: what it tapped stays. */
+function leave(event: PointerEvent) {
+  if (event.pointerType === 'mouse') shown.value = undefined
+}
+
 function words(month: AccuracyMonth): string {
   const right = month.applied - month.changed
   return `${formatMonth(month.month, locale.value)}: ${formatShare(right, month.applied, locale.value)}, ${String(right)} of ${String(month.applied)} not changed`
@@ -35,7 +48,7 @@ function words(month: AccuracyMonth): string {
   <figure class="flex flex-col gap-2">
     <!-- Holds its line, so the chart doesn't jump. -->
     <p class="min-h-5 text-sm text-muted-foreground tabular-nums">
-      {{ said ?? 'Pick a point for its numbers.' }}
+      {{ said ?? 'Point at a month for its numbers.' }}
     </p>
     <div class="mt-2 flex gap-3">
       <div
@@ -50,9 +63,16 @@ function words(month: AccuracyMonth): string {
           >{{ formatShare(tick, 100, locale) }}</span
         >
       </div>
-      <div class="relative mx-4 h-40 flex-1">
+      <!-- The whole plot picks, so any number of months can be hit; the table is there for keys. -->
+      <div
+        data-plot
+        aria-hidden="true"
+        class="relative mx-4 h-40 flex-1"
+        @pointermove="pick"
+        @pointerdown="pick"
+        @pointerleave="leave"
+      >
         <svg
-          aria-hidden="true"
           viewBox="0 0 100 100"
           preserveAspectRatio="none"
           class="absolute inset-0 size-full overflow-visible"
@@ -76,23 +96,13 @@ function words(month: AccuracyMonth): string {
             vector-effect="non-scaling-stroke"
           />
         </svg>
-        <button
+        <span
           v-for="point in chart.points"
           :key="point.month.month"
-          type="button"
-          class="group absolute flex h-11 w-6 -translate-1/2 items-center justify-center"
+          class="absolute size-2.5 -translate-1/2 rounded-full bg-primary ring-2 ring-background"
+          :class="{ 'size-3.5': point.month.month === shown }"
           :style="{ left: `${point.x}%`, top: `${point.y}%` }"
-          :aria-label="words(point.month)"
-          @mouseenter="shown = point.month.month"
-          @mouseleave="shown = undefined"
-          @focus="shown = point.month.month"
-          @blur="shown = undefined"
-          @click="shown = point.month.month"
-        >
-          <span
-            class="size-2.5 rounded-full bg-primary ring-2 ring-background group-hover:size-3.5"
-          />
-        </button>
+        />
       </div>
     </div>
     <div

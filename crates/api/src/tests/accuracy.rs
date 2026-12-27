@@ -82,6 +82,30 @@ async fn the_numbers_match_the_feedback() {
 }
 
 #[tokio::test]
+async fn a_split_row_stays_changed_when_its_old_category_is_deleted() {
+    let app = set_up().await;
+    exec(
+        &app,
+        r"INSERT INTO accounts (id, name, type, role) VALUES (1, 'Checking', 'checking', 'budgeted');
+          INSERT INTO category_groups (id, name) VALUES (1, 'Food');
+          INSERT INTO categories (id, group_id, name) VALUES (1, 1, 'Groceries'), (2, 1, 'Snacks'), (3, 1, 'Old');
+          INSERT INTO transactions (id, account_id, date, amount_minor, raw_description,
+              categorized_by, source, dedupe_key, created_at)
+            VALUES (1, 1, '2026-10-01', -100, 'A', 'user', 'import', '1', '2026-10-01T10:00:00.000Z');
+          INSERT INTO transaction_splits (transaction_id, category_id, amount_minor)
+            VALUES (1, 1, -50), (1, 2, -50);
+          INSERT INTO categorization_feedback (transaction_id, previous_category_id, previous_by)
+            VALUES (1, 3, 'rule');",
+    )
+    .await;
+    db::delete_category(&app.pool, 3).await.unwrap();
+    assert_eq!(
+        read(&app).await["recent_rule"],
+        json!({ "applied": 1, "changed": 1 })
+    );
+}
+
+#[tokio::test]
 async fn two_percent_changed_isnt_a_warning_yet() {
     let app = set_up().await;
     exec(

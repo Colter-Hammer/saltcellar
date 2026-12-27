@@ -20,9 +20,11 @@ pub struct Picks {
 /// If the database fails or holds a time it can't read.
 pub async fn auto_applied(pool: &SqlitePool) -> Result<Vec<Applied>, Error> {
     // A person's first change of an app's category says what that was; put back since, it was right.
+    // A split row has no category, whether or not the app's was deleted since.
     let rows = sqlx::query!(
         r#"SELECT t.created_at, coalesce(f.previous_by, t.categorized_by) = 'rule' AS "rule!: bool",
-             (f.id IS NOT NULL AND t.category_id IS NOT f.previous_category_id) AS "changed!: bool"
+             (f.id IS NOT NULL AND (t.category_id IS NULL
+                OR t.category_id IS NOT f.previous_category_id)) AS "changed!: bool"
            FROM transactions t
            LEFT JOIN categorization_feedback f ON f.id =
              (SELECT min(first.id) FROM categorization_feedback first
