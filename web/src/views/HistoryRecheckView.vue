@@ -35,9 +35,7 @@ const decidedPayee = ref<number>()
 const offer = useOffered(() => decidedPayee.value)
 // Cards and rows move up into the place of the one decided.
 const { settling, settle } = useSettle()
-// Set at once, where the mutation's own `isPending` comes a tick late for a second press.
-const saving = ref(false)
-const waits = computed(() => saving.value || settling.value)
+const waits = computed(() => deciding.isPending.value || settling.value)
 
 /**
  * The pressed button may have gone with its card or row: the focus goes to what took its place, or
@@ -63,7 +61,6 @@ async function decide(payee: RecheckPayee, decision: SlipDecision, rows: readonl
   if (waits.value) return
   const card = payees.value.indexOf(payee)
   const row = rows[0] ? payee.flagged.indexOf(rows[0]) : 0
-  saving.value = true
   said.value = ''
   failure.value = ''
   decidedPayee.value = payee.payee_id
@@ -85,8 +82,6 @@ async function decide(payee: RecheckPayee, decision: SlipDecision, rows: readonl
     await nextTick()
     screen.value?.querySelector<HTMLElement>('[role="alert"]')?.focus()
     return
-  } finally {
-    saving.value = false
   }
   settle()
   await focusAt(card, row)
