@@ -10,11 +10,12 @@ type Tag = components['schemas']['Tag']
 type ListQuery = NonNullable<operations['getTransactions']['parameters']['query']>
 
 /**
- * The search and filters as the API's query takes them. `dropped` isn't one: it shows Recently
- * dropped by bank instead of the list.
+ * The search and filters as the API's query takes them. `likely_slips` isn't one, since it only marks
+ * rows, nor is `dropped`: it shows Recently dropped by bank instead of the list.
  */
 function listQuery(filter: TransactionFilter): ListQuery {
-  const { account, tag, undecided, needs_a_look, auto_categorized, imported_uncategorized } = filter
+  const { account, payee, tag, undecided, needs_a_look } = filter
+  const { auto_categorized, imported_uncategorized } = filter
   const text = (['q', 'category', 'from', 'to'] as const).flatMap((key) => {
     const value = filter[key]
     return value === undefined ? [] : [[key, value]]
@@ -22,6 +23,7 @@ function listQuery(filter: TransactionFilter): ListQuery {
   return {
     ...(Object.fromEntries(text) as Pick<ListQuery, 'q' | 'category' | 'from' | 'to'>),
     ...(account !== undefined && { account: Number(account) }),
+    ...(payee !== undefined && { payee: Number(payee) }),
     ...(tag !== undefined && { tag: Number(tag) }),
     ...(undecided !== undefined && { undecided: undecided === 'true' }),
     ...(needs_a_look !== undefined && { needs_a_look: needs_a_look === 'true' }),

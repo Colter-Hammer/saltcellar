@@ -124,7 +124,7 @@ For payees with no usable history: a character n-gram TF-IDF + logistic regressi
 
 ### User choices win
 
-A category a person set (`categorized_by = 'user'`) is never overwritten by rules, the pipeline, re-checks or imports. "Apply to past" touches only uncategorized and auto-applied rows.
+A category a person set (`categorized_by = 'user'`) is never overwritten by rules, the pipeline, re-checks or imports. "Apply to past" touches only uncategorized and auto-applied rows, and not those kept in the [history re-check](#history-re-check) *(agent)*.
 
 ## Rule suggestions
 
@@ -244,6 +244,15 @@ Proposes fixes for past categories that disagree with a payee's strong majority.
 - *(agent)* A keep goes to the row that a merge of duplicates leaves, whichever category it ends up with, and comes back with a restored row that the bank dropped.
 
 **Screen: grouped by payee.** One card per payee: "Usually Gas (47 of 49). 2 are labelled otherwise." with **Fix all → Gas**, **Keep all**, **One by one** (expands rows with date, amount, current → proposed, and Fix / Keep each). A **history** link opens the payee's transactions with the flagged rows highlighted. Fixes set `categorized_by = 'user'`. When kept rows split cleanly by a condition, the card offers **Make a rule?**.
+
+*(agent)* Details of the screen (`/history-recheck`, titled History re-check; **Re-check history** is in More's list and the desktop sidebar):
+
+- Opening it runs the re-check; there's nothing else to start. When some of a payee's other rows were kept or are a recent switch, the card says "3 are labelled otherwise, 1 to check." so its numbers add up.
+- **Fix** and **Keep** (`POST /api/v1/history-recheck/fix` and `/keep`) send each row with the category it was listed in, and a fix the category proposed. All of them happen or none: if one isn't flagged just so anymore, the answer is `409 recheck_changed` and the list reloads.
+- A fix is a correction like any other: it records feedback, so two for a payee can bring **Make a rule?**, shown before the other cards. There's no Undo; a category can be changed again in the transaction's detail.
+- A kept row's category isn't changed by "Apply to past" either, whoever set it.
+- After a decision the focus goes to the row or card that took its place, and presses are ignored for 0.4 seconds, as what's under the finger has moved.
+- **History** opens `/transactions?payee={id}&likely_slips=true`: the payee's transactions, each flagged one with a bar and a "Likely slip" badge. The payee is a new filter there (`payee` in the API), shown as a chip to remove; it isn't offered as a list to pick from.
 
 **Import Done step** gains the re-check result: "N likely slips across M payees" with **Review fixes** / **Later**.
 

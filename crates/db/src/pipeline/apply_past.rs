@@ -1,6 +1,6 @@
 //! **Apply to N past transactions?** (docs/spec/m3-categorization-review.md#4-rules): a rule, once
 //! a person saved it, over the rows already here. It touches only uncategorized rows and ones the
-//! app categorized. What it would do is worked out first, by [`plan`], both to say how many and to
+//! app categorized, unless a person kept that category in the history re-check *(agent)*. What it would do is worked out first, by [`plan`], both to say how many and to
 //! do it, so the two agree.
 
 use std::ops::ControlFlow;
@@ -106,6 +106,8 @@ async fn plan(tx: &mut SqliteConnection, id: i64) -> Result<Option<Plan>, Error>
              LEFT JOIN payees p ON p.id = t.payee_id
            WHERE (t.categorized_by IN ('rule', 'history')
                   OR (t.categorized_by IS NULL AND t.category_id IS NULL))
+             AND (t.category_id IS NULL
+                  OR t.id NOT IN (SELECT transaction_id FROM recheck_keeps))
              AND t.needs_pipeline = 0 AND t.awaiting_transfer_until IS NULL
            ORDER BY t.date, t.id"#,
         wanted_tags

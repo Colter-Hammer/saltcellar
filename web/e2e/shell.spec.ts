@@ -74,6 +74,7 @@ test.describe('phone', () => {
       ['/transfers', 'Transfers'],
       ['/categories', 'Categories'],
       ['/import', 'Import from Actual'],
+      ['/history-recheck', 'History re-check'],
       ['/settings', 'Settings'],
       ['/settings/profile', 'Profile'],
       ['/settings/imports', 'Imports'],

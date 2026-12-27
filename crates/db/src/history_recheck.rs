@@ -2,15 +2,16 @@
 //! disagree with their payee's strong majority. Which those are is `domain::history_recheck`'s.
 //!
 //! Worked out from the rows as they are now, each time it's asked for: nothing is stored but the
-//! rows a person kept (`recheck_keeps`), and nothing here changes a row *(agent)*.
+//! rows a person kept (`recheck_keeps`) *(agent)*. A row changes only when a person fixes it.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use domain::history_recheck::{Row, recheck};
 use domain::{Date, Money};
 use sqlx::SqliteConnection;
 
-use crate::{Error, SqlitePool};
+use crate::categorize::{Decision, assign};
+use crate::{Error, SqlitePool, stamp};
 
 /// A payee with likely slips.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,7 +21,7 @@ pub struct PayeeRecheck {
     /// The category most of its rows have: the fix proposed.
     pub usual_category_id: i64,
     pub usual_rows: usize,
-    /// All its categorized rows.
+    /// All its categorized rows, those a person kept included.
     pub categorized_rows: usize,
     /// Newest first; never empty.
     pub flagged: Vec<FlaggedRow>,
@@ -121,6 +122,118 @@ pub(crate) async fn run(conn: &mut SqliteConnection) -> Result<Vec<PayeeRecheck>
         )
     });
     Ok(payees)
+}
+
+/// A flagged row as a person saw it, when they decided on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SeenSlip {
+    pub id: i64,
+    pub category_id: i64,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum RecheckError {
+    /// One of the rows isn't a likely slip anymore, or not from the category or to the one seen.
+    #[error("the history changed since it was re-checked")]
+    Changed,
+    #[error(transparent)]
+    Db(#[from] Error),
+}
+
+impl From<sqlx::Error> for RecheckError {
+    fn from(error: sqlx::Error) -> Self {
+        RecheckError::Db(Error::Sqlx(error))
+    }
+}
+
+/// Gives the slips `seen` their payee's usual category, which the decision names, as
+/// [`crate::set_category`] would: each is a correction, so rules may be suggested.
+///
+/// # Errors
+/// [`RecheckError::Changed`] if the re-check wouldn't propose just that for each of them now;
+/// nothing changes then, nor if the database fails.
+pub async fn fix_slips(
+    pool: &SqlitePool,
+    seen: &[SeenSlip],
+    decision: &Decision<'_>,
+) -> Result<(), RecheckError> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let proposed = still_flagged(&mut tx, seen).await?;
+    if proposed
+        .iter()
+        .any(|slip| slip.usual_category_id != decision.category_id)
+    {
+        return Err(RecheckError::Changed);
+    }
+    for slip in seen {
+        assign(&mut tx, slip.id, decision, None).await?;
+    }
+    let payees: BTreeSet<i64> = proposed.iter().map(|slip| slip.payee_id).collect();
+    for payee in payees {
+        crate::rule_suggestions::refresh_payee(&mut tx, payee).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Keeps the slips `seen` in the category they have, for login `user_id` at `now`: they're never
+/// flagged again.
+///
+/// # Errors
+/// [`RecheckError::Changed`] if one isn't flagged in that category now; nothing is kept then, nor
+/// if the database fails.
+pub async fn keep_slips(
+    pool: &SqlitePool,
+    seen: &[SeenSlip],
+    user_id: i64,
+    now: jiff::Timestamp,
+) -> Result<(), RecheckError> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    still_flagged(&mut tx, seen).await?;
+    let at = stamp(now);
+    for slip in seen {
+        sqlx::query!(
+            "INSERT INTO recheck_keeps (transaction_id, kept_by, kept_at) VALUES (?, ?, ?)
+             ON CONFLICT (transaction_id) DO NOTHING",
+            slip.id,
+            user_id,
+            at
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// What's proposed for a slip.
+struct Proposed {
+    payee_id: i64,
+    usual_category_id: i64,
+}
+
+/// What the re-check proposes for each of `seen` now, if it still flags them all as seen.
+async fn still_flagged(
+    tx: &mut SqliteConnection,
+    seen: &[SeenSlip],
+) -> Result<Vec<Proposed>, RecheckError> {
+    let payees = run(tx).await?;
+    let now: HashMap<i64, (i64, &PayeeRecheck)> = payees
+        .iter()
+        .flat_map(|payee| {
+            let rows = payee.flagged.iter();
+            rows.map(move |row| (row.id, (row.category_id, payee)))
+        })
+        .collect();
+    seen.iter()
+        .map(|slip| match now.get(&slip.id) {
+            Some((category, payee)) if *category == slip.category_id => Ok(Proposed {
+                payee_id: payee.payee_id,
+                usual_category_id: payee.usual_category_id,
+            }),
+            _ => Err(RecheckError::Changed),
+        })
+        .collect()
 }
 
 #[cfg(test)]

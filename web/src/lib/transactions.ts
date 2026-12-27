@@ -65,11 +65,14 @@ export function sourceLabel(source: Transaction['source']): string {
  * the same way, `/transactions?account=3&from=2026-01-01`, so a link reproduces the view *(agent)*.
  * `category` is an id or `uncategorized`; `undecided`, `needs_a_look`, `auto_categorized` and
  * `imported_uncategorized` are `true` when set.
+ * `payee` is an id. `likely_slips` (`true`) isn't sent: it marks the rows History re-check flags
+ * *(agent)*.
  * `dropped` (`true`) shows Recently dropped by bank in place of the list *(agent)*.
  */
 const FILTER_KEYS = [
   'q',
   'account',
+  'payee',
   'category',
   'from',
   'to',
@@ -78,6 +81,7 @@ const FILTER_KEYS = [
   'needs_a_look',
   'auto_categorized',
   'imported_uncategorized',
+  'likely_slips',
   'dropped',
 ] as const
 export type FilterKey = (typeof FILTER_KEYS)[number]

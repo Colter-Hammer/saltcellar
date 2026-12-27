@@ -4,6 +4,7 @@ import {
   ArrowDownToLine,
   FileUp,
   FolderTree,
+  History,
   Inbox,
   Landmark,
   List,
@@ -38,6 +39,7 @@ export function moreItems(undecided: boolean): readonly NavItem[] {
     { to: '/import/file', label: 'Import a file', icon: FileUp },
     // Only while some imported rows still wait for a category.
     ...(undecided ? [{ to: '/undecided', label: 'From Actual, undecided', icon: ListChecks }] : []),
+    { to: '/history-recheck', label: 'Re-check history', icon: History },
     { to: '/settings', label: 'Settings', icon: Settings },
   ]
 }

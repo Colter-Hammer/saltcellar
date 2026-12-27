@@ -1532,6 +1532,94 @@
         }
       }
     },
+    "/api/v1/history-recheck/fix": {
+      "post": {
+        "tags": [
+          "history_recheck"
+        ],
+        "summary": "`POST /api/v1/history-recheck/fix`: gives flagged transactions their payee's usual category, all\nor none. Each records `categorized_by = 'user'`, the reason \"Set by <display name>\" and a\nfeedback row, and may bring a rule suggestion.",
+        "operationId": "fixHistoryRecheck",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FixSlips"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "They have the category."
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`recheck_changed`: one isn't flagged anymore, or its category or the one proposed changed. Nothing was changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/history-recheck/keep": {
+      "post": {
+        "tags": [
+          "history_recheck"
+        ],
+        "summary": "`POST /api/v1/history-recheck/keep`: keeps flagged transactions in the category they have, all or\nnone. They're never flagged again, and applying a rule to past transactions leaves their\ncategory.",
+        "operationId": "keepHistoryRecheck",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeepSlips"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "They're kept."
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`recheck_changed`: one isn't flagged anymore, or its category changed. None was kept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/household": {
       "get": {
         "tags": [
@@ -4133,6 +4221,16 @@
             }
           },
           {
+            "name": "payee",
+            "in": "query",
+            "description": "A payee's id.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
             "name": "category",
             "in": "query",
             "description": "A category's id (split rows count in each of their lines' categories), or `uncategorized`.",
@@ -4227,7 +4325,7 @@
             }
           },
           "400": {
-            "description": "`invalid_page`: `after` isn't a cursor this API wrote, or `limit` is out of range. `invalid_filter`: `account`, `category`, `from`, `to`, `tag`, `undecided`, `actual_category`, `needs_a_look`, `auto_categorized` or `imported_uncategorized` can't be read.",
+            "description": "`invalid_page`: `after` isn't a cursor this API wrote, or `limit` is out of range. `invalid_filter`: `account`, `payee`, `category`, `from`, `to`, `tag`, `undecided`, `actual_category`, `needs_a_look`, `auto_categorized` or `imported_uncategorized` can't be read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7337,6 +7435,27 @@
           }
         }
       },
+      "FixSlips": {
+        "type": "object",
+        "description": "The transactions to move to their payee's usual category.",
+        "required": [
+          "category_id",
+          "rows"
+        ],
+        "properties": {
+          "category_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The `usual_category_id` proposed."
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SeenSlip"
+            }
+          }
+        }
+      },
       "FlagAction": {
         "type": "string",
         "description": "The household's answer to a row's sync flag.",
@@ -7545,6 +7664,21 @@
             "format": "int64",
             "description": "Rows added.",
             "minimum": 0
+          }
+        }
+      },
+      "KeepSlips": {
+        "type": "object",
+        "description": "The transactions whose category is right as it is.",
+        "required": [
+          "rows"
+        ],
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SeenSlip"
+            }
           }
         }
       },
@@ -8038,7 +8172,7 @@
           "categorized_rows": {
             "type": "integer",
             "format": "int64",
-            "description": "All its transactions in one category, those kept earlier included. Split ones and transfers\ndon't count.",
+            "description": "All its categorized transactions, whichever category each is in, those the household kept\nincluded. So `categorized_rows - usual_rows` can be more than are `flagged`: the rest were\nkept, or are a recent switch. Split ones and transfers don't count.",
             "minimum": 0
           },
           "flagged": {
@@ -8751,6 +8885,26 @@
           },
           "ok": {
             "type": "boolean"
+          }
+        }
+      },
+      "SeenSlip": {
+        "type": "object",
+        "description": "A flagged transaction, as `GET /api/v1/history-recheck` listed it.",
+        "required": [
+          "id",
+          "category_id"
+        ],
+        "properties": {
+          "category_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The category it was listed with."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The transaction's id."
           }
         }
       },

@@ -8,6 +8,7 @@ import AccountView from '@/views/AccountView.vue'
 import BankConnectionView from '@/views/BankConnectionView.vue'
 import CategoriesView from '@/views/CategoriesView.vue'
 import FileImportView from '@/views/FileImportView.vue'
+import HistoryRecheckView from '@/views/HistoryRecheckView.vue'
 import ImportsView from '@/views/ImportsView.vue'
 import ImportView from '@/views/ImportView.vue'
 import LoginView from '@/views/LoginView.vue'
@@ -74,6 +75,11 @@ export function createAppRouter(history: RouterHistory): Router {
         path: '/undecided/:id(\\d+)?',
         component: UndecidedView,
         meta: { title: 'From Actual, undecided', tab: 'more' },
+      },
+      {
+        path: '/history-recheck',
+        component: HistoryRecheckView,
+        meta: { title: 'History re-check', tab: 'more' },
       },
       { path: '/settings', component: SettingsView, meta: { title: 'Settings', tab: 'more' } },
       {
