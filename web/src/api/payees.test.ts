@@ -95,7 +95,9 @@ describe('usePayeeEdits', () => {
       'DELETE /api/v1/payees/1/aliases?spelling=demo%20stall ',
     ])
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['transactions'] })
-    expect(invalidate).toHaveBeenCalledTimes(9)
+    // A merge points the rules at the kept payee.
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['rules'] })
+    expect(invalidate).toHaveBeenCalledTimes(12)
   })
 })
 

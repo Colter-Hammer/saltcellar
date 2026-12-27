@@ -1,13 +1,14 @@
 <script setup lang="ts">
-// Settings › Rules & payees (docs/spec/m3-categorization-review.md#rules--payees): for now the
-// payees, searched by name, each with its review setting, saved as soon as it's picked. A payee's
-// name opens its aliases and the merge; a look-alike is offered under it. Suggested rules and rules
-// go above the payees when they arrive.
+// Settings › Rules & payees (docs/spec/m3-categorization-review.md#rules--payees): the
+// suggested rules (none until the app suggests them), the rules, then the payees, searched by name,
+// each with its review setting, saved as soon as it's picked. A payee's name opens its aliases and
+// the merge; a look-alike is offered under it.
 import { ChevronRight } from '@lucide/vue'
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
 import { type Payee, type ReviewMode, useSetReviewMode } from '@/api/payees'
 import { usePayees } from '@/api/transactions'
 import PayeeDetail from '@/components/PayeeDetail.vue'
+import RulesSection from '@/components/RulesSection.vue'
 import { closestLookAlike, MODE_LABELS, searchPayees } from '@/lib/payees'
 
 const MODES = Object.entries(MODE_LABELS) as [ReviewMode, string][]
@@ -49,7 +50,12 @@ function pick(id: number, event: Event) {
 </script>
 
 <template>
-  <div class="flex flex-col gap-4 p-4 lg:max-w-2xl lg:px-6">
+  <div class="flex flex-col gap-8 p-4 lg:max-w-2xl lg:px-6">
+    <section aria-labelledby="suggested-rules-heading" class="flex flex-col gap-3">
+      <h2 id="suggested-rules-heading" class="text-lg font-semibold">Suggested rules</h2>
+      <p class="text-sm text-muted-foreground">No suggestions yet.</p>
+    </section>
+    <RulesSection />
     <section aria-labelledby="payees-heading" class="flex flex-col gap-3">
       <h2 id="payees-heading" class="text-lg font-semibold">Payees</h2>
       <p class="text-sm text-muted-foreground">
