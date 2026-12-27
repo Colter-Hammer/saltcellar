@@ -1,6 +1,7 @@
 //! The HTTP API: JSON under `/api/v1/…` (docs/spec/foundations.md#http-api).
 
 mod accounts;
+mod accuracy;
 mod auth;
 mod balances;
 mod bank;
@@ -112,6 +113,7 @@ pub use simplefin::{ClaimPolicy, SecretKey};
         history_recheck::list,
         history_recheck::fix,
         history_recheck::keep,
+        accuracy::get,
         sync_flags::resolve,
         sync_flags::set_splits,
         sync_flags::dropped,
@@ -375,6 +377,7 @@ pub fn router(state: AppState) -> Router {
         .merge(rules::routes())
         .merge(rule_suggestions::routes())
         .merge(history_recheck::routes())
+        .route("/categorizer-accuracy", get(accuracy::get))
         .route(
             "/categories",
             get(categories::list).post(categories::add_category),

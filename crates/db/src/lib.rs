@@ -1,6 +1,7 @@
 //! The SQLite database: one file in the data dir, in WAL mode, owned by the app alone.
 
 mod accounts;
+mod accuracy;
 mod auth;
 mod balances;
 mod categories;
@@ -45,6 +46,7 @@ pub use accounts::{
     account_balances, accounts, add_manual_snapshot, add_snapshot_to_broken_link,
     create_manual_account, set_account_order, update_account,
 };
+pub use accuracy::{Picks, auto_applied, review_picks};
 pub use auth::{
     FinishSetupError, NewSetup, PasswordLogin, SessionLogin, end_session, finish_setup, log_in,
     password_login, recent_failures, record_failure, use_session,
