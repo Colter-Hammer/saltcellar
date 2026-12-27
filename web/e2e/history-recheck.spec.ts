@@ -71,6 +71,9 @@ test('likely slips are fixed for one payee and kept for another', async ({ page 
   await steady.getByRole('button', { name: 'Keep all' }).click()
   await expect(page.getByRole('main')).toContainText('Demo Steady Kiosk: 2 transactions kept as')
   await expect(steady).toBeHidden()
+  // The two kept cost more than any of the others, which suggests a rule too.
+  await expect(offer).toContainText('If payee is Demo Steady Kiosk')
+  await expect(offer).toContainText('to −€7.00')
 
   await page.reload()
   await expect(page.getByRole('main')).not.toContainText('Checking your history')

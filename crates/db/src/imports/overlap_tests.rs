@@ -213,6 +213,7 @@ fn actual_plan(setup: &Setup) -> Plan {
         }],
         skipped: 0,
         transfers: Vec::new(),
+        rules: Vec::new(),
     }
 }
 
@@ -462,6 +463,7 @@ async fn without_an_id_the_file_rule_matches_inside_the_synced_period_and_ties_w
         }],
         skipped: 0,
         transfers: Vec::new(),
+        rules: Vec::new(),
     };
 
     let overlaps = actual_overlaps(&pool, &plan).await.unwrap();
@@ -538,6 +540,7 @@ fn track_plan() -> Plan {
         ],
         skipped: 0,
         transfers: Vec::new(),
+        rules: Vec::new(),
     }
 }
 
@@ -588,6 +591,7 @@ async fn a_bank_account_waiting_in_the_prompt_is_tracked_with_the_role_chosen_an
                 accounts: vec![plan.accounts[0].clone()],
                 skipped: 0,
                 transfers: Vec::new(),
+                rules: Vec::new(),
             },
             file_name: "overlap.zip",
             imported_by: setup.user,
@@ -642,6 +646,7 @@ async fn a_row_the_household_entered_keeps_its_payee() {
         }],
         skipped: 0,
         transfers: Vec::new(),
+        rules: Vec::new(),
     };
     commit(&pool, &plan, setup.user, &HashSet::new()).await;
     let (payee, category): (Option<i64>, Option<i64>) =

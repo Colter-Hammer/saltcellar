@@ -541,6 +541,7 @@ async fn an_older_import_moves_the_opening_back_without_changing_drift_and_undo_
         }],
         skipped: 0,
         transfers: Vec::new(),
+        rules: Vec::new(),
     };
     let committed = commit_actual_import(
         &pool,

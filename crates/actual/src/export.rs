@@ -4,7 +4,7 @@
 use std::io::Read;
 use std::path::Path;
 
-use domain::{Date, actual};
+use domain::{Date, actual, actual_rules};
 use serde::Deserialize;
 use sqlx::sqlite::{Sqlite, SqliteConnectOptions, SqliteConnection, SqliteRow};
 use sqlx::{ConnectOptions, Connection, Row as _};
@@ -84,7 +84,7 @@ impl Export {
     }
 
     /// Every live account, category and transaction, with each account's figures and each
-    /// category's use (docs/spec/m1-ledger-import.md#reading-the-export).
+    /// category's use, and the rules (docs/spec/m1-ledger-import.md#reading-the-export).
     ///
     /// # Errors
     /// [`ReadError::NotAnExport`] if a table the importer reads is missing, or lacks a column it
@@ -102,6 +102,7 @@ impl Export {
                 .mapping("payee_mapping", "targetId", "a payee merge")
                 .await?,
             transactions: self.transactions().await?,
+            rules: self.rules().await?,
         };
         raw.read()
             .map_err(|actual::Unreadable(what)| ReadError::Unreadable(what))
@@ -227,6 +228,24 @@ impl Export {
                     is_parent: row.flag(12)?,
                     transferred_id: row.get(13)?,
                     starting_balance: row.flag(14)?,
+                })
+            })
+            .collect()
+    }
+
+    /// The rules; none from an export too old to have any *(agent)*.
+    async fn rules(&mut self) -> Result<Vec<actual_rules::RawRule>, ReadError> {
+        if columns_of(&mut self.db, "rules").await?.is_empty() {
+            return Ok(Vec::new());
+        }
+        let rows = self.rows("rules", RULE_COLUMNS, "a rule").await?;
+        rows.iter()
+            .map(|row| {
+                Ok(actual_rules::RawRule {
+                    conditions: row.get(0)?,
+                    conditions_op: row.get(1)?,
+                    actions: row.get(2)?,
+                    tombstone: row.flag(3)?,
                 })
             })
             .collect()
@@ -364,6 +383,22 @@ const TRANSACTION_COLUMNS: &[Column] = &[
     flag("starting_balance_flag"),
 ];
 
+const RULE_COLUMNS: &[Column] = &[
+    nullable("conditions"),
+    nullable("conditions_op"),
+    nullable("actions"),
+    flag("tombstone"),
+];
+
+/// The names of `table`'s columns; none if there's no such table.
+async fn columns_of(db: &mut SqliteConnection, table: &str) -> Result<Vec<String>, ReadError> {
+    sqlx::query_scalar("SELECT name FROM pragma_table_info(?)")
+        .bind(table)
+        .fetch_all(db)
+        .await
+        .map_err(|_| ReadError::NotAnExport)
+}
+
 /// A `SELECT` of `columns` from the raw `table`, in that order, filling in each column the export
 /// lacks (checked with `PRAGMA table_info`). Built only from the constant names above, so it's
 /// safe to run as SQL.
@@ -372,11 +407,7 @@ async fn select(
     table: &str,
     columns: &[Column],
 ) -> Result<String, ReadError> {
-    let present: Vec<String> = sqlx::query_scalar("SELECT name FROM pragma_table_info(?)")
-        .bind(table)
-        .fetch_all(&mut *db)
-        .await
-        .map_err(|_| ReadError::NotAnExport)?;
+    let present = columns_of(db, table).await?;
     if present.is_empty() {
         return Err(ReadError::NotAnExport);
     }
@@ -480,6 +511,33 @@ mod tests {
         assert!(matches!(error, ReadError::NotAnExport), "{error}");
         let error = select(&mut db, "payees", PAYEE_COLUMNS).await.unwrap_err();
         assert!(matches!(error, ReadError::NotAnExport), "{error}");
+    }
+
+    #[tokio::test]
+    async fn an_export_from_before_actual_had_rules_has_none() {
+        let db = SqliteConnectOptions::new()
+            .in_memory(true)
+            .connect()
+            .await
+            .unwrap();
+        let mut export = Export {
+            db,
+            budget_name: "Fake".to_owned(),
+        };
+        assert_eq!(export.rules().await.unwrap(), []);
+        sqlx::query("CREATE TABLE rules (id TEXT, conditions TEXT, actions TEXT)")
+            .execute(&mut export.db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO rules VALUES ('r', '[]', NULL)")
+            .execute(&mut export.db)
+            .await
+            .unwrap();
+        let rule = actual_rules::RawRule {
+            conditions: Some("[]".to_owned()),
+            ..actual_rules::RawRule::default()
+        };
+        assert_eq!(export.rules().await.unwrap(), [rule]);
     }
 
     #[tokio::test]

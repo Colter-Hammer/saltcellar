@@ -336,6 +336,25 @@ export function describeDone(done: ActualImportDone, locale: string): string[] {
 }
 
 /**
+ * What came of Actual's rules: "Actual's 12 rules weren't copied, since payee history covers them.
+ * 3 rules suggested." Null when it has none; nothing is said of suggestions when there are none
+ * *(agent)*.
+ */
+export function describeRules(
+  done: Pick<ActualImportDone, 'actual_rules' | 'rules_suggested'>,
+  locale: string,
+): string | null {
+  if (done.actual_rules === 0) return null
+  const rules = counted(done.actual_rules, ['rule', 'rules'], locale)
+  const left =
+    done.actual_rules === 1
+      ? `Actual's ${rules} wasn't copied, since payee history covers it.`
+      : `Actual's ${rules} weren't copied, since payee history covers them.`
+  if (done.rules_suggested === 0) return left
+  return `${left} ${counted(done.rules_suggested, ['rule', 'rules'], locale)} suggested.`
+}
+
+/**
  * What the history re-check found, over the whole history: "3 likely slips across 2 payees". Null
  * when it found none, and the Done step then says nothing of it *(agent)*.
  */

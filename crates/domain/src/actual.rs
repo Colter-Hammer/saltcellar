@@ -8,6 +8,7 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use crate::actual_rules::{self, AmountRange, RawRule};
 use crate::{Date, Money};
 
 /// A row of Actual's `accounts`.
@@ -98,9 +99,10 @@ pub struct Raw {
     /// `payee_mapping`: `(id, targetId)`. A merged payee points at the one it went into.
     pub payee_mapping: Vec<(String, String)>,
     pub transactions: Vec<RawTransaction>,
+    pub rules: Vec<RawRule>,
 }
 
-/// What's alive in an export: its accounts, categories and transactions.
+/// What's alive in an export: its accounts, categories, transactions and rules.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Export {
     /// Open before closed, on budget before off budget, then in Actual's order *(agent)*.
@@ -109,6 +111,21 @@ pub struct Export {
     pub categories: Vec<Category>,
     /// Split children are inside their parents; Actual's order.
     pub transactions: Vec<Transaction>,
+    /// How many rules it has.
+    pub rules: u64,
+    /// The rules that could be suggested, in Actual's order.
+    pub amount_rules: Vec<AmountRule>,
+}
+
+/// A rule that sets a category for some payees at some amounts
+/// (docs/spec/m3-categorization-review.md#rule-suggestions).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AmountRule {
+    /// Any of these, by name; never empty.
+    pub payees: Vec<String>,
+    pub amount: AmountRange,
+    /// A live category's Actual id.
+    pub category: String,
 }
 
 /// A live Actual account and its figures.
@@ -212,7 +229,7 @@ pub fn parse_date(date: i64) -> Result<Date, Unreadable> {
 }
 
 /// `id` through a merge mapping: where it went, or itself when it was never merged.
-fn through<'a>(mapping: &HashMap<&'a str, &'a str>, id: &'a str) -> &'a str {
+fn through<'a>(mapping: &HashMap<&str, &'a str>, id: &'a str) -> &'a str {
     mapping.get(id).copied().unwrap_or(id)
 }
 
@@ -232,16 +249,16 @@ struct Resolver<'a> {
     payee_mapping: HashMap<&'a str, &'a str>,
 }
 
-impl<'a> Resolver<'a> {
+impl Resolver<'_> {
     /// A live category's id, or `None`: no category, or one that resolves to a deleted one.
-    fn category(&self, id: Option<&'a str>) -> Option<String> {
+    fn category(&self, id: Option<&str>) -> Option<String> {
         let target = through(&self.category_mapping, id?);
         self.categories.contains(target).then(|| target.to_owned())
     }
 
     /// The payee, or `None`: no payee, a deleted or nameless one, or a transfer to a deleted
     /// account.
-    fn payee(&self, id: Option<&'a str>) -> Option<Payee> {
+    fn payee(&self, id: Option<&str>) -> Option<Payee> {
         let payee = self.payees.get(through(&self.payee_mapping, id?))?;
         match &payee.transfer_account {
             Some(account) => self
@@ -357,7 +374,34 @@ impl Raw {
             accounts,
             categories,
             transactions,
+            rules: self.rules.iter().filter(|rule| rule.is_live()).count() as u64,
+            amount_rules: self.amount_rules(&resolver),
         })
+    }
+
+    /// The rules that qualify to be suggested. One whose category was deleted, or none of whose
+    /// payees is a live merchant or person, doesn't *(agent)*.
+    fn amount_rules(&self, resolver: &Resolver<'_>) -> Vec<AmountRule> {
+        self.rules
+            .iter()
+            .filter_map(|rule| {
+                let rule = actual_rules::qualifying(rule)?;
+                let mut payees = Vec::new();
+                for id in &rule.payees {
+                    if let Some(Payee::Named(name)) = resolver.payee(Some(id))
+                        && !payees.contains(&name)
+                    {
+                        payees.push(name);
+                    }
+                }
+                let category = resolver.category(Some(&rule.category))?;
+                (!payees.is_empty()).then_some(AmountRule {
+                    payees,
+                    amount: rule.amount,
+                    category,
+                })
+            })
+            .collect()
     }
 
     /// Every live row, split children inside their parents. A row is alive when it isn't
@@ -614,6 +658,67 @@ mod tests {
             },
         ];
         assert_eq!(ids(&raw.read().unwrap()), Vec::<&str>::new());
+    }
+
+    // ── Rules ──
+
+    fn amount_rule(payees: &str, category: &str) -> RawRule {
+        RawRule {
+            conditions: Some(format!(
+                r#"[{{"op":"oneOf","field":"description","value":{payees}}},
+                    {{"op":"is","field":"amount","value":-500}}]"#
+            )),
+            actions: Some(format!(
+                r#"[{{"op":"set","field":"category","value":"{category}"}}]"#
+            )),
+            ..RawRule::default()
+        }
+    }
+
+    #[test]
+    fn rules_are_counted_and_the_ones_to_suggest_resolve_merged_ids() {
+        let mut raw = household();
+        raw.accounts.push(account("b"));
+        raw.payees.extend([
+            payee("q", "Fuel Stop"),
+            RawPayee {
+                transfer_account: Some("b".to_owned()),
+                ..payee("to-b", "")
+            },
+        ]);
+        raw.payee_mapping = vec![("old".to_owned(), "p".to_owned())];
+        raw.category_mapping = vec![("c0".to_owned(), "c1".to_owned())];
+        raw.rules = vec![
+            amount_rule(r#"["old", "p", "to-b", "gone", "q"]"#, "c0"),
+            amount_rule(r#"["to-b", "gone"]"#, "c1"),
+            amount_rule(r#"["p"]"#, "gone"),
+            RawRule {
+                tombstone: true,
+                ..amount_rule(r#"["p"]"#, "c1")
+            },
+            RawRule {
+                actions: None,
+                ..amount_rule(r#"["p"]"#, "c1")
+            },
+            RawRule {
+                conditions: Some("[]".to_owned()),
+                ..amount_rule("[]", "c1")
+            },
+        ];
+        let export = raw.read().unwrap();
+        assert_eq!(export.rules, 4);
+        let amount = Money::from_minor(-500);
+        assert_eq!(
+            export.amount_rules,
+            [AmountRule {
+                payees: vec!["Corner Grocer".to_owned(), "Fuel Stop".to_owned()],
+                amount: AmountRange {
+                    from: amount,
+                    to: amount
+                },
+                category: "c1".to_owned(),
+            }]
+        );
     }
 
     // ── Id indirection ──

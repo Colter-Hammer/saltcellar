@@ -4,10 +4,12 @@
 //!
 //! A payee's open suggestions are worked out again whenever a person decides one of its
 //! transactions, so one that no longer holds goes, and an undone pick takes its suggestion with it.
+//! The ones made of Actual's rules come with an import instead, and go with it when it's undone.
 
 use domain::Money;
 use domain::history_vote::ReviewMode;
-use domain::rule_suggestions::{Evidence, PICKS_IN_A_ROW, Proposal, Trigger, propose};
+use domain::import::SuggestedRule;
+use domain::rule_suggestions::{Evidence, PICKS_IN_A_ROW, Proposal, Row, Trigger, propose};
 use domain::rules::{Action, Condition};
 use sqlx::SqliteConnection;
 
@@ -169,13 +171,20 @@ pub(crate) async fn refresh_payee(tx: &mut SqliteConnection, payee: i64) -> Resu
         .fetch_one(&mut *tx)
         .await?;
     let mode = crate::pipeline::review_mode(&mode)?;
+    drop_imported(tx, payee).await?;
     let mut holding = Vec::new();
+    let mut kept = Vec::new();
     for proposal in evidence_for(tx, payee, mode).await? {
         let actions = actions_json(&[Action::SetCategory(proposal.category)]);
         let trigger = proposal.trigger.as_str();
         // Both halves of an amount split are offered, the second only as the first's "otherwise".
-        // Of repeated corrections' categories, one: the first not turned down.
+        // So is each category kept rows set apart. Of repeated corrections' categories, one: the
+        // first not turned down, nor offered already for just the rows like the kept ones.
         let split = proposal.trigger == Trigger::AmountPattern;
+        let keep = proposal.trigger == Trigger::RecheckKeep;
+        if kept.contains(&proposal.category) {
+            continue;
+        }
         let dismissed = has(tx, payee, trigger, &actions, "dismissed").await?;
         if dismissed || !offered(tx, proposal.category).await? {
             if split {
@@ -189,7 +198,7 @@ pub(crate) async fn refresh_payee(tx: &mut SqliteConnection, payee: i64) -> Resu
             || (proposal.trigger != Trigger::ConsistentReviewPick
                 && has_rule(tx, &proposal).await?);
         if settled {
-            if split {
+            if split || keep {
                 continue;
             }
             break;
@@ -224,7 +233,9 @@ pub(crate) async fn refresh_payee(tx: &mut SqliteConnection, payee: i64) -> Resu
                 .await?
             }
         });
-        if !split {
+        if keep {
+            kept.push(proposal.category);
+        } else if !split {
             break;
         }
     }
@@ -232,12 +243,99 @@ pub(crate) async fn refresh_payee(tx: &mut SqliteConnection, payee: i64) -> Resu
     sqlx::query!(
         "DELETE FROM rule_suggestions
          WHERE payee_id = ? AND status = 'open'
-           AND trigger IN ('repeated_correction', 'amount_pattern', 'consistent_review_pick')
+           AND trigger IN ('repeated_correction', 'amount_pattern', 'consistent_review_pick',
+                           'recheck_keep')
            AND id NOT IN (SELECT value FROM json_each(?))",
         payee,
         holding
     )
     .execute(&mut *tx)
+    .await?;
+    Ok(())
+}
+
+/// Suggests Actual's `rules`, which import `batch_id` brought. Left out: one for a payee the app
+/// doesn't have, since none of its rows came in, or that's always reviewed, which no rule reaches;
+/// one for a hidden category; and one that was suggested before, whatever became of it, or that the
+/// household has as a rule. Resolves to how many were suggested.
+///
+/// # Errors
+/// If the database fails or holds a rule the app can't read.
+pub(crate) async fn from_actual(
+    tx: &mut SqliteConnection,
+    batch_id: i64,
+    rules: &[SuggestedRule],
+) -> Result<u64, Error> {
+    let household = crate::rules::all(tx).await?;
+    let mut suggested = 0;
+    for rule in rules {
+        let Some(payee) = crate::payees::payee_by_name(tx, &rule.payee).await? else {
+            continue;
+        };
+        let conditions = conditions_json(&[Condition::PayeeIs(payee), rule.amount.condition()]);
+        let other_way = conditions_json(&[rule.amount.condition(), Condition::PayeeIs(payee)]);
+        let actions = actions_json(&[Action::SetCategory(rule.category_id)]);
+        let has_it = household.iter().any(|own| {
+            let own_conditions = conditions_json(&own.conditions);
+            actions_json(&own.actions) == actions
+                && (own_conditions == conditions || own_conditions == other_way)
+        });
+        if has_it || !offered(tx, rule.category_id).await? {
+            continue;
+        }
+        suggested += sqlx::query!(
+            "INSERT INTO rule_suggestions (trigger, payee_id, conditions, actions, batch_id)
+             SELECT 'actual_import', id, ?2, ?3, ?4 FROM payees
+             WHERE id = ?1 AND review_mode <> 'always'
+               AND NOT EXISTS (SELECT 1 FROM rule_suggestions
+                               WHERE trigger = 'actual_import' AND payee_id = ?1
+                                 AND conditions = ?2 AND actions = ?3)",
+            payee,
+            conditions,
+            actions,
+            batch_id
+        )
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    }
+    Ok(suggested)
+}
+
+/// Import `batch_id` was undone: the suggestions it brought go, unless a person settled them.
+///
+/// # Errors
+/// If the database fails.
+pub(crate) async fn import_undone(
+    tx: &mut SqliteConnection,
+    batch_id: i64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "DELETE FROM rule_suggestions WHERE batch_id = ? AND status = 'open'",
+        batch_id
+    )
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
+/// Drops payee `payee`'s open suggestions from Actual that make no sense anymore: it's always
+/// reviewed, the category was hidden, or merging payees left it with the same one twice.
+async fn drop_imported(tx: &mut SqliteConnection, payee: i64) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "DELETE FROM rule_suggestions AS s
+         WHERE payee_id = ?1 AND status = 'open' AND trigger = 'actual_import'
+           AND ((SELECT review_mode FROM payees WHERE id = ?1) = 'always'
+                OR (SELECT c.hidden OR g.hidden FROM categories c
+                    JOIN category_groups g ON g.id = c.group_id
+                    WHERE c.id = s.actions ->> '$[0].set_category')
+                OR EXISTS (SELECT 1 FROM rule_suggestions o
+                           WHERE o.payee_id = ?1 AND o.trigger = 'actual_import'
+                             AND o.conditions = s.conditions AND o.actions = s.actions
+                             AND (o.status <> 'open' OR o.id < s.id)))",
+        payee
+    )
+    .execute(tx)
     .await?;
     Ok(())
 }
@@ -252,7 +350,7 @@ pub(crate) async fn mode_changed(tx: &mut SqliteConnection, payee: i64) -> Resul
         "DELETE FROM rule_suggestions
          WHERE payee_id = ?1 AND status = 'open'
            AND CASE (SELECT review_mode FROM payees WHERE id = ?1)
-                 WHEN 'always' THEN trigger IN ('repeated_correction', 'amount_pattern')
+                 WHEN 'always' THEN trigger <> 'consistent_review_pick'
                  ELSE trigger = 'consistent_review_pick' END",
         payee
     )
@@ -292,17 +390,26 @@ async fn evidence_for(
     )
     .fetch_all(&mut *tx)
     .await?;
-    let rows: Vec<(Money, Option<i64>)> = sqlx::query!(
-        "SELECT amount_minor, category_id FROM transactions t
+    let rows: Vec<Row> = sqlx::query!(
+        r#"SELECT amount_minor, category_id, account_id, bank_category,
+             EXISTS (SELECT 1 FROM recheck_keeps k WHERE k.transaction_id = t.id) AS "kept!: bool"
+         FROM transactions t
          WHERE payee_id = ?
            AND (category_id IS NOT NULL
-                OR EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id))",
+                OR EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id))
+         ORDER BY id"#,
         payee
     )
     .fetch_all(&mut *tx)
     .await?
     .into_iter()
-    .map(|row| (Money::from_minor(row.amount_minor), row.category_id))
+    .map(|row| Row {
+        amount: Money::from_minor(row.amount_minor),
+        category: row.category_id,
+        kept: row.kept,
+        account: row.account_id,
+        bank_category: row.bank_category,
+    })
     .collect();
     Ok(propose(&Evidence {
         payee,

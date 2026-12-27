@@ -118,6 +118,8 @@ pub struct Committed {
     pub linked_transfers: u64,
     /// What the history re-check found right after, over the whole history.
     pub recheck: Vec<crate::PayeeRecheck>,
+    /// How many of Actual's rules it suggested.
+    pub rules_suggested: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -155,7 +157,8 @@ impl From<sqlx::Error> for ImportError {
 /// there already (recorded in `prior_fields` for Undo), the transfers linking new legs, each
 /// account's opening balance and balance snapshot, and the import batch recording it all, so it
 /// can be undone. The rows are matched again inside the transaction. Last, the pipeline runs over the rows
-/// it left uncategorized, and the history re-check over the result. On any failure nothing is written.
+/// it left uncategorized, and the history re-check over the result; Actual's rules that qualify are
+/// suggested. On any failure nothing is written.
 ///
 /// # Errors
 /// [`ImportError::NotWaiting`] for a bank account to track that isn't waiting any more;
@@ -224,12 +227,15 @@ pub async fn commit_actual_import(
     .await?;
     crate::leftovers::run(&mut tx, commit.today).await?;
     let recheck = crate::history_recheck::run(&mut tx).await?;
+    let rules_suggested =
+        crate::rule_suggestions::from_actual(&mut tx, batch_id, &commit.plan.rules).await?;
     tx.commit().await?;
     Ok(Committed {
         batch_id,
         accounts,
         linked_transfers: linked,
         recheck,
+        rules_suggested,
     })
 }
 

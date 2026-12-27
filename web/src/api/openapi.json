@@ -6016,7 +6016,9 @@
           "uncategorized",
           "linked_transfers",
           "likely_slips",
-          "slip_payees"
+          "slip_payees",
+          "actual_rules",
+          "rules_suggested"
         ],
         "properties": {
           "accounts": {
@@ -6030,6 +6032,12 @@
             "type": "integer",
             "format": "int64",
             "description": "How many accounts the import created.",
+            "minimum": 0
+          },
+          "actual_rules": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many rules Actual has. None is copied, since payee history covers them.",
             "minimum": 0
           },
           "batch_id": {
@@ -6059,6 +6067,12 @@
             "type": "integer",
             "format": "int64",
             "description": "Rows that were there already, synced or from an earlier import: they took Actual's\ncategory, notes and payee instead of coming in again.",
+            "minimum": 0
+          },
+          "rules_suggested": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many rules it suggested, made of those that name a payee and an amount: they wait in\n`GET /api/v1/rule-suggestions`. One suggested by an earlier import doesn't count.",
             "minimum": 0
           },
           "slip_payees": {

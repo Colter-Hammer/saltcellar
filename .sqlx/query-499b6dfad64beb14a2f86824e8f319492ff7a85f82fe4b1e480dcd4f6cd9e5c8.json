@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM rule_suggestions WHERE batch_id = ? AND status = 'open'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "499b6dfad64beb14a2f86824e8f319492ff7a85f82fe4b1e480dcd4f6cd9e5c8"
+}

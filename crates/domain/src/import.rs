@@ -14,6 +14,7 @@ use sha2::{Digest, Sha256};
 
 use crate::accounts::{AccountType, Role};
 use crate::actual::{Export, Line, Payee, Transaction};
+use crate::actual_rules::AmountRange;
 use crate::transactions::lines_add_up;
 use crate::{Date, Money};
 
@@ -98,6 +99,18 @@ pub struct Plan {
     pub skipped: u64,
     /// The linked transfers between two imported accounts, in the export's order.
     pub transfers: Vec<LinkedTransfer>,
+    /// The Actual rules to suggest, in the export's order: one for each payee a rule names
+    /// *(agent)*.
+    pub rules: Vec<SuggestedRule>,
+}
+
+/// An Actual rule to suggest: this payee, at these amounts, goes in this app category.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SuggestedRule {
+    /// The payee's exact name.
+    pub payee: String,
+    pub amount: AmountRange,
+    pub category_id: i64,
 }
 
 /// A transfer both of whose legs the import inserts: the legs' Actual transaction ids.
@@ -330,6 +343,7 @@ impl Plan {
             accounts: planned,
             skipped,
             transfers,
+            rules: suggested(export, choices),
         })
     }
 
@@ -347,6 +361,21 @@ impl Plan {
         }
         counts
     }
+}
+
+/// The export's rules whose category goes to an app category, one for each payee.
+fn suggested(export: &Export, choices: &Choices) -> Vec<SuggestedRule> {
+    let mut rules = Vec::new();
+    for rule in &export.amount_rules {
+        if let Some(GoesTo::Category(category_id)) = choices.categories.get(&rule.category) {
+            rules.extend(rule.payees.iter().map(|payee| SuggestedRule {
+                payee: payee.clone(),
+                amount: rule.amount,
+                category_id: *category_id,
+            }));
+        }
+    }
+    rules
 }
 
 /// The transfers whose two legs are both imported rows (not split ones) in different accounts,

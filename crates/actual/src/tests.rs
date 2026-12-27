@@ -117,6 +117,35 @@ async fn each_account_has_the_builders_rows_and_balance() {
 }
 
 #[tokio::test]
+async fn the_rules_are_counted_and_the_ones_that_could_be_suggested_read() {
+    // The older export lacks the one that any condition is enough for.
+    for (file, rules) in [(fake::EXPORT, 13), (fake::OLDER, 12), (fake::OVERLAP, 0)] {
+        let export = read(&fixtures().join(file)).await;
+        assert_eq!(export.rules, rules, "{file}");
+        let read: Vec<(Vec<&str>, i64, i64, &str)> = export
+            .amount_rules
+            .iter()
+            .map(|rule| {
+                let payees = rule.payees.iter().map(String::as_str).collect();
+                let category = export.categories.iter().find(|c| c.id == rule.category);
+                let (from, to) = (rule.amount.from.minor(), rule.amount.to.minor());
+                (payees, from, to, category.unwrap().name.as_str())
+            })
+            .collect();
+        let expected = [
+            (vec!["Fuel Stop"], -645, -555, "Groceries"),
+            (
+                vec!["Corner Grocer", "Main Street Diner"],
+                -3_000,
+                -2_000,
+                "Dining out",
+            ),
+        ];
+        assert_eq!(read, expected[..if rules == 0 { 0 } else { 2 }], "{file}");
+    }
+}
+
+#[tokio::test]
 async fn every_case_in_the_fake_export_reads_as_actual_means_it() {
     let export = read(&fixtures().join(fake::EXPORT)).await;
     let category = |name: &str| {
@@ -280,7 +309,7 @@ async fn each_category_counts_the_imported_rows_using_it_per_account() {
 }
 
 #[tokio::test]
-async fn an_older_export_reads_the_same_but_for_split_line_ids() {
+async fn an_older_export_reads_the_same_but_for_split_line_ids_and_a_rule() {
     let current = read(&fixtures().join(fake::EXPORT)).await;
     let mut older = read(&fixtures().join(fake::OLDER)).await;
     for transaction in &mut older.transactions {
@@ -290,6 +319,8 @@ async fn an_older_export_reads_the_same_but_for_split_line_ids() {
             line.id = child.to_owned();
         }
     }
+    // The rule that any condition is enough for, which came later.
+    older.rules += 1;
     assert_eq!(older, current);
 }
 

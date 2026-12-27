@@ -88,6 +88,7 @@ const MATCHED: &str = "(SELECT transaction_id FROM import_batch_rows
 /// left and that no transfer a person made and no rule names, and the tags its rows used that nothing else uses *(agent for tags)*, and marks it undone.
 /// Categories stay. A payee its rows used goes only if nothing uses it now, this batch (or one
 /// already undone) made it, and the household hasn't changed it since.
+/// The Actual rules it suggested go too, unless a person settled them.
 /// Rows sync has adopted since (`source = 'provider'`) stay, as the bank's own.
 ///
 /// A row counts as edited when `categorized_by = 'user'` or it was updated after it was written
@@ -199,6 +200,7 @@ pub async fn undo_import(
     .await?;
     // The legs left over from pairs with its rows.
     crate::pipeline::run(&mut tx, today).await?;
+    crate::rule_suggestions::import_undone(&mut tx, batch_id).await?;
     crate::rule_suggestions::recheck(&mut tx).await?;
     tx.commit().await?;
     Ok(Undone {

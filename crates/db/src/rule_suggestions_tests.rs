@@ -567,3 +567,120 @@ async fn accepting_five_in_a_row_stops_always_reviewing_the_payee() {
     assert_eq!(applied_state(&pool).await.1, ["auto", "auto", "auto"]);
     assert_eq!(open(&pool).await, []);
 }
+
+/// A row of the station kept as `category` in the history re-check.
+async fn keep(pool: &SqlitePool, amount: i64, category: i64) -> i64 {
+    let id = row(pool, STATION, amount, Some(category)).await;
+    sqlx::query("INSERT INTO recheck_keeps (transaction_id) VALUES (?)")
+        .bind(id)
+        .execute(pool)
+        .await
+        .unwrap();
+    id
+}
+
+async fn refresh_station(pool: &SqlitePool) {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+    refresh_payee(&mut tx, STATION).await.unwrap();
+    tx.commit().await.unwrap();
+}
+
+fn kept_under(from: i64, category: i64) -> (String, String, String) {
+    (
+        "recheck_keep".to_owned(),
+        format!("[PayeeIs(1), AmountBetween(Money({from}), Money(-1))]"),
+        format!("[SetCategory({category})]"),
+    )
+}
+
+#[tokio::test]
+async fn kept_rows_and_corrections_are_offered_together() {
+    let (_dir, pool) = ledger().await;
+    for amount in [-3000, -4000, -5000, -6000] {
+        row(&pool, STATION, amount, Some(GAS)).await;
+    }
+    let coffee = keep(&pool, -300, COFFEE).await;
+    keep(&pool, -400, COFFEE).await;
+    // Corrected to Gas twice too: the whole payee, but for what was kept.
+    for _ in 0..2 {
+        let id = row(&pool, STATION, -7000, Some(FOOD)).await;
+        pick(&pool, id, GAS).await;
+    }
+    let both = [
+        kept_under(-1999, COFFEE),
+        whole_payee("repeated_correction", STATION, GAS),
+    ];
+    assert_eq!(open(&pool).await, both);
+    // Turned down, it doesn't come back, and the other stays.
+    dismiss_first(&pool).await;
+    refresh_station(&pool).await;
+    assert_eq!(open(&pool).await, both[1..]);
+
+    // It goes with the rows it came from.
+    exec(&pool, "UPDATE rule_suggestions SET status = 'open'").await;
+    pick(&pool, coffee, GAS).await;
+    assert_eq!(open(&pool).await, both[1..]);
+}
+
+#[tokio::test]
+async fn a_category_kept_and_corrected_to_is_offered_for_the_rows_like_the_kept_ones() {
+    let (_dir, pool) = ledger().await;
+    for amount in [-3000, -4000, -5000, -6000, -7000] {
+        row(&pool, STATION, amount, Some(GAS)).await;
+    }
+    row(&pool, STATION, -8000, Some(FOOD)).await;
+    keep(&pool, -300, COFFEE).await;
+    keep(&pool, -400, COFFEE).await;
+    correct(&pool, STATION, GAS, COFFEE).await;
+    correct(&pool, STATION, GAS, COFFEE).await;
+    assert_eq!(open(&pool).await, [kept_under(-1999, COFFEE)]);
+}
+
+/// Waiting suggestions of Actual's: `payee` at that amount goes in `category`.
+async fn from_actual_waiting(pool: &SqlitePool, payee: i64, category: i64) {
+    sqlx::query(
+        "INSERT INTO rule_suggestions (trigger, payee_id, conditions, actions)
+         VALUES ('actual_import', ?1,
+           json_array(json_object('field', 'payee_id', 'op', 'is', 'value', ?1),
+                      json_object('field', 'amount_minor', 'op', 'is', 'value', -500)),
+           json_array(json_object('set_category', ?2)))",
+    )
+    .bind(payee)
+    .bind(category)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+fn imported(payee: i64, category: i64) -> (String, String, String) {
+    (
+        "actual_import".to_owned(),
+        format!("[PayeeIs({payee}), AmountIs(Money(-500))]"),
+        format!("[SetCategory({category})]"),
+    )
+}
+
+#[tokio::test]
+async fn actual_rules_wait_through_decisions_until_they_make_no_sense() {
+    let (_dir, pool) = ledger().await;
+    from_actual_waiting(&pool, STATION, COFFEE).await;
+    from_actual_waiting(&pool, 3, COFFEE).await;
+    from_actual_waiting(&pool, 3, FOOD).await;
+    correct(&pool, STATION, COFFEE, GAS).await;
+    let (coffee, food) = (imported(STATION, COFFEE), imported(STATION, FOOD));
+    assert_eq!(
+        open(&pool).await,
+        [coffee.clone(), imported(3, COFFEE), imported(3, FOOD)]
+    );
+    // Merged, the two that say the same are one.
+    merge_payees(&pool, 3, STATION).await.unwrap();
+    assert_eq!(open(&pool).await, [coffee, food.clone()]);
+    update_category(&pool, COFFEE, None, Some(true))
+        .await
+        .unwrap();
+    assert_eq!(open(&pool).await, [food]);
+    set_review_mode(&pool, STATION, ReviewMode::Always)
+        .await
+        .unwrap();
+    assert_eq!(open(&pool).await, []);
+}

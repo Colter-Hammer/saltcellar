@@ -39,7 +39,7 @@ test('the fake export is imported and summed up', async ({ page }) => {
   const rows = perAccount.locator('tbody td')
   await expect(rows).toHaveText(['42', '29', '1', '1', '2'])
   await expect(done).toContainText(
-    "Actual's rules weren't copied, since payee history covers them.",
+    "Actual's 13 rules weren't copied, since payee history covers them.",
   )
   await expect(done.getByRole('link', { name: 'Decide on undecided rows' })).toBeVisible()
   // Nothing for the history re-check: Dining out isn't decided yet.

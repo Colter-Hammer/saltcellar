@@ -599,6 +599,47 @@ async fn the_fake_export_comes_in_with_every_balance_matching_actual() {
 }
 
 #[tokio::test]
+async fn committing_counts_actuals_rules_and_suggests_the_ones_that_qualify() {
+    let app = set_up().await;
+    let category = groceries(&app).await;
+    // Of 13 rules, one names a payee and an amount and sets Groceries, and one names two payees and
+    // an amount and sets Dining out.
+    for (dining_out, counts) in [
+        (
+            json!({ "goes_to": "transfer", "category_id": null }),
+            [13, 1],
+        ),
+        // The first is suggested already.
+        (
+            json!({ "goes_to": "category", "category_id": category }),
+            [13, 2],
+        ),
+    ] {
+        let plan = fake_plan(&app).await;
+        let mut dining_out = dining_out;
+        dining_out["actual_id"] = json!(fake_id(3, 2));
+        let (status, done) = commit(
+            &app,
+            plan["id"].as_str().unwrap(),
+            &json!({
+                "file_name": "a.zip",
+                "accounts": as_started(&plan),
+                "categories": [
+                    { "actual_id": fake_id(3, 1), "goes_to": "category", "category_id": category },
+                    dining_out,
+                ],
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{done}");
+        assert_eq!([&done["actual_rules"], &done["rules_suggested"]], counts);
+    }
+    let suggested = db::rule_suggestions(&app.pool).await.unwrap();
+    assert_eq!(suggested.len(), 3);
+    assert!(suggested.iter().all(|s| s.trigger == "actual_import"));
+}
+
+#[tokio::test]
 async fn committing_re_checks_the_whole_history() {
     let app = set_up().await;
     let plan = fake_plan(&app).await;

@@ -168,16 +168,13 @@ pub async fn fix_slips(
     for slip in seen {
         assign(&mut tx, slip.id, decision, None).await?;
     }
-    let payees: BTreeSet<i64> = proposed.iter().map(|slip| slip.payee_id).collect();
-    for payee in payees {
-        crate::rule_suggestions::refresh_payee(&mut tx, payee).await?;
-    }
+    suggest(&mut tx, &proposed).await?;
     tx.commit().await?;
     Ok(())
 }
 
 /// Keeps the slips `seen` in the category they have, for login `user_id` at `now`: they're never
-/// flagged again.
+/// flagged again. Ones that differ from the payee's others by a condition may suggest a rule.
 ///
 /// # Errors
 /// [`RecheckError::Changed`] if one isn't flagged in that category now; nothing is kept then, nor
@@ -189,7 +186,7 @@ pub async fn keep_slips(
     now: jiff::Timestamp,
 ) -> Result<(), RecheckError> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    still_flagged(&mut tx, seen).await?;
+    let proposed = still_flagged(&mut tx, seen).await?;
     let at = stamp(now);
     for slip in seen {
         sqlx::query!(
@@ -202,7 +199,17 @@ pub async fn keep_slips(
         .execute(&mut *tx)
         .await?;
     }
+    suggest(&mut tx, &proposed).await?;
     tx.commit().await?;
+    Ok(())
+}
+
+/// Works out the rule suggestions again for the payees of the slips decided.
+async fn suggest(tx: &mut SqliteConnection, decided: &[Proposed]) -> Result<(), Error> {
+    let payees: BTreeSet<i64> = decided.iter().map(|slip| slip.payee_id).collect();
+    for payee in payees {
+        crate::rule_suggestions::refresh_payee(tx, payee).await?;
+    }
     Ok(())
 }
 

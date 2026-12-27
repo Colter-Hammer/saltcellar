@@ -535,6 +535,11 @@ pub struct ActualImportDone {
     likely_slips: u64,
     /// How many payees those are across.
     slip_payees: u64,
+    /// How many rules Actual has. None is copied, since payee history covers them.
+    actual_rules: u64,
+    /// How many rules it suggested, made of those that name a payee and an amount: they wait in
+    /// `GET /api/v1/rule-suggestions`. One suggested by an earlier import doesn't count.
+    rules_suggested: u64,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -759,6 +764,8 @@ pub async fn commit(
                 .map(|payee| payee.flagged.len() as u64)
                 .sum(),
             slip_payees: committed.recheck.len() as u64,
+            actual_rules: export.rules,
+            rules_suggested: committed.rules_suggested,
         }),
     ))
 }
