@@ -202,20 +202,34 @@ pub async fn end_interrupted_classifier_runs(
 /// When the last retrain started, and when someone last decided a transaction that waited in
 /// Review (one taken back since doesn't count).
 ///
+/// A run the app stopped in the middle of doesn't count, so it's done again; but the second in a
+/// row does, so that training that brings the app down can't do so at every start.
+///
 /// # Errors
 /// If the database fails or holds a time it can't read.
 pub async fn classifier_times(
     pool: &SqlitePool,
 ) -> Result<(Option<Timestamp>, Option<Timestamp>), Error> {
-    let times = sqlx::query!(
-        r#"SELECT (SELECT max(started_at) FROM classifier_runs) AS "last_run?: String",
-             (SELECT max(decided_at) FROM review_undos) AS "last_decision?: String""#
+    let newest = sqlx::query!(
+        r#"SELECT started_at, error_code IS 'interrupted' AS "interrupted!: bool"
+           FROM classifier_runs ORDER BY id DESC LIMIT 2"#
     )
-    .fetch_one(pool)
+    .fetch_all(pool)
     .await?;
+    let last_run = match &newest[..] {
+        [cut_short, before] if cut_short.interrupted && !before.interrupted => Some(before),
+        [cut_short] if cut_short.interrupted => None,
+        runs => runs.first(),
+    };
+    let last_decision =
+        sqlx::query_scalar!(r#"SELECT max(decided_at) AS "at: String" FROM review_undos"#)
+            .fetch_one(pool)
+            .await?;
     Ok((
-        times.last_run.map(parse_stamp).transpose()?,
-        times.last_decision.map(parse_stamp).transpose()?,
+        last_run
+            .map(|run| parse_stamp(run.started_at.clone()))
+            .transpose()?,
+        last_decision.map(parse_stamp).transpose()?,
     ))
 }
 

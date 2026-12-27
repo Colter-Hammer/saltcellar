@@ -1,8 +1,9 @@
 //! The in-process scheduler (docs/spec/foundations.md#background-jobs-agent). It runs the
-//! classifier's retrain (`crate::retrain`) and the bank syncs that start on their own (docs/spec/m2-bank-data.md#sync-runs): the daily run at
-//! `sync.time` in the household timezone, retries after a transient failure, and the catch-up a
-//! few minutes after a start that finds the last successful sync over 20 hours old. The rules
-//! are `domain::sync_schedule`'s; this module keeps what waits to run and runs it.
+//! classifier's retrain (`crate::retrain`) and the bank syncs that start on their own
+//! (docs/spec/m2-bank-data.md#sync-runs): the daily run at `sync.time` in the household timezone,
+//! retries after a transient failure, and the catch-up a few minutes after a start that finds the
+//! last successful sync over 20 hours old. The rules for syncs are `domain::sync_schedule`'s; this
+//! module keeps what waits to run and runs it.
 //!
 //! [`tick`] does whatever is due by the state's clock; the server calls it every
 //! [`TICK`], tests after moving a fake clock. A trigger that finds a sync running joins it: it

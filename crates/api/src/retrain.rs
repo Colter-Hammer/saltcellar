@@ -98,7 +98,8 @@ async fn train_and_store(state: &AppState, id: i64) -> Result<(usize, bool), Ret
         .await
         .map_err(database)?;
     let count = rows.len();
-    // Seconds of pure computing on a long history: off the threads that answer requests.
+    // Seconds of pure computing on a long history: off the threads that answer requests. It can't
+    // be cancelled, so stopping the app meanwhile waits for it, and Docker may cut it short.
     let model = tokio::task::spawn_blocking(move || {
         let examples: Vec<_> = rows.iter().map(db::LabelledRow::example).collect();
         classifier::train(&examples, SEED).map(|model| model.to_bytes())

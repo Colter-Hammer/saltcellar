@@ -28,8 +28,9 @@ pub struct Situation {
     pub slot: Timestamp,
     /// When the app started.
     pub app_started: Timestamp,
-    /// When the last retrain started, whatever its trigger and however it ended: a failed one
-    /// isn't tried again until the next night or session.
+    /// When the last retrain that counts started, whatever its trigger. A failed one counts: it
+    /// isn't tried again until the next night or session. One the app stopped in the middle of
+    /// doesn't, the first time.
     pub last_run: Option<Timestamp>,
     /// When someone last decided a transaction in Review.
     pub last_decision: Option<Timestamp>,

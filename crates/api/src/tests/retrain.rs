@@ -4,6 +4,7 @@
 use axum::http::{Request, StatusCode, header};
 use domain::Money;
 use domain::classifier::{Model, Row};
+use domain::retrain_schedule::Trigger;
 use jiff::SignedDuration;
 use serde_json::json;
 
@@ -143,6 +144,40 @@ async fn a_failure_is_recorded_and_leaves_the_old_model() {
     tick(&app).await;
     assert_eq!(runs(&app).await[2], worked("nightly", 12));
     assert_ne!(db::classifier_model(&app.pool).await.unwrap(), old);
+}
+
+#[tokio::test]
+async fn a_night_cut_short_by_a_restart_runs_after_it_but_only_once_more() {
+    async fn cut_short(app: &App) {
+        db::start_classifier_run(&app.pool, Trigger::Nightly, app.state.now())
+            .await
+            .unwrap();
+        retrain::app_started(&app.state).await.unwrap();
+    }
+    let app = started().await;
+    app.wait(mins(3));
+    cut_short(&app).await;
+    app.wait(mins(2));
+    tick(&app).await;
+    assert_eq!(runs(&app).await.len(), 1);
+    app.wait(mins(1));
+    tick(&app).await;
+    let interrupted = ("nightly".to_owned(), None, Some("interrupted".to_owned()));
+    assert_eq!(
+        runs(&app).await,
+        [interrupted.clone(), worked("nightly", 12)]
+    );
+
+    // The next night is cut short twice: it waits for the night after.
+    app.wait(SignedDuration::from_hours(24));
+    cut_short(&app).await;
+    cut_short(&app).await;
+    app.wait(mins(3));
+    tick(&app).await;
+    assert_eq!(runs(&app).await[2..], [interrupted.clone(), interrupted]);
+    app.wait(SignedDuration::from_hours(24));
+    tick(&app).await;
+    assert_eq!(runs(&app).await[4..], [worked("nightly", 12)]);
 }
 
 #[tokio::test]
