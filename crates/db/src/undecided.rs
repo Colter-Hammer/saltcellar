@@ -101,7 +101,7 @@ pub async fn decide_group(
         return Err(DecideError::NotUndecided);
     }
     for &id in &ids {
-        assign(&mut tx, id, decision).await?;
+        assign(&mut tx, id, decision, None).await?;
     }
     tx.commit().await?;
     Ok(ids.len() as u64)

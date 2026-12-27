@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM rule_suggestions WHERE EXISTS (\n           SELECT 1 FROM json_each(actions) a WHERE a.value ->> '$.set_category' = ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "b4eb40e15ecb603f5d08148f80b4df352d18be059e695a47077716c68907e8c4"
+}

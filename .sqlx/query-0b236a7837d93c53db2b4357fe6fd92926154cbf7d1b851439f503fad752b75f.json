@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT payee_id FROM transactions WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "payee_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "payee_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "0b236a7837d93c53db2b4357fe6fd92926154cbf7d1b851439f503fad752b75f"
+}

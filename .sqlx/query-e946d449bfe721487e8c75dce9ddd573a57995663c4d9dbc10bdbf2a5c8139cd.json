@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE rule_suggestions SET conditions = ?1\n               WHERE id = (SELECT min(id) FROM rule_suggestions\n                           WHERE payee_id = ?2 AND trigger = ?3 AND actions = ?4\n                             AND status = 'open')\n               RETURNING id AS \"id!: i64\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "rule_suggestions",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e946d449bfe721487e8c75dce9ddd573a57995663c4d9dbc10bdbf2a5c8139cd"
+}

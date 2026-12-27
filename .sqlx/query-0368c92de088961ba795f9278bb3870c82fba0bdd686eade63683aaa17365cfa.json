@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM categories c JOIN category_groups g ON g.id = c.group_id\n             WHERE c.id = ? AND NOT c.hidden AND NOT g.hidden) AS \"offered!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "offered!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0368c92de088961ba795f9278bb3870c82fba0bdd686eade63683aaa17365cfa"
+}

@@ -1,0 +1,333 @@
+//! Rules the app proposes (docs/spec/m3-categorization-review.md#rule-suggestions): kept in
+//! `rule_suggestions` until a person accepts or dismisses them, and never applied from there. When
+//! to propose one is `domain::rule_suggestions`'.
+//!
+//! A payee's open suggestions are worked out again whenever a person decides one of its
+//! transactions, so one that no longer holds goes, and an undone pick takes its suggestion with it.
+
+use domain::Money;
+use domain::history_vote::ReviewMode;
+use domain::rule_suggestions::{Evidence, PICKS_IN_A_ROW, Proposal, Trigger, propose};
+use domain::rules::{Action, Condition};
+use sqlx::SqliteConnection;
+
+use crate::rules::{actions_json, conditions_json, read_actions, read_conditions};
+use crate::{Error, SqlitePool};
+
+/// A proposed rule waiting for a person.
+#[derive(Debug, Clone)]
+pub struct RuleSuggestion {
+    pub id: i64,
+    /// As stored (docs/spec/schema.sql).
+    pub trigger: String,
+    pub payee_id: Option<i64>,
+    pub conditions: Vec<Condition>,
+    pub actions: Vec<Action>,
+}
+
+impl RuleSuggestion {
+    /// Whether accepting it also stops always reviewing its payee.
+    #[must_use]
+    pub fn drops_always_review(&self) -> bool {
+        self.trigger == Trigger::ConsistentReviewPick.as_str()
+    }
+}
+
+/// The suggestions waiting for a person, oldest first.
+///
+/// # Errors
+/// If the database fails or holds a rule the app can't read.
+pub async fn rule_suggestions(pool: &SqlitePool) -> Result<Vec<RuleSuggestion>, Error> {
+    sqlx::query!(
+        r#"SELECT id AS "id!: i64", trigger, payee_id, conditions, actions
+           FROM rule_suggestions WHERE status = 'open' ORDER BY id"#
+    )
+    .fetch_all(pool)
+    .await?
+    .into_iter()
+    .map(|row| {
+        Ok(RuleSuggestion {
+            id: row.id,
+            trigger: row.trigger,
+            payee_id: row.payee_id,
+            conditions: read_conditions(&row.conditions)?,
+            actions: read_actions(&row.actions)?,
+        })
+    })
+    .collect()
+}
+
+/// Turns suggestion `id` down: the same trigger doesn't propose that category for the payee again.
+/// False if it isn't waiting.
+///
+/// # Errors
+/// If the database fails or holds a rule the app can't read.
+pub async fn dismiss_rule_suggestion(pool: &SqlitePool, id: i64) -> Result<bool, Error> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let Some(dismissed) = sqlx::query!(
+        "UPDATE rule_suggestions SET status = 'dismissed' WHERE id = ? AND status = 'open'
+         RETURNING trigger, payee_id",
+        id
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    else {
+        return Ok(false);
+    };
+    // The rest of an amount split goes with its smaller side.
+    if dismissed.trigger == Trigger::AmountPattern.as_str()
+        && let Some(payee) = dismissed.payee_id
+    {
+        refresh_payee(&mut tx, payee).await?;
+    }
+    tx.commit().await?;
+    Ok(true)
+}
+
+/// Works out the suggestions for row `id`'s payee again, after a person decided the row.
+///
+/// # Errors
+/// If the database fails or holds a value the app can't read.
+pub(crate) async fn refresh(tx: &mut SqliteConnection, id: i64) -> Result<(), Error> {
+    let payee = sqlx::query_scalar!("SELECT payee_id FROM transactions WHERE id = ?", id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .flatten();
+    match payee {
+        Some(payee) => refresh_payee(tx, payee).await,
+        None => Ok(()),
+    }
+}
+
+/// Makes payee `payee`'s open suggestions the ones that hold now. One that was accepted or
+/// dismissed, or that the household has a rule for, isn't opened again.
+///
+/// # Errors
+/// If the database fails or holds a value the app can't read.
+pub(crate) async fn refresh_payee(tx: &mut SqliteConnection, payee: i64) -> Result<(), Error> {
+    let mode = sqlx::query_scalar!("SELECT review_mode FROM payees WHERE id = ?", payee)
+        .fetch_one(&mut *tx)
+        .await?;
+    let mode = crate::pipeline::review_mode(&mode)?;
+    let mut holding = Vec::new();
+    for proposal in evidence_for(tx, payee, mode).await? {
+        let actions = actions_json(&[Action::SetCategory(proposal.category)]);
+        let trigger = proposal.trigger.as_str();
+        let dismissed = has(tx, payee, trigger, &actions, "dismissed").await?;
+        if dismissed || !offered(tx, proposal.category).await? {
+            // An amount split's second half is the first's "otherwise".
+            break;
+        }
+        if has(tx, payee, trigger, &actions, "accepted").await? || has_rule(tx, &proposal).await? {
+            continue;
+        }
+        let conditions = conditions_json(&proposal.conditions);
+        // The same one keeps its id when only the boundary moved.
+        let open = sqlx::query_scalar!(
+            r#"UPDATE rule_suggestions SET conditions = ?1
+               WHERE id = (SELECT min(id) FROM rule_suggestions
+                           WHERE payee_id = ?2 AND trigger = ?3 AND actions = ?4
+                             AND status = 'open')
+               RETURNING id AS "id!: i64""#,
+            conditions,
+            payee,
+            trigger,
+            actions
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        holding.push(match open {
+            Some(id) => id,
+            None => {
+                sqlx::query_scalar!(
+                    r#"INSERT INTO rule_suggestions (trigger, payee_id, conditions, actions)
+                       VALUES (?, ?, ?, ?) RETURNING id AS "id!: i64""#,
+                    trigger,
+                    payee,
+                    conditions,
+                    actions
+                )
+                .fetch_one(&mut *tx)
+                .await?
+            }
+        });
+    }
+    let holding = serde_json::Value::from(holding).to_string();
+    sqlx::query!(
+        "DELETE FROM rule_suggestions
+         WHERE payee_id = ? AND status = 'open'
+           AND trigger IN ('repeated_correction', 'amount_pattern', 'consistent_review_pick')
+           AND id NOT IN (SELECT value FROM json_each(?))",
+        payee,
+        holding
+    )
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
+}
+
+/// Payee `payee`'s review setting was saved: its suggestions that the setting makes pointless go.
+/// Setting it to always review never proposes to stop at once.
+///
+/// # Errors
+/// If the database fails.
+pub(crate) async fn mode_changed(tx: &mut SqliteConnection, payee: i64) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "DELETE FROM rule_suggestions
+         WHERE payee_id = ?1 AND status = 'open'
+           AND CASE (SELECT review_mode FROM payees WHERE id = ?1)
+                 WHEN 'always' THEN trigger IN ('repeated_correction', 'amount_pattern')
+                 ELSE trigger = 'consistent_review_pick' END",
+        payee
+    )
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
+/// What to propose for payee `payee` from its transactions as they are now.
+async fn evidence_for(
+    tx: &mut SqliteConnection,
+    payee: i64,
+    mode: ReviewMode,
+) -> Result<Vec<Proposal>, Error> {
+    // A pick in Review corrects the app when it isn't the first suggestion.
+    let corrections = sqlx::query_scalar!(
+        r#"SELECT f.final_category_id AS "category!: i64"
+           FROM categorization_feedback f
+           JOIN transactions t ON t.id = f.transaction_id AND t.category_id = f.final_category_id
+           WHERE t.payee_id = ?
+             AND (f.previous_category_id IS NOT NULL OR f.top_suggestion_id <> f.final_category_id)
+           GROUP BY f.transaction_id
+           ORDER BY max(f.id)"#,
+        payee
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    let in_a_row = i64::try_from(PICKS_IN_A_ROW).unwrap_or(i64::MAX);
+    let picks = sqlx::query_scalar!(
+        "SELECT t.category_id FROM transactions t
+         JOIN categorization_feedback f ON f.transaction_id = t.id
+         WHERE t.payee_id = ?
+         GROUP BY t.id
+         ORDER BY max(f.id) DESC LIMIT ?",
+        payee,
+        in_a_row
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    let rows: Vec<(Money, Option<i64>)> = sqlx::query!(
+        "SELECT amount_minor, category_id FROM transactions t
+         WHERE payee_id = ?
+           AND (category_id IS NOT NULL
+                OR EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id))",
+        payee
+    )
+    .fetch_all(&mut *tx)
+    .await?
+    .into_iter()
+    .map(|row| (Money::from_minor(row.amount_minor), row.category_id))
+    .collect();
+    Ok(propose(&Evidence {
+        payee,
+        mode,
+        corrections: &corrections,
+        picks: &picks,
+        rows: &rows,
+    }))
+}
+
+/// Whether the payee has a suggestion from the trigger, with those actions, in that status.
+async fn has(
+    tx: &mut SqliteConnection,
+    payee: i64,
+    trigger: &str,
+    actions: &str,
+    status: &str,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM rule_suggestions
+             WHERE payee_id = ? AND trigger = ? AND actions = ? AND status = ?) AS "has!: bool""#,
+        payee,
+        trigger,
+        actions,
+        status
+    )
+    .fetch_one(tx)
+    .await
+}
+
+/// Whether a rule may put rows in the category: a hidden one is never applied.
+async fn offered(tx: &mut SqliteConnection, category: i64) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM categories c JOIN category_groups g ON g.id = c.group_id
+             WHERE c.id = ? AND NOT c.hidden AND NOT g.hidden) AS "offered!: bool""#,
+        category
+    )
+    .fetch_one(tx)
+    .await
+}
+
+/// Whether the household has a rule like the proposal, on or off: the same category for the same
+/// payee, on the same kinds of condition.
+async fn has_rule(tx: &mut SqliteConnection, proposal: &Proposal) -> Result<bool, Error> {
+    let kinds = proposal.conditions.iter().map(std::mem::discriminant);
+    let kinds: Vec<_> = kinds.collect();
+    let payee = proposal.conditions.iter().find_map(payee_of);
+    Ok(crate::rules::all(tx).await?.iter().any(|rule| {
+        rule.actions
+            .contains(&Action::SetCategory(proposal.category))
+            && rule.conditions.iter().find_map(payee_of) == payee
+            && rule.conditions.len() == kinds.len()
+            && rule
+                .conditions
+                .iter()
+                .all(|condition| kinds.contains(&std::mem::discriminant(condition)))
+    }))
+}
+
+fn payee_of(condition: &Condition) -> Option<i64> {
+    match condition {
+        Condition::PayeeIs(payee) => Some(*payee),
+        _ => None,
+    }
+}
+
+/// Payee `from` is being merged into `into`: its suggestions become the other's, dismissed ones
+/// included. Its transactions and rules have moved already.
+///
+/// # Errors
+/// If the database fails or holds a rule the app can't read.
+pub(crate) async fn repoint_payee(
+    tx: &mut SqliteConnection,
+    from: i64,
+    into: i64,
+) -> Result<(), Error> {
+    let moving = sqlx::query!(
+        r#"SELECT id AS "id!: i64", conditions, actions FROM rule_suggestions WHERE payee_id = ?"#,
+        from
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    for suggestion in moving {
+        let mut conditions = read_conditions(&suggestion.conditions)?;
+        let mut actions = read_actions(&suggestion.actions)?;
+        crate::rules::rename(&mut conditions, &mut actions, from, into);
+        let conditions = conditions_json(&conditions);
+        let actions = actions_json(&actions);
+        sqlx::query!(
+            "UPDATE rule_suggestions SET payee_id = ?, conditions = ?, actions = ? WHERE id = ?",
+            into,
+            conditions,
+            actions,
+            suggestion.id
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+    refresh_payee(tx, into).await
+}
+
+#[cfg(test)]
+#[path = "rule_suggestions_tests.rs"]
+mod tests;

@@ -21,6 +21,7 @@ mod profile;
 mod reset;
 mod review;
 mod review_undo;
+mod rule_suggestions;
 mod rules;
 mod sync;
 mod sync_flags;
@@ -94,6 +95,7 @@ pub use profile::{
 pub use reset::{UseReset, issue_password_reset, password_reset, use_password_reset};
 pub use review::{ReviewItem, ReviewPage, Suggestion, review_count, review_inbox};
 pub use review_undo::{ReviewUndoError, undo_review};
+pub use rule_suggestions::{RuleSuggestion, dismiss_rule_suggestion, rule_suggestions};
 pub use rules::{
     NewRule, RuleError, StoredRule, create_rule, delete_rule, rules, set_rule_enabled, update_rule,
 };
@@ -284,6 +286,7 @@ mod tests {
                 "payees",
                 "rejected_transfers",
                 "review_undos",
+                "rule_suggestions",
                 "rules",
                 "sessions",
                 "settings",

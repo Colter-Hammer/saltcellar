@@ -319,6 +319,14 @@ pub async fn delete_category(pool: &SqlitePool, id: i64) -> Result<(), CategoryE
     )
     .execute(&mut *tx)
     .await?;
+    // Nor does a suggested rule: it goes with the category *(agent)*.
+    sqlx::query!(
+        "DELETE FROM rule_suggestions WHERE EXISTS (
+           SELECT 1 FROM json_each(actions) a WHERE a.value ->> '$.set_category' = ?)",
+        id
+    )
+    .execute(&mut *tx)
+    .await?;
     let deleted = sqlx::query!("DELETE FROM categories WHERE id = ?", id)
         .execute(&mut *tx)
         .await?;

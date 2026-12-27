@@ -476,10 +476,11 @@ pub async fn set_splits(
             display_name: author.display_name,
             at: author.at,
         };
-        assign(&mut tx, id, &decision).await?;
+        assign(&mut tx, id, &decision, None).await?;
     } else {
         write_lines(&mut tx, id, lines, author).await?;
     }
+    crate::rule_suggestions::refresh(&mut tx, id).await?;
     tx.commit().await?;
     Ok(())
 }

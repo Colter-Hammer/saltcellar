@@ -78,6 +78,15 @@ pub(crate) async fn enabled(tx: &mut SqliteConnection) -> Result<RuleSet, Error>
     ))
 }
 
+/// Every rule, disabled ones included, oldest first.
+///
+/// # Errors
+/// If the database fails or holds a rule the app can't read.
+pub(crate) async fn all(tx: &mut SqliteConnection) -> Result<Vec<Rule>, Error> {
+    let stored = load(tx, false).await?;
+    Ok(stored.into_iter().map(|stored| stored.rule).collect())
+}
+
 async fn load(tx: &mut SqliteConnection, enabled_only: bool) -> Result<Vec<StoredRule>, Error> {
     sqlx::query!(
         r#"SELECT id AS "id!: i64", name, priority, enabled AS "enabled!: bool", conditions, actions
@@ -93,8 +102,8 @@ async fn load(tx: &mut SqliteConnection, enabled_only: bool) -> Result<Vec<Store
                 id: row.id,
                 name: row.name,
                 priority: row.priority,
-                conditions: read(&row.conditions, "a rule's conditions", condition)?,
-                actions: read(&row.actions, "a rule's actions", action)?,
+                conditions: read_conditions(&row.conditions)?,
+                actions: read_actions(&row.actions)?,
             },
             enabled: row.enabled,
         })
@@ -190,24 +199,7 @@ pub(crate) async fn repoint_payee(
     into: i64,
 ) -> Result<(), Error> {
     for StoredRule { mut rule, .. } in load(tx, false).await? {
-        let mut names_it = false;
-        for condition in &mut rule.conditions {
-            if let Condition::PayeeIs(payee) = condition
-                && *payee == from
-            {
-                *payee = into;
-                names_it = true;
-            }
-        }
-        for action in &mut rule.actions {
-            if let Action::RenamePayee(payee) = action
-                && *payee == from
-            {
-                *payee = into;
-                names_it = true;
-            }
-        }
-        if !names_it {
+        if !rename(&mut rule.conditions, &mut rule.actions, from, into) {
             continue;
         }
         let conditions = conditions_json(&rule.conditions);
@@ -222,6 +214,33 @@ pub(crate) async fn repoint_payee(
         .await?;
     }
     Ok(())
+}
+
+/// Makes what names payee `from` name `into`; false if nothing does.
+pub(crate) fn rename(
+    conditions: &mut [Condition],
+    actions: &mut [Action],
+    from: i64,
+    into: i64,
+) -> bool {
+    let mut names_it = false;
+    for condition in conditions {
+        if let Condition::PayeeIs(payee) = condition
+            && *payee == from
+        {
+            *payee = into;
+            names_it = true;
+        }
+    }
+    for action in actions {
+        if let Action::RenamePayee(payee) = action
+            && *payee == from
+        {
+            *payee = into;
+            names_it = true;
+        }
+    }
+    names_it
 }
 
 /// Whether everything the rule names exists.
@@ -266,7 +285,7 @@ async fn exists(tx: &mut SqliteConnection, what: &str, id: i64) -> Result<bool, 
     .await
 }
 
-fn conditions_json(conditions: &[Condition]) -> String {
+pub(crate) fn conditions_json(conditions: &[Condition]) -> String {
     let stored: Vec<Value> = conditions
         .iter()
         .map(|condition| {
@@ -296,7 +315,7 @@ fn conditions_json(conditions: &[Condition]) -> String {
     Value::from(stored).to_string()
 }
 
-fn actions_json(actions: &[Action]) -> String {
+pub(crate) fn actions_json(actions: &[Action]) -> String {
     let stored: Vec<Value> = actions
         .iter()
         .map(|action| match action {
@@ -308,6 +327,16 @@ fn actions_json(actions: &[Action]) -> String {
         })
         .collect();
     Value::from(stored).to_string()
+}
+
+/// Conditions as [`conditions_json`] stored them.
+pub(crate) fn read_conditions(text: &str) -> Result<Vec<Condition>, Error> {
+    read(text, "a rule's conditions", condition)
+}
+
+/// Actions as [`actions_json`] stored them.
+pub(crate) fn read_actions(text: &str) -> Result<Vec<Action>, Error> {
+    read(text, "a rule's actions", action)
 }
 
 /// The stored JSON array `text`, each element read by `one`.

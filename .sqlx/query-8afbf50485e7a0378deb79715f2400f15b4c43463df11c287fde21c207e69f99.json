@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE rule_suggestions SET status = 'dismissed' WHERE id = ? AND status = 'open'\n         RETURNING trigger, payee_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "trigger",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rule_suggestions",
+            "name": "trigger"
+          }
+        }
+      },
+      {
+        "name": "payee_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "rule_suggestions",
+            "name": "payee_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "8afbf50485e7a0378deb79715f2400f15b4c43463df11c287fde21c207e69f99"
+}

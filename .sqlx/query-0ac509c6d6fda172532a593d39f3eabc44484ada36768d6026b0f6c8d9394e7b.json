@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: i64\", trigger, payee_id, conditions, actions\n           FROM rule_suggestions WHERE status = 'open' ORDER BY id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "rule_suggestions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "trigger",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rule_suggestions",
+            "name": "trigger"
+          }
+        }
+      },
+      {
+        "name": "payee_id",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "rule_suggestions",
+            "name": "payee_id"
+          }
+        }
+      },
+      {
+        "name": "conditions",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rule_suggestions",
+            "name": "conditions"
+          }
+        }
+      },
+      {
+        "name": "actions",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rule_suggestions",
+            "name": "actions"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "0ac509c6d6fda172532a593d39f3eabc44484ada36768d6026b0f6c8d9394e7b"
+}

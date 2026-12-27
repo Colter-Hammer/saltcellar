@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM rule_suggestions\n             WHERE payee_id = ? AND trigger = ? AND actions = ? AND status = ?) AS \"has!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "has!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3a522592de3102ce0560ac1b3d88b0c30cff16ec2a6f9b18ca7d0817b6fcd9a0"
+}

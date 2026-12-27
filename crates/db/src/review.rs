@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 use domain::history_vote::{ReviewMode, Tally};
 use domain::transactions::Cursor;
+use sqlx::SqliteConnection;
 
 use crate::transactions::{Filter, TransactionRow, rows};
 use crate::{Error, SqlitePool};
@@ -102,7 +103,7 @@ pub async fn review_inbox(
                 if let Some(known) = by_payee.get(&payee) {
                     known.clone()
                 } else {
-                    let found = suggestions(pool, payee, waiting.id).await?;
+                    let found = suggestions(&mut *pool.acquire().await?, payee, waiting.id).await?;
                     by_payee.insert(payee, found.clone());
                     found
                 }
@@ -126,10 +127,27 @@ pub async fn review_inbox(
     Ok(ReviewPage { items, next })
 }
 
+/// The first suggestion Review has for row `id` now; `None` if it isn't waiting there or has none.
+pub(crate) async fn top_suggestion(
+    tx: &mut SqliteConnection,
+    id: i64,
+) -> Result<Option<i64>, Error> {
+    let payee = sqlx::query_scalar!("SELECT payee_id FROM v_review_inbox WHERE id = ?", id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .flatten();
+    let Some(payee) = payee else { return Ok(None) };
+    let suggestions = suggestions(tx, payee, id).await?;
+    Ok(suggestions.first().map(|first| first.category_id))
+}
+
 /// The payee's history picks for row `id`, over its other rows as they are now.
-async fn suggestions(pool: &SqlitePool, payee: i64, id: i64) -> Result<Vec<Suggestion>, Error> {
-    let mut conn = pool.acquire().await?;
-    let tally = Tally::of(&crate::pipeline::past(&mut conn, payee, id).await?);
+async fn suggestions(
+    conn: &mut SqliteConnection,
+    payee: i64,
+    id: i64,
+) -> Result<Vec<Suggestion>, Error> {
+    let tally = Tally::of(&crate::pipeline::past(conn, payee, id).await?);
     let of = tally.votes();
     let mut suggestions = Vec::new();
     for count in &tally.ranked {

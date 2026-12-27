@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE rule_suggestions SET payee_id = ?, conditions = ?, actions = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "8fa6af72eee5eeca1dd0e2926deac9b34ef011d18ee2ce948e477e109522264f"
+}
