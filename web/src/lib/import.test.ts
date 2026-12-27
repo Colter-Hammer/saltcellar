@@ -7,6 +7,7 @@ import {
   commitRequest,
   describeDone,
   describePreview,
+  describeSlips,
   fromSameAsValue,
   sameAsValue,
   describeUpload,
@@ -402,6 +403,14 @@ describe('the commit', () => {
       '0 linked transfers',
     ])
     expect(describeDone({ ...done, matched: 4 }, 'en-US')[1]).toBe('4 rows already here')
+  })
+
+  it('says how many likely slips the re-check found, if any', () => {
+    const slips = (likely_slips: number, slip_payees: number) =>
+      describeSlips({ likely_slips, slip_payees }, 'en-US')
+    expect(slips(0, 0)).toBeNull()
+    expect(slips(1, 1)).toBe('1 likely slip across 1 payee')
+    expect(slips(1234, 56)).toBe('1,234 likely slips across 56 payees')
   })
 })
 

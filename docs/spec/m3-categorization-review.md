@@ -254,7 +254,7 @@ Proposes fixes for past categories that disagree with a payee's strong majority.
 - After a decision the focus goes to the row or card that took its place, and presses are ignored for 0.4 seconds, as what's under the finger has moved.
 - **History** opens `/transactions?payee={id}&likely_slips=true`: the payee's transactions, each flagged one with a bar and a "Likely slip" badge. The payee is a new filter there (`payee` in the API), shown as a chip to remove; it isn't offered as a list to pick from.
 
-**Import Done step** gains the re-check result: "N likely slips across M payees" with **Review fixes** / **Later**.
+**Import Done step** gains the re-check result: "N likely slips across M payees" with **Review fixes** / **Later**. *(agent)* The counts are over the whole history, not only the import. With none, the line isn't shown. **Review fixes** opens the screen; **Later** puts the two buttons away and the line adds "Re-check history has them when you're ready."
 
 ## Accuracy
 
