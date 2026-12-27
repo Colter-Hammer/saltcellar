@@ -204,6 +204,7 @@ pub async fn delete_manual_transaction(
     // one isn't any more.
     crate::synced_rows::remove(&mut tx, id).await?;
     pair_up(&mut tx, &[], now).await?;
+    crate::rule_suggestions::recheck(&mut tx).await?;
     tx.commit().await?;
     Ok(())
 }

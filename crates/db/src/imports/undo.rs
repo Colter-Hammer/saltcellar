@@ -208,6 +208,7 @@ pub async fn undo_import(
     .await?;
     // The legs left over from pairs with its rows.
     crate::pipeline::run(&mut tx, today).await?;
+    crate::rule_suggestions::recheck(&mut tx).await?;
     tx.commit().await?;
     Ok(Undone {
         rows_deleted,

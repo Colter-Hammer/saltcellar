@@ -3,8 +3,9 @@ use domain::categories::Name;
 use super::*;
 use crate::tests::migrated;
 use crate::{
-    Decision, NewRule, create_rule, delete_category, merge_payees, set_category, set_review_mode,
-    undo_review,
+    Decision, NewRule, create_rule, delete_bank_row, delete_category, delete_manual_transaction,
+    edit_transaction, merge_payees, set_category, set_review_mode, undo_import, undo_review,
+    update_category, update_group,
 };
 
 const COFFEE: i64 = 1;
@@ -403,4 +404,99 @@ async fn merging_payees_moves_what_was_suggested_and_dismissed() {
     merge_payees(&pool, 3, STATION).await.unwrap();
     correct(&pool, STATION, GAS, COFFEE).await;
     assert_eq!(open(&pool).await, []);
+}
+
+#[tokio::test]
+async fn another_category_is_suggested_when_the_last_one_was_dismissed() {
+    let (_dir, pool) = ledger().await;
+    correct(&pool, STATION, GAS, FOOD).await;
+    correct(&pool, STATION, GAS, FOOD).await;
+    dismiss_first(&pool).await;
+    correct(&pool, STATION, GAS, COFFEE).await;
+    correct(&pool, STATION, GAS, COFFEE).await;
+    correct(&pool, STATION, GAS, FOOD).await;
+    let coffee = whole_payee("repeated_correction", STATION, COFFEE);
+    assert_eq!(open(&pool).await, [coffee]);
+    // Once that one is accepted, the payee has its rule.
+    exec(
+        &pool,
+        "UPDATE rule_suggestions SET status = 'accepted' WHERE status = 'open'",
+    )
+    .await;
+    correct(&pool, STATION, COFFEE, GAS).await;
+    assert_eq!(open(&pool).await, []);
+}
+
+#[tokio::test]
+async fn an_always_review_payee_with_the_rule_already_is_still_suggested_to_stop() {
+    let (_dir, pool) = ledger().await;
+    let rule = NewRule {
+        name: &Name::new("Club").unwrap(),
+        conditions: &[Condition::PayeeIs(CLUB)],
+        actions: &[Action::SetCategory(GAS)],
+    };
+    create_rule(&pool, rule, 1).await.unwrap();
+    for _ in 0..5 {
+        review(&pool, CLUB, GAS).await;
+    }
+    let gas = whole_payee("consistent_review_pick", CLUB, GAS);
+    assert_eq!(open(&pool).await, [gas]);
+}
+
+#[tokio::test]
+async fn a_suggestion_goes_with_what_it_was_based_on() {
+    async fn suggested() -> (tempfile::TempDir, SqlitePool, i64) {
+        let (dir, pool) = ledger().await;
+        correct(&pool, STATION, GAS, COFFEE).await;
+        let id = correct(&pool, STATION, GAS, COFFEE).await;
+        assert_eq!(open(&pool).await.len(), 1);
+        (dir, pool, id)
+    }
+    let now = "2026-03-02T12:00:00Z".parse().unwrap();
+
+    let (_dir, pool, id) = suggested().await;
+    exec(&pool, "UPDATE transactions SET external_id = 'x' || id").await;
+    delete_bank_row(&pool, id, 1, now).await.unwrap();
+    assert_eq!(open(&pool).await, [], "a bank row deleted");
+
+    let (_dir, pool, id) = suggested().await;
+    exec(&pool, "UPDATE transactions SET source = 'manual'").await;
+    delete_manual_transaction(&pool, id, now).await.unwrap();
+    assert_eq!(open(&pool).await, [], "a manual row deleted");
+
+    let (_dir, pool, _) = suggested().await;
+    exec(
+        &pool,
+        "INSERT INTO import_batches (id, format, file_name, added, matched, skipped, imported_by)
+           VALUES (1, 'actual', 'fake.zip', 2, 0, 0, 1);
+         INSERT INTO import_batch_rows (batch_id, transaction_id, outcome, import_ref)
+           SELECT 1, id, 'inserted', id FROM transactions;",
+    )
+    .await;
+    // One the import didn't bring, so the payee stays.
+    row(&pool, STATION, -500, Some(GAS)).await;
+    undo_import(&pool, 1, true, now).await.unwrap();
+    assert_eq!(open(&pool).await, [], "an import undone");
+
+    let (_dir, pool, id) = suggested().await;
+    let details = domain::manual::Details {
+        payee: Some("Demo Club".to_owned()),
+        memo: None,
+        tags: None,
+        excluded: None,
+    };
+    edit_transaction(&pool, id, &details, 1, now).await.unwrap();
+    assert_eq!(open(&pool).await, [], "another payee");
+
+    let (_dir, pool, _) = suggested().await;
+    update_category(&pool, COFFEE, None, Some(true))
+        .await
+        .unwrap();
+    assert_eq!(open(&pool).await, [], "the category hidden");
+
+    let (_dir, pool, _) = suggested().await;
+    update_group(&pool, 1, None, None, Some(true))
+        .await
+        .unwrap();
+    assert_eq!(open(&pool).await, [], "its group hidden");
 }

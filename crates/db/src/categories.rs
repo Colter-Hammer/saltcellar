@@ -193,6 +193,7 @@ pub async fn update_group(
 ) -> Result<(), CategoryError> {
     let name = name.map(Name::as_str);
     let icon = icon.map(Icon::as_str);
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let updated = sqlx::query!(
         "UPDATE category_groups
          SET name = coalesce(?, name), icon = coalesce(?, icon), hidden = coalesce(?, hidden)
@@ -202,9 +203,12 @@ pub async fn update_group(
         hidden,
         id
     )
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
-    found(updated.rows_affected())
+    found(updated.rows_affected())?;
+    crate::rule_suggestions::recheck(&mut tx).await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 /// Deletes an empty group.
@@ -277,15 +281,19 @@ pub async fn update_category(
     hidden: Option<bool>,
 ) -> Result<(), CategoryError> {
     let name = name.map(Name::as_str);
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let updated = sqlx::query!(
         "UPDATE categories SET name = coalesce(?, name), hidden = coalesce(?, hidden) WHERE id = ?",
         name,
         hidden,
         id
     )
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
-    found(updated.rows_affected())
+    found(updated.rows_affected())?;
+    crate::rule_suggestions::recheck(&mut tx).await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 /// Deletes a category. One that transactions, split lines or rules (disabled ones too) use is refused

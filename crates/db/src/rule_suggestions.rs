@@ -99,6 +99,24 @@ pub(crate) async fn refresh(tx: &mut SqliteConnection, id: i64) -> Result<(), Er
     }
 }
 
+/// Works out the suggestions again for every payee that has one open, after transactions went or
+/// changed payee, or a category was hidden: one that no longer holds goes.
+///
+/// # Errors
+/// If the database fails or holds a value the app can't read.
+pub(crate) async fn recheck(tx: &mut SqliteConnection) -> Result<(), Error> {
+    let payees = sqlx::query_scalar!(
+        r#"SELECT DISTINCT payee_id AS "payee!: i64" FROM rule_suggestions
+           WHERE status = 'open' AND payee_id IS NOT NULL"#
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    for payee in payees {
+        refresh_payee(tx, payee).await?;
+    }
+    Ok(())
+}
+
 /// Makes payee `payee`'s open suggestions the ones that hold now. One that was accepted or
 /// dismissed, or that the household has a rule for, isn't opened again.
 ///
@@ -113,13 +131,26 @@ pub(crate) async fn refresh_payee(tx: &mut SqliteConnection, payee: i64) -> Resu
     for proposal in evidence_for(tx, payee, mode).await? {
         let actions = actions_json(&[Action::SetCategory(proposal.category)]);
         let trigger = proposal.trigger.as_str();
+        // Both halves of an amount split are offered, the second only as the first's "otherwise".
+        // Of repeated corrections' categories, one: the first not turned down.
+        let split = proposal.trigger == Trigger::AmountPattern;
         let dismissed = has(tx, payee, trigger, &actions, "dismissed").await?;
         if dismissed || !offered(tx, proposal.category).await? {
-            // An amount split's second half is the first's "otherwise".
-            break;
-        }
-        if has(tx, payee, trigger, &actions, "accepted").await? || has_rule(tx, &proposal).await? {
+            if split {
+                break;
+            }
             continue;
+        }
+        // An always-review payee's rule does nothing until it stops being one, so having the rule
+        // doesn't settle that suggestion.
+        let settled = has(tx, payee, trigger, &actions, "accepted").await?
+            || (proposal.trigger != Trigger::ConsistentReviewPick
+                && has_rule(tx, &proposal).await?);
+        if settled {
+            if split {
+                continue;
+            }
+            break;
         }
         let conditions = conditions_json(&proposal.conditions);
         // The same one keeps its id when only the boundary moved.
@@ -151,6 +182,9 @@ pub(crate) async fn refresh_payee(tx: &mut SqliteConnection, payee: i64) -> Resu
                 .await?
             }
         });
+        if !split {
+            break;
+        }
     }
     let holding = serde_json::Value::from(holding).to_string();
     sqlx::query!(

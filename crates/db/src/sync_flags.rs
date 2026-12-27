@@ -134,6 +134,7 @@ pub async fn resolve_sync_flag(
             crate::pipeline::run(&mut tx, today).await?;
         }
     }
+    crate::rule_suggestions::recheck(&mut tx).await?;
     tx.commit().await?;
     Ok(id)
 }

@@ -62,9 +62,11 @@ pub struct Evidence<'a> {
     pub rows: &'a [(Money, Option<i64>)],
 }
 
-/// The rules to propose for a payee: none, one, or an amount split's two, the narrower first. The
-/// second of those is the first's "otherwise", so it makes no sense without it. A clean split
-/// goes before a repeated correction *(agent)*: one category for the whole payee would undo it.
+/// The rules to propose for a payee, all from one trigger. An amount split gives two, the narrower
+/// first; the second is its "otherwise", so it makes no sense without it. Repeated corrections give
+/// one for each category, of which only one is to be offered: the first the household hasn't
+/// dismissed. A clean split goes before repeated corrections *(agent)*: one category for the whole
+/// payee would undo it.
 #[must_use]
 pub fn propose(evidence: &Evidence<'_>) -> Vec<Proposal> {
     let whole_payee = |trigger, category| Proposal {
@@ -84,18 +86,21 @@ pub fn propose(evidence: &Evidence<'_>) -> Vec<Proposal> {
         return vec![narrow, whole_payee(Trigger::AmountPattern, split.larger)];
     }
     repeated(evidence.corrections)
-        .map(|category| whole_payee(Trigger::RepeatedCorrection, category))
         .into_iter()
+        .map(|category| whole_payee(Trigger::RepeatedCorrection, category))
         .collect()
 }
 
-/// The category corrected to often enough; of several, the one corrected to last *(agent)*.
-fn repeated(corrections: &[i64]) -> Option<i64> {
-    let often = |category: &i64| {
+/// The categories corrected to often enough, the one corrected to last first *(agent)*.
+fn repeated(corrections: &[i64]) -> Vec<i64> {
+    let mut often = Vec::new();
+    for category in corrections.iter().rev() {
         let times = corrections.iter().filter(|c| *c == category).count();
-        times >= CORRECTIONS
-    };
-    corrections.iter().rev().copied().find(often)
+        if times >= CORRECTIONS && !often.contains(category) {
+            often.push(*category);
+        }
+    }
+    often
 }
 
 /// The category of the newest picks, if enough of them in a row have the same one.
@@ -241,7 +246,12 @@ mod tests {
         assert_eq!(after(&[GAS, COFFEE]), []);
         assert_eq!(after(&[GAS, COFFEE, GAS]), gas);
         assert_eq!(after(&[GAS, GAS, COFFEE]), gas);
-        assert_eq!(after(&[COFFEE, COFFEE, GAS, GAS]), gas, "the newer one");
+        let coffee = whole_payee(Trigger::RepeatedCorrection, COFFEE);
+        assert_eq!(
+            after(&[COFFEE, COFFEE, GAS, GAS]),
+            [gas[0].clone(), coffee],
+            "the newer first"
+        );
     }
 
     #[test]

@@ -195,6 +195,7 @@ async fn apply(
     if run.is_some() {
         move_opening_back(&mut tx, account_id).await?;
     }
+    crate::rule_suggestions::recheck(&mut tx).await?;
 
     tx.commit().await?;
     Ok(applied)
@@ -502,6 +503,7 @@ pub async fn delete_bank_row(
     remove(&mut tx, id).await?;
     let today = crate::pipeline::today(&mut tx, now).await?;
     crate::pipeline::run(&mut tx, today).await?;
+    crate::rule_suggestions::recheck(&mut tx).await?;
     tx.commit().await?;
     Ok(())
 }

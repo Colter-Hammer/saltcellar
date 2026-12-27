@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT payee_id AS \"payee!: i64\" FROM rule_suggestions\n           WHERE status = 'open' AND payee_id IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "payee!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "rule_suggestions",
+            "name": "payee_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "d54d813b370ae32454654c9c5adc092ad7bcf386b22c67ef08afaa14f9618adc"
+}
