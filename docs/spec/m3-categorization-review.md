@@ -84,6 +84,12 @@ A **rule** is user-approved: when a transaction matches **all** its conditions, 
 - *(agent)* `GET /api/v1/rules` lists them in the order they're tried; `POST /api/v1/rules`, `PUT` and `DELETE /api/v1/rules/{id}` and `PUT /api/v1/rules/{id}/enabled` change them. A new rule is enabled. Names are at most 64 characters and needn't be unique; at most 20 conditions and 20 actions; a condition's text is 1 to 200 characters. `priority` isn't offered: every rule has the default.
 - Rules are **never created by the app on its own**. It suggests them (below).
 - A new or edited rule offers **Apply to N past transactions?**, touching only uncategorized and auto-applied rows.
+- *(agent)* Applying to past transactions:
+  - **Which:** the uncategorized and auto-applied rows the rule is the first enabled one to match, quiet ones and tracking accounts' included. N counts only the ones it would change, so asking again after applying finds none. Nothing is asked when N is 0, or while the rule is off.
+  - **Left out:** rows a person or Actual's mapping categorized, split rows, transfer legs and candidates, rows Actual left undecided or marked Transfer, always-review payees' rows, and rows the pipeline has yet to take (new, or waiting for a transfer partner). A rule whose category is hidden applies to none.
+  - **What it does** is what it does to a new row, with one difference: a rule that only renames or tags leaves the category a row has. An uncategorized row it renames gets the new payee's history vote. A row sent to Review loses its category and isn't quiet any more.
+  - **Transfers:** a row in a pair a person rejected isn't made one again. The other side a new transfer takes isn't in N.
+  - It doesn't count as an edit of the row, records no feedback and can't be undone. `GET /api/v1/rules/{id}/past` counts and `POST` to the same path applies, each resolving to `transactions`; the message afterwards gives the number it changed, which can differ when a sync ran in between.
 
 ### 5. Payee history vote
 
@@ -195,6 +201,7 @@ The page is at `/settings/rules`; the search matches any part of a payee's name,
 
 - Rules show in the order they're tried, each in words: "If payee is Corner Market and amount is from −$20.00 to −$5.00", "Then set category to Groceries, add tag #weekly". A category's group is added when another group has one of the same name.
 - **Enabled** saves as soon as it's picked, and goes back if it couldn't be saved. **Delete** asks first, since it can't be undone.
+- **New rule** and **Edit** open a form above the list: a name, conditions and actions, each a kind and its value, with **Add** and **Remove**. Amounts are typed without a sign after **Money out** or **Money in**; a minus makes one go the other way, for a range across zero. A tag must exist already. The payee is one of the household's, found by typing part of its name.
 - Until there are any, the suggested rules say "No suggestions yet." and the rules "No rules yet."
 
 **Merging and aliases** *(agent)*:

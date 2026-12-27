@@ -20,6 +20,10 @@ use sqlx::SqliteConnection;
 
 use crate::{Error, SqlitePool, stamp};
 
+mod apply_past;
+
+pub use apply_past::{apply_rule_to_past, count_past_matches};
+
 /// One step after normalizing, which may decide the row.
 #[derive(Debug, Clone, Copy)]
 enum Step {
@@ -64,6 +68,20 @@ struct NewRow {
     bank_category: Option<String>,
     /// False once a person said it isn't a transfer.
     may_transfer: bool,
+}
+
+impl NewRow {
+    /// What rules can look at.
+    fn facts(&self) -> Facts<'_> {
+        Facts {
+            payee: self.payee.map(|(id, _)| id),
+            account: self.account_id,
+            amount: self.amount,
+            raw_description: &self.raw_description,
+            bank_category: self.bank_category.as_deref(),
+            may_transfer: self.may_transfer,
+        }
+    }
 }
 
 impl Step {
@@ -334,15 +352,7 @@ async fn apply_rule(
     row: &mut NewRow,
     rules: &RuleSet,
 ) -> Result<Flow, Error> {
-    let facts = Facts {
-        payee: row.payee.map(|(id, _)| id),
-        account: row.account_id,
-        amount: row.amount,
-        raw_description: &row.raw_description,
-        bank_category: row.bank_category.as_deref(),
-        may_transfer: row.may_transfer,
-    };
-    let Some(rule) = rules.first_match(&facts) else {
+    let Some(rule) = rules.first_match(&row.facts()) else {
         return Ok(ControlFlow::Continue(None));
     };
     let reason = format!("rule: {}", rule.name);

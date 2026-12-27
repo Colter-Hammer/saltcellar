@@ -24,6 +24,7 @@ pub fn routes() -> Router<AppState> {
         .route("/rules", get(list).post(create))
         .route("/rules/{id}", put(update).delete(delete))
         .route("/rules/{id}/enabled", put(set_enabled))
+        .route("/rules/{id}/past", get(count_past).post(apply_to_past))
 }
 
 /// One thing a transaction must be. Amounts are signed: money out is negative. Text ignores case.
@@ -398,4 +399,57 @@ pub async fn delete(State(state): State<AppState>, Id(id): Id) -> Result<StatusC
         return Err(no_such_rule());
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// How many past transactions a rule changes.
+#[derive(Serialize, ToSchema)]
+pub struct PastTransactions {
+    transactions: u64,
+}
+
+/// `GET /api/v1/rules/{id}/past`: how many past transactions applying the rule would change. Only
+/// uncategorized and auto-categorized ones that no rule tried earlier matches; none for a disabled
+/// rule.
+#[utoipa::path(
+    get,
+    path = "/api/v1/rules/{id}/past",
+    operation_id = "countPastTransactions",
+    params(("id" = i64, Path, description = "The rule.")),
+    responses(
+        (status = 200, description = "How many it would change.", body = PastTransactions),
+        (status = 401, description = "`login_required`: no live session.", body = ErrorEnvelope),
+        (status = 404, description = "`not_found`: no such rule.", body = ErrorEnvelope),
+    ),
+)]
+pub async fn count_past(
+    State(state): State<AppState>,
+    Id(id): Id,
+) -> Result<Json<PastTransactions>, ApiError> {
+    let transactions = db::count_past_matches(&state.pool, id)
+        .await?
+        .ok_or_else(no_such_rule)?;
+    Ok(Json(PastTransactions { transactions }))
+}
+
+/// `POST /api/v1/rules/{id}/past`: applies the rule to the past transactions
+/// `GET /api/v1/rules/{id}/past` counts. What a person set is never touched.
+#[utoipa::path(
+    post,
+    path = "/api/v1/rules/{id}/past",
+    operation_id = "applyToPastTransactions",
+    params(("id" = i64, Path, description = "The rule.")),
+    responses(
+        (status = 200, description = "How many it changed.", body = PastTransactions),
+        (status = 401, description = "`login_required`: no live session.", body = ErrorEnvelope),
+        (status = 404, description = "`not_found`: no such rule.", body = ErrorEnvelope),
+    ),
+)]
+pub async fn apply_to_past(
+    State(state): State<AppState>,
+    Id(id): Id,
+) -> Result<Json<PastTransactions>, ApiError> {
+    let transactions = db::apply_rule_to_past(&state.pool, id)
+        .await?
+        .ok_or_else(no_such_rule)?;
+    Ok(Json(PastTransactions { transactions }))
 }

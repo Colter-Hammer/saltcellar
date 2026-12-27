@@ -5,6 +5,7 @@ import type { components } from './generated/schema'
 export type Rule = components['schemas']['Rule']
 export type RuleCondition = components['schemas']['RuleCondition']
 export type RuleAction = components['schemas']['RuleAction']
+export type RuleContent = components['schemas']['RuleContent']
 
 const RULES = ['rules']
 
@@ -74,5 +75,53 @@ export function useDeleteRule() {
         }),
       ),
     onSettled: () => queryClient.invalidateQueries({ queryKey: RULES }),
+  })
+}
+
+/**
+ * `POST /api/v1/rules`, or `PUT /api/v1/rules/{id}` with an `id`: adds or changes a rule; resolves
+ * to its id. The rules reload afterwards, whether it worked or not; a refusal throws an ApiError,
+ * whose fields say what's wrong with it.
+ */
+export function useSaveRule() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, rule }: { id?: number | undefined; rule: RuleContent }) => {
+      if (id === undefined) return (await call(client.POST('/api/v1/rules', { body: rule }))).id
+      await call(client.PUT('/api/v1/rules/{id}', { params: { path: { id } }, body: rule }))
+      return id
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: RULES }),
+  })
+}
+
+/** `GET /api/v1/rules/{id}/past`: how many past transactions applying the rule would change. */
+export async function countPastTransactions(id: number): Promise<number> {
+  const path = { id }
+  return (await call(client.GET('/api/v1/rules/{id}/past', { params: { path } }))).transactions
+}
+
+/**
+ * `POST /api/v1/rules/{id}/past`: applies the rule to them; resolves to how many it changed. The
+ * transactions reload afterwards, whether it worked or not; a refusal throws an ApiError.
+ */
+export function useApplyToPast() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: number) =>
+      (
+        await call(
+          client.POST('/api/v1/rules/{id}/past', {
+            params: { path: { id } },
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        )
+      ).transactions,
+    onSettled: () =>
+      Promise.all(
+        ['transactions', 'undecided'].map((key) =>
+          queryClient.invalidateQueries({ queryKey: [key] }),
+        ),
+      ),
   })
 }
