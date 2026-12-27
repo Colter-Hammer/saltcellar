@@ -50,8 +50,8 @@ pub async fn history_recheck(pool: &SqlitePool) -> Result<Vec<PayeeRecheck>, Err
 /// # Errors
 /// As [`history_recheck`].
 pub(crate) async fn run(conn: &mut SqliteConnection) -> Result<Vec<PayeeRecheck>, Error> {
-    // Undecided and Transfer-marked rows have no category. A Transfer candidate entered by hand
-    // keeps its own, so legs are left out by their transfer. A split row has no one category to fix.
+    // Undecided, Transfer-marked and split rows have no category of their own. A Transfer candidate
+    // entered by hand keeps its, so legs are left out by their transfer.
     let rows = sqlx::query!(
         r#"SELECT t.id AS "id!: i64", t.payee_id AS "payee_id!: i64", p.name AS payee, t.date,
              t.amount_minor, t.category_id AS "category_id!: i64",
@@ -61,8 +61,7 @@ pub(crate) async fn run(conn: &mut SqliteConnection) -> Result<Vec<PayeeRecheck>
            JOIN payees p ON p.id = t.payee_id
            JOIN categories c ON c.id = t.category_id
            JOIN category_groups g ON g.id = c.group_id
-           WHERE NOT EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)
-             AND NOT EXISTS (SELECT 1 FROM transfers tr
+           WHERE NOT EXISTS (SELECT 1 FROM transfers tr
                              WHERE tr.from_txn_id = t.id OR tr.to_txn_id = t.id)
            ORDER BY t.payee_id, t.date, t.id"#
     )

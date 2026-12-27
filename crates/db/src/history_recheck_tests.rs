@@ -135,7 +135,8 @@ async fn uncategorized_and_split_rows_and_transfers_are_left_out() {
     let split = row(&pool, STATION, 2, None).await;
     row(&pool, STATION, 3, None).await;
     // A Transfer candidate entered by hand keeps its category.
-    let leg = row(&pool, STATION, 4, Some(FOOD)).await;
+    let out = row(&pool, STATION, 4, Some(FOOD)).await;
+    let into = row(&pool, STATION, 5, Some(FOOD)).await;
     sqlx::query(
         "INSERT INTO transaction_splits (transaction_id, category_id, amount_minor)
          VALUES (?1, 1, -200), (?1, 2, -300)",
@@ -145,10 +146,12 @@ async fn uncategorized_and_split_rows_and_transfers_are_left_out() {
     .await
     .unwrap();
     sqlx::query(
-        "INSERT INTO transfers (from_account_id, to_account_id, from_txn_id, matched_by, state)
-         VALUES (1, 2, ?, 'auto', 'suggested')",
+        "INSERT INTO transfers (from_account_id, to_account_id, from_txn_id, to_txn_id,
+             matched_by, state)
+         VALUES (1, 2, ?, ?, 'auto', 'suggested')",
     )
-    .bind(leg)
+    .bind(out)
+    .bind(into)
     .execute(&pool)
     .await
     .unwrap();

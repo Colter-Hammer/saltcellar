@@ -241,7 +241,7 @@ Proposes fixes for past categories that disagree with a payee's strong majority.
 - *(agent)* It's worked out from the rows as they are now each time it's asked for (`GET /api/v1/history-recheck`), and nothing but the keeps is stored. An Actual import does it last, over the whole history, and answers with the counts. The logic is `domain::history_recheck`.
 - *(agent)* The oldest-to-newest order is by date, then by the order rows came in. A row a person categorized can be flagged too: only a **Keep** exempts it, and nothing changes until approved. A kept row still counts toward the 5, the 70% and a switch. The exempt run is only the run: an earlier stray row in the same category is flagged.
 - *(agent)* Split rows and transfer legs, candidates included, neither count nor get flagged. A payee whose usual category is hidden, or in a hidden group, gets no proposal.
-- *(agent)* A keep goes to the row that a merge of duplicates leaves, and comes back with a restored row that the bank dropped.
+- *(agent)* A keep goes to the row that a merge of duplicates leaves, whichever category it ends up with, and comes back with a restored row that the bank dropped.
 
 **Screen: grouped by payee.** One card per payee: "Usually Gas (47 of 49). 2 are labelled otherwise." with **Fix all → Gas**, **Keep all**, **One by one** (expands rows with date, amount, current → proposed, and Fix / Keep each). A **history** link opens the payee's transactions with the flagged rows highlighted. Fixes set `categorized_by = 'user'`. When kept rows split cleanly by a condition, the card offers **Make a rule?**.
 
