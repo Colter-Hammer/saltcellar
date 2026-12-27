@@ -1037,6 +1037,37 @@
         }
       }
     },
+    "/api/v1/categorizer-accuracy": {
+      "get": {
+        "tags": [
+          "accuracy"
+        ],
+        "summary": "`GET /api/v1/categorizer-accuracy`: how well the app categorizes, worked out as asked.",
+        "operationId": "getCategorizerAccuracy",
+        "responses": {
+          "200": {
+            "description": "The numbers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Accuracy"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/category-groups": {
       "post": {
         "tags": [
@@ -5697,6 +5728,71 @@
           "other"
         ]
       },
+      "Accuracy": {
+        "type": "object",
+        "description": "How well the app categorizes. \"Recent\" is the last 90 days.",
+        "required": [
+          "recent",
+          "recent_rule",
+          "recent_history",
+          "warning",
+          "history_suggestions",
+          "classifier_suggestions",
+          "months"
+        ],
+        "properties": {
+          "classifier_suggestions": {
+            "$ref": "#/components/schemas/SuggestionPicks",
+            "description": "Recent Review picks where the classifier suggested first."
+          },
+          "history_suggestions": {
+            "$ref": "#/components/schemas/SuggestionPicks",
+            "description": "Recent Review picks where the payee's history suggested first."
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccuracyMonth"
+            },
+            "description": "Every month the app categorized any, oldest first."
+          },
+          "recent": {
+            "$ref": "#/components/schemas/AppliedCounts",
+            "description": "Recent transactions the app categorized by itself."
+          },
+          "recent_history": {
+            "$ref": "#/components/schemas/AppliedCounts",
+            "description": "Those their payee's history categorized."
+          },
+          "recent_rule": {
+            "$ref": "#/components/schemas/AppliedCounts",
+            "description": "Those a rule categorized."
+          },
+          "warning": {
+            "type": "boolean",
+            "description": "More than 2% of the recent ones were changed."
+          }
+        }
+      },
+      "AccuracyMonth": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AppliedCounts"
+          },
+          {
+            "type": "object",
+            "required": [
+              "month"
+            ],
+            "properties": {
+              "month": {
+                "type": "string",
+                "description": "`YYYY-MM`, when the app got the transactions, in the household's timezone."
+              }
+            }
+          }
+        ]
+      },
       "ActualAccount": {
         "type": "object",
         "description": "A live Actual account, its figures, and what **Create new** starts from.",
@@ -6222,6 +6318,27 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "AppliedCounts": {
+        "type": "object",
+        "required": [
+          "applied",
+          "changed"
+        ],
+        "properties": {
+          "applied": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Transactions the app categorized by itself.",
+            "minimum": 0
+          },
+          "changed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those a person has since moved to another category or split.",
+            "minimum": 0
           }
         }
       },
@@ -9030,6 +9147,27 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "SuggestionPicks": {
+        "type": "object",
+        "required": [
+          "shown",
+          "picked"
+        ],
+        "properties": {
+          "picked": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Those that got the first one.",
+            "minimum": 0
+          },
+          "shown": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Transactions categorized in Review that had a suggestion.",
+            "minimum": 0
           }
         }
       },

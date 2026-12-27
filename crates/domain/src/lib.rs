@@ -4,6 +4,7 @@
 //! reaches this crate's dependency tree.
 
 pub mod accounts;
+pub mod accuracy;
 pub mod actual;
 pub mod actual_overlap;
 pub mod actual_rules;

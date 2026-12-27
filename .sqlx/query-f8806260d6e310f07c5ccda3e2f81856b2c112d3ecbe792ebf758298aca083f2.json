@@ -1,0 +1,35 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT top_suggestion_by = 'classifier' AS \"classifier!: bool\",\n             count(*) AS \"shown!: u32\",\n             count(*) FILTER (WHERE final_category_id = top_suggestion_id) AS \"picked!: u32\"\n           FROM categorization_feedback\n           WHERE top_suggestion_id IS NOT NULL AND created_at >= ?\n           GROUP BY top_suggestion_by",
+  "describe": {
+    "columns": [
+      {
+        "name": "classifier!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "shown!: u32",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "picked!: u32",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "f8806260d6e310f07c5ccda3e2f81856b2c112d3ecbe792ebf758298aca083f2"
+}
