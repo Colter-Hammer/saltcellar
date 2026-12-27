@@ -306,7 +306,12 @@ const adder = 'self-start rounded-md border px-3 py-1 text-sm disabled:opacity-5
       >
         Save rule
       </button>
-      <button type="button" class="rounded-md border px-3 py-2" @click="emit('cancel')">
+      <button
+        type="button"
+        class="rounded-md border px-3 py-2 disabled:opacity-50"
+        :disabled="save.isPending.value"
+        @click="emit('cancel')"
+      >
         Cancel
       </button>
     </div>

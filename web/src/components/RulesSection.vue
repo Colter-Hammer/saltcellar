@@ -9,6 +9,7 @@ import { useCategories } from '@/api/categories'
 import {
   countPastTransactions,
   type Rule,
+  useApplyToPast,
   useDeleteRule,
   useRules,
   useSetRuleEnabled,
@@ -17,6 +18,7 @@ import { usePayees, useTags } from '@/api/transactions'
 import ApplyToPast from '@/components/ApplyToPast.vue'
 import RuleForm from '@/components/RuleForm.vue'
 import { useFormatting } from '@/lib/format'
+import { countTransactions } from '@/lib/ruleForm'
 import {
   categoryNames,
   describeActions,
@@ -32,6 +34,7 @@ const categories = useCategories()
 const tags = useTags()
 const setEnabled = useSetRuleEnabled()
 const remove = useDeleteRule()
+const apply = useApplyToPast()
 const formatting = useFormatting()
 
 // Kept here, since the mutation tells only of its latest change.
@@ -106,6 +109,7 @@ async function saved(id: number, name: string) {
     const count = await countPastTransactions(id)
     if (mine !== turn) return
     if (count > 0) {
+      apply.reset()
       offer.value = { id, name, count }
       return
     }
@@ -116,9 +120,23 @@ async function saved(id: number, name: string) {
   if (mine === turn) await say(message)
 }
 
-function applied(message: string) {
+/** Applies the offered rule; meanwhile nothing else here can be started, so the answer is seen. */
+async function applyOffered() {
+  if (!offer.value) return
+  const { id, name } = offer.value
+  try {
+    // The server's own count: a sync may have brought more since it was asked.
+    const changed = await apply.mutateAsync(id)
+    offer.value = undefined
+    await say(`Applied ${name} to ${countTransactions(changed)}.`)
+  } catch {
+    // Shown in the question.
+  }
+}
+
+function dismiss(name: string) {
   offer.value = undefined
-  return say(message)
+  return say(`Saved ${name}.`)
 }
 
 async function toggle({ id, name }: Rule, event: Event) {
@@ -151,7 +169,7 @@ function cancel(id: number) {
 }
 
 async function confirm({ id, name }: Rule) {
-  said.value = ''
+  clear()
   try {
     await remove.mutateAsync(id)
     said.value = `Deleted ${name}.`
@@ -175,7 +193,8 @@ async function confirm({ id, name }: Rule) {
         v-if="loaded && !editing"
         ref="adder"
         type="button"
-        class="rounded-md border px-3 py-1 text-sm font-medium"
+        class="rounded-md border px-3 py-1 text-sm font-medium disabled:opacity-50"
+        :disabled="apply.isPending.value"
         @click="edit()"
       >
         New rule
@@ -193,9 +212,12 @@ async function confirm({ id, name }: Rule) {
 
     <ApplyToPast
       v-if="offer"
-      v-bind="offer"
-      @done="applied"
-      @dismiss="applied(`Saved ${offer.name}.`)"
+      :name="offer.name"
+      :count="offer.count"
+      :busy="apply.isPending.value"
+      :failure="apply.error.value?.message"
+      @apply="applyOffered"
+      @dismiss="dismiss(offer.name)"
     />
 
     <template v-if="loaded">
@@ -236,6 +258,7 @@ async function confirm({ id, name }: Rule) {
                   class="size-4"
                   :aria-label="`Enabled: ${rule.name}`"
                   :checked="rule.enabled"
+                  :disabled="apply.isPending.value"
                   @change="toggle(rule, $event)"
                 />
                 Enabled
@@ -246,16 +269,17 @@ async function confirm({ id, name }: Rule) {
                   class="rounded-md border px-3 py-1 text-sm disabled:opacity-50"
                   :data-edit="rule.id"
                   :aria-label="`Edit ${rule.name}`"
-                  :disabled="editing !== undefined"
+                  :disabled="editing !== undefined || apply.isPending.value"
                   @click="edit(rule)"
                 >
                   Edit
                 </button>
                 <button
                   type="button"
-                  class="rounded-md border px-3 py-1 text-sm text-destructive"
+                  class="rounded-md border px-3 py-1 text-sm text-destructive disabled:opacity-50"
                   :data-delete="rule.id"
                   :aria-label="`Delete ${rule.name}`"
+                  :disabled="apply.isPending.value"
                   @click="ask(rule.id)"
                 >
                   Delete
@@ -280,7 +304,7 @@ async function confirm({ id, name }: Rule) {
               <button
                 type="button"
                 class="rounded-md border px-3 py-1 text-destructive"
-                :disabled="remove.isPending.value"
+                :disabled="remove.isPending.value || apply.isPending.value"
                 @click="confirm(rule)"
               >
                 Delete

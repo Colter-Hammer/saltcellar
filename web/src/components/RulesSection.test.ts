@@ -222,3 +222,32 @@ it('adds and removes conditions and actions', async () => {
   expect(kinds('actions')).toEqual(['rename_payee'])
   expect(section.get('[aria-label="Remove action 1"]').attributes('disabled')).toBeDefined()
 })
+
+it('starts nothing else while a save or an apply is on its way', async () => {
+  const answers: ((response: Response) => void)[] = []
+  const section = await show(
+    () => new Promise((resolve) => answers.push(resolve)),
+    () => Response.json({ transactions: 2 }),
+  )
+  await saveRuleA(section)
+  await vi.waitFor(() => {
+    expect(answers).toHaveLength(1)
+  })
+  expect(section.get('form button[type="submit"] + button').attributes('disabled')).toBeDefined()
+  answers[0]?.(saves())
+  await vi.waitFor(() => {
+    expect(section.find('[role="group"]').exists()).toBe(true)
+  })
+  await section.get('[role="group"] button').trigger('click')
+  await vi.waitFor(() => {
+    expect(answers).toHaveLength(2)
+  })
+  const controls = section.findAll('button, input')
+  expect(controls.length).toBeGreaterThan(6)
+  expect(controls.filter((control) => control.attributes('disabled') === undefined)).toEqual([])
+  answers[1]?.(Response.json({ transactions: 2 }))
+  await vi.waitFor(() => {
+    expect(status(section)).toBe('Applied Rule C to 2 transactions.')
+  })
+  expect(section.get('[aria-label="Edit Rule A"]').attributes('disabled')).toBeUndefined()
+})

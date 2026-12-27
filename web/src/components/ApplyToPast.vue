@@ -2,29 +2,23 @@
 // **Apply to N past transactions?**, asked once a rule is saved
 // (docs/spec/m3-categorization-review.md#4-rules).
 import { onMounted, useTemplateRef } from 'vue'
-import { useApplyToPast } from '@/api/rules'
 import { countTransactions } from '@/lib/ruleForm'
 
-const props = defineProps<{ id: number; name: string; count: number }>()
-const emit = defineEmits<{ done: [message: string]; dismiss: [] }>()
+defineProps<{
+  name: string
+  count: number
+  /** It's being applied. */
+  busy: boolean
+  /** Why it couldn't be. */
+  failure?: string | undefined
+}>()
+const emit = defineEmits<{ apply: []; dismiss: [] }>()
 
-const apply = useApplyToPast()
 const box = useTemplateRef<HTMLDivElement>('box')
 onMounted(() => {
   box.value?.focus({ preventScroll: true })
   box.value?.scrollIntoView({ block: 'center' })
 })
-
-async function confirm() {
-  const { id, name } = props
-  try {
-    // The server's own count: a sync may have brought more since it was asked.
-    const changed = await apply.mutateAsync(id)
-    emit('done', `Applied ${name} to ${countTransactions(changed)}.`)
-  } catch {
-    // Shown in the question.
-  }
-}
 </script>
 
 <template>
@@ -43,22 +37,20 @@ async function confirm() {
       Only uncategorized and auto-categorized ones. A category someone chose stays. This can’t be
       undone.
     </p>
-    <p v-if="apply.isError.value" role="alert" class="text-destructive">
-      {{ apply.error.value?.message }}
-    </p>
+    <p v-if="failure" role="alert" class="text-destructive">{{ failure }}</p>
     <div class="flex flex-wrap gap-2">
       <button
         type="button"
         class="rounded-md bg-primary px-3 py-2 font-medium text-primary-foreground disabled:opacity-50"
-        :disabled="apply.isPending.value"
-        @click="confirm"
+        :disabled="busy"
+        @click="emit('apply')"
       >
         Apply
       </button>
       <button
         type="button"
         class="rounded-md border px-3 py-2 disabled:opacity-50"
-        :disabled="apply.isPending.value"
+        :disabled="busy"
         @click="emit('dismiss')"
       >
         Not now
