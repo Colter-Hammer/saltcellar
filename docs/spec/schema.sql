@@ -536,6 +536,25 @@ CREATE TABLE review_undos (
   decided_at           TEXT NOT NULL       -- the row's updated_at while nothing changed it since
 ) STRICT;
 
+-- The runs of the job that retrains the classifier, kept 90 days. *(agent)*
+CREATE TABLE classifier_runs (
+  id           INTEGER PRIMARY KEY,
+  trigger      TEXT NOT NULL CHECK (trigger IN ('nightly','review')),
+  started_at   TEXT NOT NULL,
+  finished_at  TEXT,                       -- NULL while it runs
+  examples     INTEGER,                    -- transactions learned from; NULL unless it worked
+  error_code   TEXT CHECK (error_code IN ('database','crashed','interrupted'))
+) STRICT;
+CREATE INDEX idx_classifier_runs_started ON classifier_runs(started_at);
+
+-- At most one: the newest that trained. A failed run leaves it; one that finds too little to learn
+-- from deletes it.
+CREATE TABLE classifier_model (
+  id          INTEGER PRIMARY KEY CHECK (id = 1),
+  model       BLOB NOT NULL,               -- domain::classifier's own versioned bytes
+  trained_at  TEXT NOT NULL
+) STRICT;
+
 -- History re-check: a row the user chose to Keep is never flagged again.
 CREATE TABLE recheck_keeps (
   transaction_id INTEGER PRIMARY KEY REFERENCES transactions(id) ON DELETE CASCADE,

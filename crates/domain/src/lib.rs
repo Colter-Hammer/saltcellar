@@ -24,6 +24,7 @@ mod money;
 pub mod ofx;
 pub mod payees;
 pub mod profile;
+pub mod retrain_schedule;
 pub mod rule_suggestions;
 pub mod rules;
 mod setup_code;

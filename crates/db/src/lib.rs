@@ -5,6 +5,7 @@ mod auth;
 mod balances;
 mod categories;
 mod categorize;
+mod classifier;
 mod connection;
 mod connection_accounts;
 mod csv_import;
@@ -58,6 +59,10 @@ pub use categories::{
     delete_group, set_order, update_category, update_group, use_starter_categories,
 };
 pub use categorize::{CategorizeError, Decision, set_category};
+pub use classifier::{
+    LabelledRow, RetrainFailure, classifier_examples, classifier_model, classifier_times,
+    end_interrupted_classifier_runs, fail_classifier_run, start_classifier_run, store_classifier,
+};
 pub use connection::{
     Connection, ConnectionStatus, connection, connection_secret, disconnect, save_connection,
     set_connection_status,
@@ -275,6 +280,8 @@ mod tests {
                 "categories",
                 "categorization_feedback",
                 "category_groups",
+                "classifier_model",
+                "classifier_runs",
                 "connection_accounts",
                 "connections",
                 "deleted_bank_rows",

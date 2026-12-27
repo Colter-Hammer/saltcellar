@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE classifier_runs SET finished_at = ?, examples = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "abc94a026a166036752d09c4816f1c60fbdbb55643da29ad91cf1a991eb2c1c0"
+}

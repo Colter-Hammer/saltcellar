@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO classifier_model (id, model, trained_at) VALUES (1, ?, ?)\n             ON CONFLICT (id) DO UPDATE SET model = excluded.model, trained_at = excluded.trained_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "70fafeda6de1af5e40a9cdef73cc9a0da5d32e3f8f397b89dddf08bebcec0968"
+}

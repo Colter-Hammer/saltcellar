@@ -19,6 +19,7 @@ mod ofx_import;
 mod payees;
 mod profile;
 mod reset;
+mod retrain;
 mod review;
 mod rule_suggestions;
 mod rules;
@@ -199,6 +200,8 @@ pub struct AppState {
     rows_lock: Arc<tokio::sync::Mutex<()>>,
     /// The retry and catch-up waiting to run, and the scheduled slot already handled.
     schedule: Arc<std::sync::Mutex<schedule::Pending>>,
+    /// The classifier's retrain: whether one runs, and the start a missed night's waits from.
+    retrain: Arc<retrain::Retrain>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -232,6 +235,7 @@ impl AppState {
             sync_lock: Arc::new(tokio::sync::Mutex::new(())),
             rows_lock: Arc::new(tokio::sync::Mutex::new(())),
             schedule: Arc::default(),
+            retrain: Arc::default(),
         })
     }
 
