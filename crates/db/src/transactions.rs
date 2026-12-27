@@ -952,18 +952,12 @@ mod tests {
                 },
             ),
             (
-                "account and dates",
+                "account, payee and dates",
                 Filter {
                     account_id: Some(2),
+                    payee_id: Some(1),
                     from: day("2023-01-01"),
                     to: day("2023-06-30"),
-                    ..Filter::default()
-                },
-            ),
-            (
-                "payee",
-                Filter {
-                    payee_id: Some(1),
                     ..Filter::default()
                 },
             ),

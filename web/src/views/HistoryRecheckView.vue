@@ -110,8 +110,13 @@ function hold(on: boolean) {
     </p>
     <!-- Always here, so a screen reader hears what arrives in it. -->
     <div :class="{ 'sr-only': !said && !failure }">
-      <p role="status" tabindex="-1" class="outline-none">{{ said }}</p>
-      <p v-if="failure" role="alert" tabindex="-1" class="text-destructive outline-none">
+      <p role="status" tabindex="-1" class="scroll-mt-16 outline-none">{{ said }}</p>
+      <p
+        v-if="failure"
+        role="alert"
+        tabindex="-1"
+        class="scroll-mt-16 text-destructive outline-none"
+      >
         {{ failure }}
       </p>
     </div>

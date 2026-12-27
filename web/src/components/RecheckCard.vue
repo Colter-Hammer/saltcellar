@@ -46,7 +46,7 @@ const primary =
       <h2
         :id="id"
         tabindex="-1"
-        class="min-w-0 flex-1 text-lg font-semibold break-words outline-none"
+        class="min-w-0 flex-1 scroll-mt-16 scroll-mb-24 text-lg font-semibold break-words outline-none"
       >
         {{ payee.payee }}
       </h2>
@@ -104,7 +104,7 @@ const primary =
           :id="`${id}-${String(row.id)}`"
           tabindex="-1"
           data-slip
-          class="flex min-w-48 flex-1 flex-col outline-none"
+          class="flex min-w-48 scroll-mt-16 scroll-mb-24 flex-1 flex-col outline-none"
         >
           <span class="flex justify-between gap-3">
             <span>{{ formatDate(row.date, formatting) }}</span>

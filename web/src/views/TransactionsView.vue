@@ -70,8 +70,6 @@ const slips = computed(
         : [],
     ),
 )
-/** The bar beside a marked row; its badge says what it is. */
-const slipMark = 'bg-muted shadow-[inset_3px_0_0_var(--primary)]'
 const badge =
   'rounded border border-primary bg-background px-1 text-xs whitespace-nowrap text-primary'
 
@@ -341,7 +339,10 @@ onBeforeUnmount(() => {
               <RouterLink
                 :to="link(row)"
                 class="flex items-center gap-3 px-4 py-3"
-                :class="slips.has(row.id) && slipMark"
+                :class="
+                  slips.has(row.id) &&
+                  'bg-muted shadow-[inset_3px_0_0_var(--primary)] [li:first-child>&]:rounded-t-xl [li:last-child>&]:rounded-b-xl'
+                "
               >
                 <span class="flex min-w-0 flex-1 flex-col">
                   <span class="truncate">
@@ -402,7 +403,7 @@ onBeforeUnmount(() => {
               class="h-row-dense"
               :class="[
                 Number(row.id) === selected && 'bg-muted',
-                slips.has(Number(row.id)) && slipMark,
+                slips.has(Number(row.id)) && 'bg-muted shadow-[-4px_0_0_var(--primary)]',
               ]"
               :aria-current="Number(row.id) === selected ? 'true' : undefined"
             >
