@@ -41,7 +41,8 @@ struct Retry {
 
 impl AppState {
     /// Starts the schedule: plans this start's catch-up, then does what is due every 30 seconds
-    /// for as long as the process runs. A long retrain doesn't hold up a sync, nor the other way.
+    /// for as long as the process runs. A long retrain doesn't hold up a sync; a retrain that
+    /// comes due during a sync starts after it.
     ///
     /// # Errors
     /// If the database fails while planning the catch-up.
