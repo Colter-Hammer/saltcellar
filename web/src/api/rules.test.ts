@@ -2,10 +2,28 @@ import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent } from 'vue'
-import { useDeleteRule, useRules, useSetRuleEnabled } from './rules'
+import {
+  countPastTransactions,
+  useApplyToPast,
+  useDeleteRule,
+  useRules,
+  useSaveRule,
+  useSetRuleEnabled,
+} from './rules'
 
 afterEach(() => {
   vi.unstubAllGlobals()
+})
+
+const Host = defineComponent({
+  setup: () => ({
+    rules: useRules(),
+    set: useSetRuleEnabled(),
+    remove: useDeleteRule(),
+    save: useSaveRule(),
+    apply: useApplyToPast(),
+  }),
+  render: () => null,
 })
 
 /** The rules hooks on a fake server with rule 1, enabled; `answer` answers each change. */
@@ -29,10 +47,6 @@ async function setUp(answer: () => Response | Promise<Response>) {
       return response
     }),
   )
-  const Host = defineComponent({
-    setup: () => ({ rules: useRules(), set: useSetRuleEnabled(), remove: useDeleteRule() }),
-    render: () => null,
-  })
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const { vm } = mount(Host, { global: { plugins: [[VueQueryPlugin, { queryClient }]] } })
   await flushPromises()
@@ -118,4 +132,35 @@ it('deletes a rule and reloads the rules, refused or not', async () => {
   const refused = await setUp(gone)
   await expect(refused.remove.mutateAsync(1)).rejects.toThrow('Gone.')
   expect(refused.sent).toEqual(['DELETE /api/v1/rules/1 ', 'GET /api/v1/rules '])
+})
+
+it('adds, changes and applies a rule', async () => {
+  const sent: string[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (request: Request) => {
+      sent.push(`${request.method} ${new URL(request.url).pathname} ${await request.text()}`)
+      if (request.method === 'PUT') return done()
+      return Response.json(request.url.endsWith('/past') ? { transactions: 3 } : { id: 7 })
+    }),
+  )
+  const queryClient = new QueryClient()
+  const { vm } = mount(Host, { global: { plugins: [[VueQueryPlugin, { queryClient }]] } })
+  const reloaded = vi.spyOn(queryClient, 'invalidateQueries')
+  const rule = { name: 'Fake', conditions: [], actions: [] }
+  expect(await vm.save.mutateAsync({ rule })).toBe(7)
+  expect(await vm.save.mutateAsync({ id: 4, rule })).toBe(4)
+  expect(reloaded.mock.calls).toEqual([[{ queryKey: ['rules'] }], [{ queryKey: ['rules'] }]])
+  sent.splice(0, sent.length, ...sent.filter((call) => !call.startsWith('GET')))
+  reloaded.mockClear()
+  expect(await countPastTransactions(4)).toBe(3)
+  expect(await vm.apply.mutateAsync(4)).toBe(3)
+  expect(reloaded).toHaveBeenCalledWith({ queryKey: ['transactions'] })
+  const body = JSON.stringify(rule)
+  expect(sent).toEqual([
+    `POST /api/v1/rules ${body}`,
+    `PUT /api/v1/rules/4 ${body}`,
+    'GET /api/v1/rules/4/past ',
+    'POST /api/v1/rules/4/past ',
+  ])
 })

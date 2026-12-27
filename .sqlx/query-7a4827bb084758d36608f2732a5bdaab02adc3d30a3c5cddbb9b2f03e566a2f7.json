@@ -1,0 +1,160 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT t.id AS \"id!: i64\", t.account_id, t.amount_minor, t.raw_description,\n             t.bank_category, t.category_id, t.review_quiet AS \"quiet!: bool\",\n             t.payee_edited AS \"payee_edited!: bool\", t.tags_edited AS \"tags_edited!: bool\",\n             p.id AS \"payee_id?: i64\", p.review_mode AS \"review_mode?\",\n             EXISTS (SELECT value FROM json_each(?)\n                     EXCEPT SELECT tag_id FROM transaction_tags g WHERE g.transaction_id = t.id)\n               AS \"lacks_a_tag!: bool\",\n             EXISTS (SELECT 1 FROM rejected_transfers r\n                     WHERE r.from_txn_id = t.id OR r.to_txn_id = t.id) AS \"rejected!: bool\"\n           FROM transactions t\n             JOIN v_possible_legs l ON l.id = t.id AND NOT l.marked_transfer\n             LEFT JOIN payees p ON p.id = t.payee_id\n           WHERE (t.categorized_by IN ('rule', 'history')\n                  OR (t.categorized_by IS NULL AND t.category_id IS NULL))\n             AND t.needs_pipeline = 0 AND t.awaiting_transfer_until IS NULL\n           ORDER BY t.date, t.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "account_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "name": "amount_minor",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "amount_minor"
+          }
+        }
+      },
+      {
+        "name": "raw_description",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "raw_description"
+          }
+        }
+      },
+      {
+        "name": "bank_category",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "bank_category"
+          }
+        }
+      },
+      {
+        "name": "category_id",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "category_id"
+          }
+        }
+      },
+      {
+        "name": "quiet!: bool",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "review_quiet"
+          }
+        }
+      },
+      {
+        "name": "payee_edited!: bool",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "payee_edited"
+          }
+        }
+      },
+      {
+        "name": "tags_edited!: bool",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "tags_edited"
+          }
+        }
+      },
+      {
+        "name": "payee_id?: i64",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "payees",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "review_mode?",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payees",
+            "name": "review_mode"
+          }
+        }
+      },
+      {
+        "name": "lacks_a_tag!: bool",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "rejected!: bool",
+        "ordinal": 12,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "7a4827bb084758d36608f2732a5bdaab02adc3d30a3c5cddbb9b2f03e566a2f7"
+}

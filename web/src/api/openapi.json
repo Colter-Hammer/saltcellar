@@ -3407,6 +3407,110 @@
         }
       }
     },
+    "/api/v1/rules/{id}/past": {
+      "get": {
+        "tags": [
+          "rules"
+        ],
+        "summary": "`GET /api/v1/rules/{id}/past`: how many past transactions applying the rule would change. Only\nuncategorized and auto-categorized ones that no rule tried earlier matches; none for a disabled\nrule.",
+        "operationId": "countPastTransactions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The rule.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How many it would change.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PastTransactions"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such rule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "rules"
+        ],
+        "summary": "`POST /api/v1/rules/{id}/past`: applies the rule to the past transactions\n`GET /api/v1/rules/{id}/past` counts. What a person set is never touched.",
+        "operationId": "applyToPastTransactions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The rule.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How many it changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PastTransactions"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such rule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/session": {
       "get": {
         "tags": [
@@ -7544,6 +7648,20 @@
           },
           "content": {
             "type": "string"
+          }
+        }
+      },
+      "PastTransactions": {
+        "type": "object",
+        "description": "How many past transactions a rule changes.",
+        "required": [
+          "transactions"
+        ],
+        "properties": {
+          "transactions": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           }
         }
       },

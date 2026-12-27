@@ -86,7 +86,7 @@ pub use payees::{
     Payee, PayeeError, add_payee_alias, merge_payees, payee_aliases, payees, remove_payee_alias,
     set_review_mode,
 };
-pub use pipeline::{pipeline_due, run_pipeline};
+pub use pipeline::{apply_rule_to_past, count_past_matches, pipeline_due, run_pipeline};
 pub use profile::{
     Profile, ProfileChange, end_all_sessions, password_hash, profile, set_palette, set_password,
     update_profile,

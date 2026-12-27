@@ -1,12 +1,21 @@
 <script setup lang="ts">
 // The rules on Settings › Rules & payees (docs/spec/m3-categorization-review.md#rules--payees), in
-// the order they're tried: each in words, turned on or off as soon as it's picked, and deleted
-// after asking, since that can't be undone.
+// the order they're tried: each in words, turned on or off as soon as it's picked, changed in a
+// form above the list, and deleted after asking, since that can't be undone. A rule just saved is
+// offered for the past transactions it would change.
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
 import { useAccounts } from '@/api/accounts'
 import { useCategories } from '@/api/categories'
-import { type Rule, useDeleteRule, useRules, useSetRuleEnabled } from '@/api/rules'
+import {
+  countPastTransactions,
+  type Rule,
+  useDeleteRule,
+  useRules,
+  useSetRuleEnabled,
+} from '@/api/rules'
 import { usePayees, useTags } from '@/api/transactions'
+import ApplyToPast from '@/components/ApplyToPast.vue'
+import RuleForm from '@/components/RuleForm.vue'
 import { useFormatting } from '@/lib/format'
 import {
   categoryNames,
@@ -42,12 +51,80 @@ const names = computed<RuleNames>(() => ({
 
 /** The rule whose deletion is being asked about. */
 const asking = ref<number>()
-const deleted = ref('')
+/** What was just done, said in the status line. */
+const said = ref('')
 const status = useTemplateRef<HTMLParagraphElement>('status')
 const list = useTemplateRef<HTMLUListElement>('list')
+const adder = useTemplateRef<HTMLButtonElement>('adder')
+
+/** The form that's open: for a rule as it was when opened, or for a new one. */
+const editing = ref<{ rule?: Rule }>()
+/** The rule just saved, and how many past transactions it would change. */
+const offer = ref<{ id: number; name: string; count: number }>()
+// Counts what the person started since, so a slow answer doesn't interrupt it.
+let turn = 0
+
+/** Puts away what the last save or delete left on the screen. */
+function clear() {
+  turn += 1
+  offer.value = undefined
+  said.value = ''
+}
+
+function edit(rule?: Rule) {
+  clear()
+  asking.value = undefined
+  editing.value = rule ? { rule } : {}
+}
+
+async function stopEditing() {
+  const id = editing.value?.rule?.id
+  editing.value = undefined
+  await nextTick()
+  const opener = list.value?.querySelector<HTMLElement>(`[data-edit="${String(id)}"]`)
+  ;(opener ?? adder.value)?.focus()
+}
+
+/** Says `message`, and moves focus there. */
+async function say(message: string) {
+  said.value = message
+  await nextTick()
+  status.value?.focus()
+}
+
+async function saved(id: number, name: string) {
+  editing.value = undefined
+  clear()
+  const mine = turn
+  const off = rules.data.value?.some((rule) => rule.id === id && !rule.enabled)
+  if (off) {
+    await say(`Saved ${name}. It’s off, so it applies to nothing until it’s turned on.`)
+    return
+  }
+  let message = `Saved ${name}. It changes no past transactions.`
+  try {
+    const count = await countPastTransactions(id)
+    if (mine !== turn) return
+    if (count > 0) {
+      offer.value = { id, name, count }
+      return
+    }
+  } catch (error) {
+    const why = error instanceof Error ? error.message : ''
+    message = `Saved ${name}, but its past transactions couldn’t be counted. ${why}`
+  }
+  if (mine === turn) await say(message)
+}
+
+function applied(message: string) {
+  offer.value = undefined
+  return say(message)
+}
 
 async function toggle({ id, name }: Rule, event: Event) {
   unsaved.value = ''
+  // What it would change depends on which rules are on.
+  clear()
   try {
     await setEnabled.mutateAsync({ id, enabled: (event.target as HTMLInputElement).checked })
   } catch (error) {
@@ -62,6 +139,7 @@ async function focusOn(selector: string) {
 }
 
 function ask(id: number) {
+  clear()
   remove.reset()
   asking.value = id
   return focusOn('[role="alertdialog"]')
@@ -73,16 +151,17 @@ function cancel(id: number) {
 }
 
 async function confirm({ id, name }: Rule) {
-  deleted.value = ''
+  said.value = ''
   try {
     await remove.mutateAsync(id)
-    deleted.value = `Deleted ${name}.`
+    said.value = `Deleted ${name}.`
   } catch {
     // Shown beside the question, unless the reload found the rule gone already.
     if (rules.data.value?.some((rule) => rule.id === id)) return
-    deleted.value = `${name} was already deleted.`
+    said.value = `${name} was already deleted.`
   }
   asking.value = undefined
+  if (editing.value?.rule?.id === id) editing.value = undefined
   await nextTick()
   status.value?.focus()
 }
@@ -90,22 +169,53 @@ async function confirm({ id, name }: Rule) {
 
 <template>
   <section aria-labelledby="rules-heading" class="flex flex-col gap-3">
-    <h2 id="rules-heading" class="text-lg font-semibold">Rules</h2>
+    <div class="flex items-center justify-between gap-3">
+      <h2 id="rules-heading" class="text-lg font-semibold">Rules</h2>
+      <button
+        v-if="loaded && !editing"
+        ref="adder"
+        type="button"
+        class="rounded-md border px-3 py-1 text-sm font-medium"
+        @click="edit()"
+      >
+        New rule
+      </button>
+    </div>
     <p class="text-sm text-muted-foreground">
       The first rule here that's on and matches a new transaction applies. Payees set to Always
       review skip the rules. Changing or deleting a rule leaves what it already did.
     </p>
     <p v-if="failure" role="alert" class="text-sm text-destructive">{{ failure }}</p>
     <!-- Always here, so a screen reader hears what arrives in it. -->
-    <p ref="status" role="status" tabindex="-1" class="text-sm" :class="{ 'sr-only': !deleted }">
-      {{ deleted }}
+    <p ref="status" role="status" tabindex="-1" class="text-sm" :class="{ 'sr-only': !said }">
+      {{ said }}
     </p>
 
+    <ApplyToPast
+      v-if="offer"
+      v-bind="offer"
+      @done="applied"
+      @dismiss="applied(`Saved ${offer.name}.`)"
+    />
+
     <template v-if="loaded">
-      <p v-if="rules.data.value?.length === 0" class="text-sm text-muted-foreground">
+      <RuleForm
+        v-if="editing"
+        :key="editing.rule?.id ?? 'new'"
+        :rule="editing.rule"
+        :formatting="formatting"
+        @saved="saved"
+        @cancel="stopEditing"
+      />
+      <p v-if="rules.data.value?.length === 0 && !editing" class="text-sm text-muted-foreground">
         No rules yet.
       </p>
-      <ul v-else ref="list" aria-label="Rules" class="divide-y rounded-xl border">
+      <ul
+        v-else-if="rules.data.value?.length"
+        ref="list"
+        aria-label="Rules"
+        class="divide-y rounded-xl border"
+      >
         <li v-for="rule in rules.data.value" :key="rule.id" class="flex flex-col gap-2 p-3">
           <div class="flex items-start gap-3">
             <div class="flex min-w-0 flex-1 flex-col gap-1 break-words">
@@ -130,15 +240,27 @@ async function confirm({ id, name }: Rule) {
                 />
                 Enabled
               </label>
-              <button
-                type="button"
-                class="rounded-md border px-3 py-1 text-sm text-destructive"
-                :data-delete="rule.id"
-                :aria-label="`Delete ${rule.name}`"
-                @click="ask(rule.id)"
-              >
-                Delete
-              </button>
+              <div class="flex gap-2">
+                <button
+                  type="button"
+                  class="rounded-md border px-3 py-1 text-sm disabled:opacity-50"
+                  :data-edit="rule.id"
+                  :aria-label="`Edit ${rule.name}`"
+                  :disabled="editing !== undefined"
+                  @click="edit(rule)"
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  class="rounded-md border px-3 py-1 text-sm text-destructive"
+                  :data-delete="rule.id"
+                  :aria-label="`Delete ${rule.name}`"
+                  @click="ask(rule.id)"
+                >
+                  Delete
+                </button>
+              </div>
             </div>
           </div>
           <div

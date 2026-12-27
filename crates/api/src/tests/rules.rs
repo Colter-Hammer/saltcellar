@@ -233,3 +233,29 @@ async fn a_rule_that_makes_no_sense_is_refused() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(listed(&app).await, before);
 }
+
+#[tokio::test]
+async fn past_transactions_are_counted_then_changed() {
+    let app = stocked().await;
+    sqlx::raw_sql(
+        "INSERT INTO transactions (account_id, date, amount_minor, payee_id, raw_description,
+             category_id, categorized_by, source, dedupe_key) VALUES
+           (1, '2026-01-01', -1, 1, 'A', NULL, NULL, 'import', 'a'),
+           (1, '2026-01-02', -2, 1, 'B', NULL, NULL, 'import', 'b'),
+           (1, '2026-01-03', -3, 1, 'C', 1, 'user', 'import', 'c');",
+    )
+    .execute(&app.pool)
+    .await
+    .unwrap();
+    let uri = format!("/api/v1/rules/{}/past", add(&app, &gas()).await);
+    for (method, transactions) in [("GET", 2), ("GET", 2), ("POST", 2), ("GET", 0), ("POST", 0)] {
+        let (status, body) = call(&app, method, &uri, &Value::Null).await;
+        assert_eq!(status, StatusCode::OK, "{method}");
+        assert_eq!(body, json!({ "transactions": transactions }), "{method}");
+    }
+    for method in ["GET", "POST"] {
+        let (status, body) = call(&app, method, "/api/v1/rules/99/past", &Value::Null).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method}");
+        assert_eq!(body["error"]["code"], "not_found");
+    }
+}
