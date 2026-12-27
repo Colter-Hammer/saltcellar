@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT t.id AS \"id!: i64\", t.account_id, t.amount_minor, t.raw_description,\n             t.bank_category, t.category_id, t.review_quiet AS \"quiet!: bool\",\n             t.payee_edited AS \"payee_edited!: bool\", t.tags_edited AS \"tags_edited!: bool\",\n             p.id AS \"payee_id?: i64\", p.review_mode AS \"review_mode?\",\n             EXISTS (SELECT value FROM json_each(?)\n                     EXCEPT SELECT tag_id FROM transaction_tags g WHERE g.transaction_id = t.id)\n               AS \"lacks_a_tag!: bool\",\n             EXISTS (SELECT 1 FROM rejected_transfers r\n                     WHERE r.from_txn_id = t.id OR r.to_txn_id = t.id) AS \"rejected!: bool\"\n           FROM transactions t\n             JOIN v_possible_legs l ON l.id = t.id AND NOT l.marked_transfer\n             LEFT JOIN payees p ON p.id = t.payee_id\n           WHERE (t.categorized_by IN ('rule', 'history')\n                  OR (t.categorized_by IS NULL AND t.category_id IS NULL))\n             AND t.needs_pipeline = 0 AND t.awaiting_transfer_until IS NULL\n           ORDER BY t.date, t.id",
+  "query": "SELECT t.id AS \"id!: i64\", t.account_id, t.amount_minor, t.raw_description,\n             t.bank_category, t.category_id, t.review_quiet AS \"quiet!: bool\",\n             t.payee_edited AS \"payee_edited!: bool\", t.tags_edited AS \"tags_edited!: bool\",\n             p.id AS \"payee_id?: i64\", p.review_mode AS \"review_mode?\",\n             EXISTS (SELECT value FROM json_each(?)\n                     EXCEPT SELECT tag_id FROM transaction_tags g WHERE g.transaction_id = t.id)\n               AS \"lacks_a_tag!: bool\",\n             EXISTS (SELECT 1 FROM rejected_transfers r\n                     WHERE r.from_txn_id = t.id OR r.to_txn_id = t.id) AS \"rejected!: bool\"\n           FROM transactions t\n             JOIN v_possible_legs l ON l.id = t.id AND NOT l.marked_transfer\n             LEFT JOIN payees p ON p.id = t.payee_id\n           WHERE (t.categorized_by IN ('rule', 'history')\n                  OR (t.categorized_by IS NULL AND t.category_id IS NULL))\n             AND (t.category_id IS NULL\n                  OR t.id NOT IN (SELECT transaction_id FROM recheck_keeps))\n             AND t.needs_pipeline = 0 AND t.awaiting_transfer_until IS NULL\n           ORDER BY t.date, t.id",
   "describe": {
     "columns": [
       {
@@ -156,5 +156,5 @@
       false
     ]
   },
-  "hash": "7a4827bb084758d36608f2732a5bdaab02adc3d30a3c5cddbb9b2f03e566a2f7"
+  "hash": "0b1a64208f65f853ac83b26ad3b5c88400dcb939dc007765dc13279deb7f9dfd"
 }

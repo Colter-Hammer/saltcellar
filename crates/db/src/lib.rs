@@ -73,7 +73,9 @@ pub use csv_import::{
 };
 pub use dropped::{DroppedRow, RestoreError, dropped_rows, restore_dropped};
 pub use edit::edit_transaction;
-pub use history_recheck::{FlaggedRow, PayeeRecheck, history_recheck};
+pub use history_recheck::{
+    FlaggedRow, PayeeRecheck, RecheckError, SeenSlip, fix_slips, history_recheck, keep_slips,
+};
 pub use household::{Household, household};
 pub use imports::{
     ActualCommit, Batch, Committed, CommittedAccount, ImportError, Overlaps, UndoError, Undone,

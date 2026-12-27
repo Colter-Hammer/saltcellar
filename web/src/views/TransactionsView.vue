@@ -11,11 +11,13 @@
 // shows an Undo toast, which enters it again (docs/spec/m2-bank-data.md#manual-entry).
 // A row with a sync flag carries its badge; Needs a look lists only those. Recently dropped by
 // bank replaces the list with the dropped rows (docs/spec/m2-bank-data.md#sync-health-in-the-ui).
+// A history link from History re-check marks the payee's likely slips *(agent)*.
 import { Plus } from '@lucide/vue'
 import { FlexRender, tableFeatures, useTable, type ColumnDef } from '@tanstack/vue-table'
 import { computed, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ApiError } from '@/api/client'
+import { useHistoryRecheck } from '@/api/historyRecheck'
 import { useHousehold } from '@/api/household'
 import {
   type ManualEntry,
@@ -56,6 +58,22 @@ const formatting = useFormatting()
 const rows = computed(() => pages.data.value?.pages.flatMap((page) => page.transactions) ?? [])
 const days = computed(() => groupByDate(rows.value))
 const empty = computed(() => pages.isSuccess.value && rows.value.length === 0)
+
+// The likely slips, marked when History re-check's link asks for them.
+const markSlips = computed(() => filter.value.likely_slips === 'true')
+const recheck = useHistoryRecheck(markSlips)
+const slips = computed(
+  () =>
+    new Set(
+      markSlips.value
+        ? recheck.data.value?.flatMap(({ flagged }) => flagged.map(({ id }) => id))
+        : [],
+    ),
+)
+/** The bar beside a marked row; its badge says what it is. */
+const slipMark = 'bg-muted shadow-[inset_3px_0_0_var(--primary)]'
+const badge =
+  'rounded border border-primary bg-background px-1 text-xs whitespace-nowrap text-primary'
 
 /** Filtering replaces the address rather than adding to Back's history *(agent)*. */
 function refilter(changed: TransactionFilter) {
@@ -186,6 +204,9 @@ const columns: ColumnDef<typeof features, TransactionRow>[] = [
               flagBadge(row.original.sync_flag),
             )
           : null,
+        slips.value.has(row.original.id)
+          ? h('span', { class: `ml-1.5 ${badge}` }, 'Likely slip')
+          : null,
       ]),
   },
   {
@@ -271,6 +292,15 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
+    <p v-if="markSlips" class="text-sm">
+      <span v-if="recheck.isError.value" role="alert" class="text-destructive">
+        {{ recheck.error.value?.message }}
+      </span>
+      <template v-else>Likely slips are marked.</template>
+      {{ ' ' }}
+      <RouterLink to="/history-recheck" class="underline">Back to History re-check</RouterLink>
+    </p>
+
     <DroppedList v-if="showingDropped" @restored="restored" />
 
     <p v-else-if="empty && filtered" class="text-sm text-muted-foreground">
@@ -308,7 +338,11 @@ onBeforeUnmount(() => {
           <h2 class="text-xs text-muted-foreground">{{ formatDate(day.date, formatting) }}</h2>
           <ul class="divide-y rounded-xl border">
             <li v-for="row in day.rows" :key="row.id">
-              <RouterLink :to="link(row)" class="flex items-center gap-3 px-4 py-3">
+              <RouterLink
+                :to="link(row)"
+                class="flex items-center gap-3 px-4 py-3"
+                :class="slips.has(row.id) && slipMark"
+              >
                 <span class="flex min-w-0 flex-1 flex-col">
                   <span class="truncate">
                     {{ payeeLabel(row) }}
@@ -327,6 +361,7 @@ onBeforeUnmount(() => {
                       class="rounded border border-primary px-1 text-xs whitespace-nowrap text-primary"
                       >{{ flagBadge(row.sync_flag) }}</span
                     >
+                    <span v-if="slips.has(row.id)" :class="badge">Likely slip</span>
                   </span>
                   <span
                     class="flex min-w-0 items-center gap-1.5 text-xs"
@@ -365,7 +400,10 @@ onBeforeUnmount(() => {
               v-for="row in table.getRowModel().rows"
               :key="row.id"
               class="h-row-dense"
-              :class="Number(row.id) === selected && 'bg-muted'"
+              :class="[
+                Number(row.id) === selected && 'bg-muted',
+                slips.has(Number(row.id)) && slipMark,
+              ]"
               :aria-current="Number(row.id) === selected ? 'true' : undefined"
             >
               <td

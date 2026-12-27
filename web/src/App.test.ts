@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory } from 'vue-router'
 import App from './App.vue'
 import type { Account } from './api/accounts'
+import type { RecheckPayee } from './api/historyRecheck'
 import type { ImportBatch } from './api/imports'
 import type { Payee } from './api/payees'
 import type { RuleSuggestion } from './api/ruleSuggestions'
@@ -49,6 +50,8 @@ interface FakeServer {
   reviewing: number[]
   /** The payees, as `GET /api/v1/payees` lists them; a transaction has the one of its name. */
   payees: Payee[]
+  /** What `GET /api/v1/history-recheck` finds. */
+  slips: RecheckPayee[]
   /** The rules the app proposes, as `GET /api/v1/rule-suggestions` lists them. */
   ruleSuggestions: RuleSuggestion[]
   /** The suggestion the next category picked brings, if any. */
@@ -131,6 +134,7 @@ async function answer(request: Request): Promise<Response> {
   if (path.startsWith('/api/v1/imports') && !path.startsWith('/api/v1/imports/actual')) {
     return imports(request, path)
   }
+  if (path === '/api/v1/history-recheck') return Response.json({ payees: server.slips })
   if (path === '/api/v1/payees') return Response.json({ payees: server.payees })
   if (path.startsWith('/api/v1/payees/')) return payees(request, path)
   if (path.startsWith('/api/v1/transactions')) return transactions(request, path)
@@ -617,6 +621,7 @@ beforeEach(() => {
     undecided: [],
     reviewing: [],
     payees: [],
+    slips: [],
     suggestions: [],
     ruleSuggestions: [],
     accepted: [],
@@ -712,6 +717,7 @@ describe('the app shell', () => {
       'Categories',
       'Import from Actual',
       'Import a file',
+      'Re-check history',
       'Settings',
     ])
   })
@@ -734,7 +740,14 @@ describe('the app shell', () => {
         .get('main')
         .findAll('a')
         .map((a) => a.text()),
-    ).toEqual(['Transfers', 'Categories', 'Import from Actual', 'Import a file', 'Settings'])
+    ).toEqual([
+      'Transfers',
+      'Categories',
+      'Import from Actual',
+      'Import a file',
+      'Re-check history',
+      'Settings',
+    ])
   })
 
   it('marks More as the current tab on the screens it lists', async () => {
@@ -2334,6 +2347,30 @@ describe('Transactions', () => {
     }
   })
 
+  it('narrows to a payee and marks its likely slips, from a history link', async () => {
+    server.payees = [{ id: 7, name: 'Demo Station', review_mode: 'auto', look_alikes: [] }]
+    server.slips = [
+      {
+        payee_id: 7,
+        payee: 'Demo Station',
+        usual_category_id: 11,
+        usual_rows: 4,
+        categorized_rows: 5,
+        flagged: [{ id: 5, date: '2026-01-05', amount_minor: -1250, category_id: 12 }],
+      },
+    ]
+    const { router, wrapper } = await open('/transactions?payee=7&likely_slips=true')
+    expect(server.listedWith).toEqual({ payee: '7' })
+    const marked = wrapper
+      .findAll('table tbody tr')
+      .map((row) => row.text().includes('Likely slip'))
+    expect(marked).toEqual([true, false])
+    await wrapper.get('[aria-label="Remove payee filter: Demo Station"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/transactions')
+    expect(wrapper.text()).not.toContain('Likely slip')
+  })
+
   it('opens and closes one without losing the filters', async () => {
     const { router, wrapper } = await open('/transactions?q=corner')
     await wrapper.get('main li a').trigger('click')
@@ -2905,6 +2942,7 @@ describe('From Actual, undecided', () => {
       'Import from Actual',
       'Import a file',
       'From Actual, undecided',
+      'Re-check history',
       'Settings',
     ])
     expect(links(wrapper, 'Sidebar').map((a) => a.text())).toContain('From Actual, undecided')
@@ -2915,6 +2953,7 @@ describe('From Actual, undecided', () => {
       'Categories',
       'Import from Actual',
       'Import a file',
+      'Re-check history',
       'Settings',
     ])
     expect(links(empty.wrapper, 'Sidebar').map((a) => a.text())).not.toContain(

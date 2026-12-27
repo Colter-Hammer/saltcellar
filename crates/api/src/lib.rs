@@ -109,6 +109,8 @@ pub use simplefin::{ClaimPolicy, SecretKey};
         rule_suggestions::accept,
         rule_suggestions::dismiss,
         history_recheck::list,
+        history_recheck::fix,
+        history_recheck::keep,
         sync_flags::resolve,
         sync_flags::set_splits,
         sync_flags::dropped,

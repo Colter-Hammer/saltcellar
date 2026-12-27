@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO recheck_keeps (transaction_id, kept_by, kept_at) VALUES (?, ?, ?)\n             ON CONFLICT (transaction_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "a1e281c7e0762de881506c331842ba903afddac227f8552c14acec916a732112"
+}

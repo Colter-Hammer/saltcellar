@@ -54,6 +54,7 @@ pub struct Filter {
     /// either way round.
     pub search: Option<Search>,
     pub account_id: Option<i64>,
+    pub payee_id: Option<i64>,
     pub category: Option<CategoryFilter>,
     /// On or after this day.
     pub from: Option<Date>,
@@ -308,6 +309,7 @@ pub(crate) async fn rows(
                OR t.payee_id IN (SELECT id FROM payees WHERE name LIKE ?5 ESCAPE '\')
                OR abs(t.amount_minor) = ?6)
              AND (?7 IS NULL OR t.account_id = ?7)
+             AND (?18 IS NULL OR t.payee_id = ?18)
              AND (?8 IS NULL
                OR t.category_id = ?8
                OR t.id IN (SELECT transaction_id FROM transaction_splits WHERE category_id = ?8))
@@ -354,7 +356,8 @@ pub(crate) async fn rows(
         filter.actual_category,
         filter.needs_a_look,
         filter.auto_categorized,
-        filter.imported_uncategorized
+        filter.imported_uncategorized,
+        filter.payee_id
     )
     .fetch_all(pool)
     .await?;
@@ -678,6 +681,11 @@ mod tests {
             ..Filter::default()
         };
         assert_eq!(ids(&pool, account).await, [3, 4]);
+        let payee = Filter {
+            payee_id: Some(1),
+            ..Filter::default()
+        };
+        assert_eq!(ids(&pool, payee).await, [3, 1]);
         // A split row counts as in each of its lines' categories.
         let groceries = Filter {
             category: Some(CategoryFilter::Category(1)),
@@ -740,6 +748,7 @@ mod tests {
         let everything = Filter {
             search: search("30"),
             account_id: Some(2),
+            payee_id: Some(1),
             category: Some(CategoryFilter::Category(2)),
             from: day("2026-01-04"),
             to: day("2026-01-05"),
@@ -952,6 +961,13 @@ mod tests {
                 },
             ),
             (
+                "payee",
+                Filter {
+                    payee_id: Some(1),
+                    ..Filter::default()
+                },
+            ),
+            (
                 "category",
                 Filter {
                     category: Some(CategoryFilter::Category(9)),
@@ -984,6 +1000,7 @@ mod tests {
                 Filter {
                     search: search("shop"),
                     account_id: Some(1),
+                    payee_id: Some(1),
                     category: Some(CategoryFilter::Uncategorized),
                     from: day("2021-06-01"),
                     to: day("2024-12-31"),

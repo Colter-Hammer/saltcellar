@@ -236,3 +236,132 @@ async fn a_keep_comes_back_with_a_dropped_row() {
     assert_eq!(rows, 9);
     assert_eq!(found(&pool).await, []);
 }
+
+const NOW: &str = "2026-02-01T10:00:00Z";
+
+fn seen(id: i64) -> SeenSlip {
+    SeenSlip {
+        id,
+        category_id: FOOD,
+    }
+}
+
+fn to(category_id: i64) -> Decision<'static> {
+    Decision {
+        category_id,
+        user_id: 1,
+        display_name: "Alex",
+        at: NOW.parse().unwrap(),
+    }
+}
+
+/// Row `id`'s category, who set it, and why.
+async fn filed(pool: &SqlitePool, id: i64) -> (i64, String, Option<String>) {
+    sqlx::query_as(
+        "SELECT category_id, categorized_by, categorization_reason FROM transactions WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+async fn count(pool: &SqlitePool, sql: &'static str) -> i64 {
+    sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
+}
+
+#[tokio::test]
+async fn fixing_all_makes_them_the_persons_and_suggests_a_rule() {
+    let (_dir, pool) = ledger().await;
+    let slips = [
+        row(&pool, STATION, 1, Some(FOOD)).await,
+        row(&pool, STATION, 2, Some(FOOD)).await,
+    ];
+    usual(&pool, STATION, 8).await;
+    let other = row(&pool, SHOP, 1, Some(FOOD)).await;
+    usual(&pool, SHOP, 5).await;
+    fix_slips(&pool, &slips.map(seen), &to(GAS)).await.unwrap();
+    for id in slips {
+        let by_alex = (GAS, "user".to_owned(), Some("Set by Alex".to_owned()));
+        assert_eq!(filed(&pool, id).await, by_alex);
+    }
+    assert_eq!(filed(&pool, other).await.0, FOOD);
+    assert_eq!(found(&pool).await, [(SHOP, 5, 6, vec![other])]);
+    let feedback = "SELECT count(*) FROM categorization_feedback
+         WHERE previous_category_id = 2 AND previous_by = 'import' AND final_category_id = 1";
+    assert_eq!(count(&pool, feedback).await, 2);
+    assert_eq!(count(&pool, "SELECT count(*) FROM recheck_keeps").await, 0);
+    let suggested = crate::rule_suggestions(&pool).await.unwrap();
+    assert_eq!(suggested.len(), 1);
+    assert_eq!(suggested[0].payee_id, Some(STATION));
+}
+
+#[tokio::test]
+async fn keeping_all_changes_no_row_and_never_flags_them_again() {
+    let (_dir, pool) = ledger().await;
+    let slips = [
+        row(&pool, STATION, 1, Some(FOOD)).await,
+        row(&pool, STATION, 2, Some(FOOD)).await,
+    ];
+    usual(&pool, STATION, 8).await;
+    keep_slips(&pool, &slips.map(seen), 1, NOW.parse().unwrap())
+        .await
+        .unwrap();
+    for id in slips {
+        assert_eq!(filed(&pool, id).await, (FOOD, "import".to_owned(), None));
+    }
+    assert_eq!(found(&pool).await, []);
+    let kept: Vec<(i64, i64, String)> =
+        sqlx::query_as("SELECT transaction_id, kept_by, kept_at FROM recheck_keeps ORDER BY 1")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    let at = "2026-02-01T10:00:00.000Z".to_owned();
+    assert_eq!(kept, [(slips[0], 1, at.clone()), (slips[1], 1, at)]);
+}
+
+#[tokio::test]
+async fn one_by_one_leaves_the_rest_waiting() {
+    let (_dir, pool) = ledger().await;
+    let slips = [
+        row(&pool, STATION, 1, Some(FOOD)).await,
+        row(&pool, STATION, 2, Some(FOOD)).await,
+        row(&pool, STATION, 3, Some(FOOD)).await,
+    ];
+    usual(&pool, STATION, 9).await;
+    fix_slips(&pool, &[seen(slips[1])], &to(GAS)).await.unwrap();
+    let left = vec![slips[2], slips[0]];
+    assert_eq!(found(&pool).await, [(STATION, 10, 12, left)]);
+    keep_slips(&pool, &[seen(slips[0])], 1, NOW.parse().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(found(&pool).await, [(STATION, 10, 12, vec![slips[2]])]);
+}
+
+#[tokio::test]
+async fn nothing_changes_when_one_is_not_as_seen() {
+    let (_dir, pool) = ledger().await;
+    exec(
+        &pool,
+        "INSERT INTO categories (id, group_id, name) VALUES (3, 1, 'Fun')",
+    )
+    .await;
+    let slip = row(&pool, STATION, 1, Some(FOOD)).await;
+    let moved = row(&pool, STATION, 2, Some(3)).await;
+    usual(&pool, STATION, 8).await;
+    let fine = row(&pool, STATION, 20, Some(GAS)).await;
+    let now = NOW.parse().unwrap();
+    for other in [moved, fine, 999] {
+        let rows = [seen(slip), seen(other)];
+        let fixed = fix_slips(&pool, &rows, &to(GAS)).await;
+        assert!(matches!(fixed, Err(RecheckError::Changed)), "{fixed:?}");
+        let kept = keep_slips(&pool, &rows, 1, now).await;
+        assert!(matches!(kept, Err(RecheckError::Changed)), "{kept:?}");
+    }
+    // Another category than the one proposed.
+    let fixed = fix_slips(&pool, &[seen(slip)], &to(3)).await;
+    assert!(matches!(fixed, Err(RecheckError::Changed)), "{fixed:?}");
+    assert_eq!(filed(&pool, slip).await.0, FOOD);
+    assert_eq!(count(&pool, "SELECT count(*) FROM recheck_keeps").await, 0);
+    assert_eq!(found(&pool).await, [(STATION, 9, 11, vec![moved, slip])]);
+}

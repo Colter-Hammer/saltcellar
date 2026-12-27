@@ -170,6 +170,9 @@ pub struct PageQuery {
     /// An account's id.
     #[param(value_type = Option<i64>)]
     account: Option<String>,
+    /// A payee's id.
+    #[param(value_type = Option<i64>)]
+    payee: Option<String>,
     /// A category's id (split rows count in each of their lines' categories), or `uncategorized`.
     category: Option<String>,
     /// On or after this day, `YYYY-MM-DD`.
@@ -247,6 +250,7 @@ impl PageQuery {
         let mut filter = db::Filter {
             search: None,
             account_id: read_id(self.account.as_deref())?,
+            payee_id: read_id(self.payee.as_deref())?,
             category,
             from: read_day(self.from.as_deref())?,
             to: read_day(self.to.as_deref())?,
@@ -285,7 +289,7 @@ pub(crate) fn edit_routes() -> Router<AppState> {
     params(PageQuery),
     responses(
         (status = 200, description = "A page of transactions.", body = TransactionPage),
-        (status = 400, description = "`invalid_page`: `after` isn't a cursor this API wrote, or `limit` is out of range. `invalid_filter`: `account`, `category`, `from`, `to`, `tag`, `undecided`, `actual_category`, `needs_a_look`, `auto_categorized` or `imported_uncategorized` can't be read.", body = ErrorEnvelope),
+        (status = 400, description = "`invalid_page`: `after` isn't a cursor this API wrote, or `limit` is out of range. `invalid_filter`: `account`, `payee`, `category`, `from`, `to`, `tag`, `undecided`, `actual_category`, `needs_a_look`, `auto_categorized` or `imported_uncategorized` can't be read.", body = ErrorEnvelope),
         (status = 401, description = "`login_required`: no live session.", body = ErrorEnvelope),
     ),
 )]

@@ -54,3 +54,36 @@ async fn it_lists_payees_with_likely_slips() {
         }])
     );
 }
+
+async fn post(app: &App, action: &str, body: &Value) -> (StatusCode, Value) {
+    let request = Request::post(format!("/api/v1/history-recheck/{action}"))
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    send(app.router.clone(), with(&app.cookie, request)).await
+}
+
+#[tokio::test]
+async fn a_slip_is_fixed_or_kept_once() {
+    let app = set_up().await;
+    a_slip(&app).await;
+    let rows = json!([{ "id": 901, "category_id": 902 }]);
+    let fix = json!({ "category_id": 901, "rows": rows });
+    let (status, body) = post(&app, "fix", &fix).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(payees(&app).await, json!([]));
+    for (action, body) in [("fix", &fix), ("keep", &json!({ "rows": rows }))] {
+        let (status, refused) = post(&app, action, body).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(refused["error"]["code"], "recheck_changed");
+    }
+
+    sqlx::query("UPDATE transactions SET category_id = 902 WHERE id = 901")
+        .execute(&app.pool)
+        .await
+        .unwrap();
+    assert_eq!(payees(&app).await.as_array().unwrap().len(), 1);
+    let (status, body) = post(&app, "keep", &json!({ "rows": rows })).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(payees(&app).await, json!([]));
+}

@@ -4,7 +4,7 @@
 // pick-one list that reads "Any …" until set, and shows what it's set to after; the dates chip
 // opens a from and a to day; From Actual, undecided toggles *(agent)*. The parent keeps them in
 // the address. Auto-categorized and
-// Imported, uncategorized toggle the same way. Needs a look toggles the
+// Imported, uncategorized toggle the same way. A payee, set by a link, shows as a chip to remove it. Needs a look toggles the
 // rows with a sync flag; Recently dropped by bank shows the dropped rows instead of the list, so it
 // clears the other filters when it turns on *(agent)*
 // (docs/spec/m2-bank-data.md#sync-health-in-the-ui).
@@ -14,6 +14,7 @@ import { useAccounts } from '@/api/accounts'
 import { useCategories } from '@/api/categories'
 import { useTags } from '@/api/transactions'
 import GroupMark from '@/components/GroupMark.vue'
+import PayeeChip from '@/components/PayeeChip.vue'
 import { formatDate, useFormatting } from '@/lib/format'
 import {
   dateRangeLabel,
@@ -40,6 +41,14 @@ const tagOptions = computed(() => tags.data.value ?? [])
 
 function set(key: FilterKey, value: string | undefined) {
   emit('change', withFilter(props.filter, key, value))
+}
+
+/** The slips marked are the payee's, so they go with it. */
+function removePayee() {
+  emit(
+    'change',
+    withFilter(withFilter(props.filter, 'payee', undefined), 'likely_slips', undefined),
+  )
 }
 
 function picked(event: Event): string {
@@ -108,6 +117,7 @@ const on = 'border-primary bg-primary/10 font-medium'
       @keydown.enter.prevent="search"
     />
     <div role="group" aria-label="Filters" class="flex flex-wrap items-center gap-2">
+      <PayeeChip v-if="filter.payee !== undefined" :payee="filter.payee" @remove="removePayee" />
       <select
         aria-label="Account"
         :value="filter.account ?? ''"

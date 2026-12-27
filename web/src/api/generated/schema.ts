@@ -475,6 +475,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/history-recheck/fix": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * `POST /api/v1/history-recheck/fix`: gives flagged transactions their payee's usual category, all
+         *     or none. Each records `categorized_by = 'user'`, the reason "Set by <display name>" and a
+         *     feedback row, and may bring a rule suggestion.
+         */
+        post: operations["fixHistoryRecheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/history-recheck/keep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * `POST /api/v1/history-recheck/keep`: keeps flagged transactions in the category they have, all or
+         *     none. They're never flagged again, and applying a rule to past transactions leaves their
+         *     category.
+         */
+        post: operations["keepHistoryRecheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/household": {
         parameters: {
             query?: never;
@@ -2289,6 +2331,15 @@ export interface components {
             timezone: string;
             username: string;
         };
+        /** @description The transactions to move to their payee's usual category. */
+        FixSlips: {
+            /**
+             * Format: int64
+             * @description The `usual_category_id` proposed.
+             */
+            category_id: number;
+            rows: components["schemas"]["SeenSlip"][];
+        };
         /**
          * @description The household's answer to a row's sync flag.
          * @enum {string}
@@ -2381,6 +2432,10 @@ export interface components {
              * @description Rows added.
              */
             rows: number;
+        };
+        /** @description The transactions whose category is right as it is. */
+        KeepSlips: {
+            rows: components["schemas"]["SeenSlip"][];
         };
         LogIn: {
             password: string;
@@ -2579,8 +2634,9 @@ export interface components {
         RecheckPayee: {
             /**
              * Format: int64
-             * @description All its transactions in one category, those kept earlier included. Split ones and transfers
-             *     don't count.
+             * @description All its categorized transactions, whichever category each is in, those the household kept
+             *     included. So `categorized_rows - usual_rows` can be more than are `flagged`: the rest were
+             *     kept, or are a recent switch. Split ones and transfers don't count.
              */
             categorized_rows: number;
             /** @description The likely slips, newest first; never empty. */
@@ -2809,6 +2865,19 @@ export interface components {
             /** @description The account's name in the app. */
             name: string;
             ok: boolean;
+        };
+        /** @description A flagged transaction, as `GET /api/v1/history-recheck` listed it. */
+        SeenSlip: {
+            /**
+             * Format: int64
+             * @description The category it was listed with.
+             */
+            category_id: number;
+            /**
+             * Format: int64
+             * @description The transaction's id.
+             */
+            id: number;
         };
         Session: {
             display_name: string;
@@ -4464,6 +4533,86 @@ export interface operations {
             };
             /** @description `login_required`: no live session. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    fixHistoryRecheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FixSlips"];
+            };
+        };
+        responses: {
+            /** @description They have the category. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `login_required`: no live session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `recheck_changed`: one isn't flagged anymore, or its category or the one proposed changed. Nothing was changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    keepHistoryRecheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeepSlips"];
+            };
+        };
+        responses: {
+            /** @description They're kept. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `login_required`: no live session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `recheck_changed`: one isn't flagged anymore, or its category changed. None was kept. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6621,6 +6770,8 @@ export interface operations {
                 q?: string;
                 /** @description An account's id. */
                 account?: number;
+                /** @description A payee's id. */
+                payee?: number;
                 /** @description A category's id (split rows count in each of their lines' categories), or `uncategorized`. */
                 category?: string;
                 /** @description On or after this day, `YYYY-MM-DD`. */
@@ -6658,7 +6809,7 @@ export interface operations {
                     "application/json": components["schemas"]["TransactionPage"];
                 };
             };
-            /** @description `invalid_page`: `after` isn't a cursor this API wrote, or `limit` is out of range. `invalid_filter`: `account`, `category`, `from`, `to`, `tag`, `undecided`, `actual_category`, `needs_a_look`, `auto_categorized` or `imported_uncategorized` can't be read. */
+            /** @description `invalid_page`: `after` isn't a cursor this API wrote, or `limit` is out of range. `invalid_filter`: `account`, `payee`, `category`, `from`, `to`, `tag`, `undecided`, `actual_category`, `needs_a_look`, `auto_categorized` or `imported_uncategorized` can't be read. */
             400: {
                 headers: {
                     [name: string]: unknown;

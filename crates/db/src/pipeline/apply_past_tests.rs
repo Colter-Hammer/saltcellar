@@ -128,6 +128,8 @@ async fn it_changes_as_many_as_it_said_and_never_what_a_person_set() {
            (12, 1, '2026-01-12', -1, 1, 'FUEL', NULL, 'user', 0, 0, NULL, 'provider', '12'),
            (13, 1, '2026-01-13', -1, 1, 'FUEL', 1, 'import', 0, 0, NULL, 'import', '13'),
            (14, 1, '2026-01-14', -1, 1, 'FUEL', NULL, 'transfer', 0, 0, NULL, 'provider', '14'),
+           (21, 1, '2026-01-20', -1, 1, 'FUEL', 1, 'history', 0, 0, NULL, 'provider', '21'),
+           (22, 1, '2026-01-21', -1, 1, 'FUEL', NULL, NULL, 0, 0, NULL, 'provider', '22'),
            (15, 1, '2026-01-15', -7, 1, 'FUEL', NULL, NULL, 0, 0, NULL, 'provider', '15'),
            (16, 1, '2026-01-16', -1, 1, 'FUEL', NULL, NULL, 0, 0, NULL, 'import', '16'),
            (17, 1, '2026-01-17', -1, 1, 'FUEL', NULL, NULL, 0, 0, NULL, 'import', '17'),
@@ -136,6 +138,7 @@ async fn it_changes_as_many_as_it_said_and_never_what_a_person_set() {
            (20, 2, '2026-01-15', 7, NULL, 'X', NULL, NULL, 0, 0, NULL, 'provider', '20');
          INSERT INTO transaction_splits (transaction_id, category_id, amount_minor)
            VALUES (12, 1, -1);
+         INSERT INTO recheck_keeps (transaction_id) VALUES (21), (22);
          INSERT INTO transfers (from_account_id, to_account_id, from_txn_id, to_txn_id, matched_by,
              state) VALUES (1, 2, 14, NULL, 'manual', 'confirmed'), (1, 2, 15, 20, 'auto', 'suggested');
          INSERT INTO import_batches (id, format, file_name, added, matched, skipped, imported_at)
@@ -147,9 +150,9 @@ async fn it_changes_as_many_as_it_said_and_never_what_a_person_set() {
     .await;
     let actions = [Action::SetCategory(GAS), Action::AddTag(TRIP)];
     let id = add(&pool, "Fuel", &[says("fuel")], &actions).await;
-    // 4 has the category but not the tag.
-    assert_eq!(apply_to_past(&pool, id).await, [1, 2, 3, 4]);
-    for id in 1..=4 {
+    // 4 has the category but not the tag. 21's was kept in a re-check; 22's was too, but is gone.
+    assert_eq!(apply_to_past(&pool, id).await, [1, 2, 3, 4, 22]);
+    for id in [1, 2, 3, 4, 22] {
         let gas = is(Some(GAS), Some("rule"), "rule: Fuel");
         assert_eq!(filed(&pool, id).await, gas);
     }
