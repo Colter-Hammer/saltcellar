@@ -179,11 +179,15 @@ pub(crate) async fn refresh_payee(tx: &mut SqliteConnection, payee: i64) -> Resu
         let trigger = proposal.trigger.as_str();
         // Both halves of an amount split are offered, the second only as the first's "otherwise".
         // So is each category kept rows set apart. Of repeated corrections' categories, one: the
-        // first not turned down, nor offered already for just the rows like the kept ones.
+        // first not turned down, but never one that kept rows set apart, whatever became of that
+        // suggestion: the whole payee would take the others with it.
         let split = proposal.trigger == Trigger::AmountPattern;
         let keep = proposal.trigger == Trigger::RecheckKeep;
         if kept.contains(&proposal.category) {
             continue;
+        }
+        if keep {
+            kept.push(proposal.category);
         }
         let dismissed = has(tx, payee, trigger, &actions, "dismissed").await?;
         if dismissed || !offered(tx, proposal.category).await? {
@@ -233,9 +237,7 @@ pub(crate) async fn refresh_payee(tx: &mut SqliteConnection, payee: i64) -> Resu
                 .await?
             }
         });
-        if keep {
-            kept.push(proposal.category);
-        } else if !split {
+        if !split && !keep {
             break;
         }
     }

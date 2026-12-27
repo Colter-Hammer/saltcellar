@@ -634,6 +634,26 @@ async fn a_category_kept_and_corrected_to_is_offered_for_the_rows_like_the_kept_
     correct(&pool, STATION, GAS, COFFEE).await;
     correct(&pool, STATION, GAS, COFFEE).await;
     assert_eq!(open(&pool).await, [kept_under(-1999, COFFEE)]);
+
+    // Settled either way, the whole payee isn't offered in its place.
+    let suggestion = rule_suggestions(&pool).await.unwrap().remove(0);
+    let rule = NewRule {
+        name: &Name::new("Fake rule").unwrap(),
+        conditions: &suggestion.conditions,
+        actions: &suggestion.actions,
+    };
+    accept_rule_suggestion(&pool, suggestion.id, rule, 1)
+        .await
+        .unwrap();
+    refresh_station(&pool).await;
+    assert_eq!(open(&pool).await, []);
+    exec(
+        &pool,
+        "DELETE FROM rules; UPDATE rule_suggestions SET status = 'open'",
+    )
+    .await;
+    dismiss_first(&pool).await;
+    assert_eq!(open(&pool).await, []);
 }
 
 /// Waiting suggestions of Actual's: `payee` at that amount goes in `category`.
