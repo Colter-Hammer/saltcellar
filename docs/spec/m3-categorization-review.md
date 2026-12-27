@@ -191,6 +191,12 @@ Under Money (desktop sidebar) and More (phone). Sections: **Transfer candidates*
 
 The page is at `/settings/rules`; the search matches any part of a payee's name, ignoring case, and a setting saves as soon as it's picked *(agent)*.
 
+**The rules list** *(agent)*:
+
+- Rules show in the order they're tried, each in words: "If payee is Corner Market and amount is from −$20.00 to −$5.00", "Then set category to Groceries, add tag #weekly". A category's group is added when another group has one of the same name.
+- **Enabled** saves as soon as it's picked, and goes back if it couldn't be saved. **Delete** asks first, since it can't be undone.
+- Until there are any, the suggested rules say "No suggestions yet." and the rules "No rules yet."
+
 **Merging and aliases** *(agent)*:
 
 - A payee's name opens its aliases ("Spellings") and **Merge into**. A payee with a look-alike also shows "Same as <payee>? Merge" under its name. Every merge asks first and can't be undone. Opening a merge moves focus to the confirmation and scrolls it into view; afterwards focus goes to the message saying what moved.

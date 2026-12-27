@@ -1,0 +1,121 @@
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, expect, it, vi } from 'vitest'
+import { defineComponent } from 'vue'
+import { useDeleteRule, useRules, useSetRuleEnabled } from './rules'
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+/** The rules hooks on a fake server with rule 1, enabled; `answer` answers each change. */
+async function setUp(answer: () => Response | Promise<Response>) {
+  const sent: string[] = []
+  let rules = [{ id: 1, name: 'Fake rule', enabled: true, conditions: [], actions: [] }]
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (request: Request) => {
+      const { pathname } = new URL(request.url)
+      const body = await request.text()
+      sent.push(`${request.method} ${pathname} ${body}`)
+      if (request.method === 'GET') return Response.json({ rules })
+      const response = await answer()
+      if (response.ok) {
+        rules =
+          request.method === 'DELETE'
+            ? []
+            : rules.map((rule) => ({ ...rule, ...(JSON.parse(body) as { enabled: boolean }) }))
+      }
+      return response
+    }),
+  )
+  const Host = defineComponent({
+    setup: () => ({ rules: useRules(), set: useSetRuleEnabled(), remove: useDeleteRule() }),
+    render: () => null,
+  })
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const { vm } = mount(Host, { global: { plugins: [[VueQueryPlugin, { queryClient }]] } })
+  await flushPromises()
+  sent.length = 0
+  const enabled = () => queryClient.getQueryData<{ enabled: boolean }[]>(['rules'])?.[0]?.enabled
+  return { set: vm.set, remove: vm.remove, sent, enabled }
+}
+
+const done = () => new Response(null, { status: 204 })
+const gone = () =>
+  Response.json({ error: { code: 'not_found', message: 'Gone.' } }, { status: 404 })
+
+it('turns a rule off and reloads the rules', async () => {
+  const { set, sent, enabled } = await setUp(done)
+  await set.mutateAsync({ id: 1, enabled: false })
+  expect(sent).toEqual(['PUT /api/v1/rules/1/enabled {"enabled":false}', 'GET /api/v1/rules '])
+  expect(enabled()).toBe(false)
+})
+
+it('shows quick changes at once, sends them in order and reloads once', async () => {
+  const answers: ((response: Response) => void)[] = []
+  const { set, sent, enabled } = await setUp(
+    () => new Promise<Response>((resolve) => answers.push(resolve)),
+  )
+  const both = [
+    set.mutateAsync({ id: 1, enabled: false }),
+    set.mutateAsync({ id: 1, enabled: true }),
+  ]
+  await flushPromises()
+  expect(enabled()).toBe(true)
+  expect(sent).toEqual(['PUT /api/v1/rules/1/enabled {"enabled":false}'])
+  answers[0]?.(done())
+  await flushPromises()
+  expect(enabled()).toBe(true)
+  answers[1]?.(done())
+  await Promise.all(both)
+  expect(sent).toEqual([
+    'PUT /api/v1/rules/1/enabled {"enabled":false}',
+    'PUT /api/v1/rules/1/enabled {"enabled":true}',
+    'GET /api/v1/rules ',
+  ])
+  expect(enabled()).toBe(true)
+})
+
+it('puts the rule back when the server is out of reach', async () => {
+  const { set, enabled } = await setUp(done)
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+  await expect(set.mutateAsync({ id: 1, enabled: false })).rejects.toThrow()
+  expect(enabled()).toBe(true)
+})
+
+it('goes back to what was saved when quick changes all fail', async () => {
+  const { set, enabled } = await setUp(done)
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+  const both = [
+    set.mutateAsync({ id: 1, enabled: false }),
+    set.mutateAsync({ id: 1, enabled: true }),
+  ]
+  expect((await Promise.allSettled(both)).map(({ status }) => status)).toEqual([
+    'rejected',
+    'rejected',
+  ])
+  expect(enabled()).toBe(true)
+})
+
+it('keeps the first of two changes when only the second fails', async () => {
+  let calls = 0
+  const { set, enabled } = await setUp(() => (++calls === 1 ? done() : gone()))
+  const both = [
+    set.mutateAsync({ id: 1, enabled: false }),
+    set.mutateAsync({ id: 1, enabled: true }),
+  ]
+  await Promise.allSettled(both)
+  expect(enabled()).toBe(false)
+})
+
+it('deletes a rule and reloads the rules, refused or not', async () => {
+  const ok = await setUp(done)
+  await ok.remove.mutateAsync(1)
+  expect(ok.sent).toEqual(['DELETE /api/v1/rules/1 ', 'GET /api/v1/rules '])
+  expect(ok.enabled()).toBeUndefined()
+
+  const refused = await setUp(gone)
+  await expect(refused.remove.mutateAsync(1)).rejects.toThrow('Gone.')
+  expect(refused.sent).toEqual(['DELETE /api/v1/rules/1 ', 'GET /api/v1/rules '])
+})
