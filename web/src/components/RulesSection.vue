@@ -25,11 +25,13 @@ const setEnabled = useSetRuleEnabled()
 const remove = useDeleteRule()
 const formatting = useFormatting()
 
+// Kept here, since the mutation tells only of its latest change.
+const unsaved = ref('')
 const queries = [rules, payees, accounts, categories, tags]
 // The rules wait for the names in them.
 const loaded = computed(() => queries.every((query) => query.data.value !== undefined))
 const failure = computed(
-  () => [...queries, setEnabled].find((request) => request.isError.value)?.error.value?.message,
+  () => queries.find((query) => query.isError.value)?.error.value?.message ?? unsaved.value,
 )
 const names = computed<RuleNames>(() => ({
   payees: namesById(payees.data.value),
@@ -44,8 +46,13 @@ const deleted = ref('')
 const status = useTemplateRef<HTMLParagraphElement>('status')
 const list = useTemplateRef<HTMLUListElement>('list')
 
-function toggle(id: number, event: Event) {
-  setEnabled.mutate({ id, enabled: (event.target as HTMLInputElement).checked })
+async function toggle({ id, name }: Rule, event: Event) {
+  unsaved.value = ''
+  try {
+    await setEnabled.mutateAsync({ id, enabled: (event.target as HTMLInputElement).checked })
+  } catch (error) {
+    unsaved.value = `${name} wasn't changed. ${error instanceof Error ? error.message : ''}`
+  }
 }
 
 /** Moves focus to the part of the list `selector` finds. */
@@ -69,12 +76,13 @@ async function confirm({ id, name }: Rule) {
   deleted.value = ''
   try {
     await remove.mutateAsync(id)
+    deleted.value = `Deleted ${name}.`
   } catch {
-    // Shown beside the question.
-    return
+    // Shown beside the question, unless the reload found the rule gone already.
+    if (rules.data.value?.some((rule) => rule.id === id)) return
+    deleted.value = `${name} was already deleted.`
   }
   asking.value = undefined
-  deleted.value = `Deleted ${name}.`
   await nextTick()
   status.value?.focus()
 }
@@ -84,8 +92,8 @@ async function confirm({ id, name }: Rule) {
   <section aria-labelledby="rules-heading" class="flex flex-col gap-3">
     <h2 id="rules-heading" class="text-lg font-semibold">Rules</h2>
     <p class="text-sm text-muted-foreground">
-      The first rule here that's on and matches a new transaction applies. Changing or deleting a
-      rule leaves what it already did.
+      The first rule here that's on and matches a new transaction applies. Payees set to Always
+      review skip the rules. Changing or deleting a rule leaves what it already did.
     </p>
     <p v-if="failure" role="alert" class="text-sm text-destructive">{{ failure }}</p>
     <!-- Always here, so a screen reader hears what arrives in it. -->
@@ -118,7 +126,7 @@ async function confirm({ id, name }: Rule) {
                   class="size-4"
                   :aria-label="`Enabled: ${rule.name}`"
                   :checked="rule.enabled"
-                  @change="toggle(rule.id, $event)"
+                  @change="toggle(rule, $event)"
                 />
                 Enabled
               </label>

@@ -84,6 +84,31 @@ it('puts the rule back when the server is out of reach', async () => {
   expect(enabled()).toBe(true)
 })
 
+it('goes back to what was saved when quick changes all fail', async () => {
+  const { set, enabled } = await setUp(done)
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+  const both = [
+    set.mutateAsync({ id: 1, enabled: false }),
+    set.mutateAsync({ id: 1, enabled: true }),
+  ]
+  expect((await Promise.allSettled(both)).map(({ status }) => status)).toEqual([
+    'rejected',
+    'rejected',
+  ])
+  expect(enabled()).toBe(true)
+})
+
+it('keeps the first of two changes when only the second fails', async () => {
+  let calls = 0
+  const { set, enabled } = await setUp(() => (++calls === 1 ? done() : gone()))
+  const both = [
+    set.mutateAsync({ id: 1, enabled: false }),
+    set.mutateAsync({ id: 1, enabled: true }),
+  ]
+  await Promise.allSettled(both)
+  expect(enabled()).toBe(false)
+})
+
 it('deletes a rule and reloads the rules, refused or not', async () => {
   const ok = await setUp(done)
   await ok.remove.mutateAsync(1)

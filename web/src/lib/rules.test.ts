@@ -48,7 +48,7 @@ describe('describeActions', () => {
     [{ type: 'rename_payee', payee_id: 1 }, 'rename payee to Corner Market'],
     [{ type: 'send_to_review' }, 'send to Review'],
     [{ type: 'add_tag', tag_id: 4 }, 'add tag #weekly'],
-    [{ type: 'mark_transfer_to', account_id: 2 }, 'mark as transfer to Fake Savings'],
+    [{ type: 'mark_transfer_to', account_id: 2 }, 'mark as a transfer with Fake Savings'],
   ])('puts %j in words', (action, words) => {
     expect(describeActions([action], names)).toBe(`Then ${words}`)
   })

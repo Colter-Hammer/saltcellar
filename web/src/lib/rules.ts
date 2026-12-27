@@ -75,8 +75,9 @@ function describeAction(action: RuleAction, names: RuleNames): string {
       return 'send to Review'
     case 'add_tag':
       return `add tag #${names.tags.get(action.tag_id) ?? 'unknown'}`
+    // To the account for money out, from it for money in.
     case 'mark_transfer_to':
-      return `mark as transfer to ${names.accounts.get(action.account_id) ?? 'unknown'}`
+      return `mark as a transfer with ${names.accounts.get(action.account_id) ?? 'unknown'}`
   }
 }
 

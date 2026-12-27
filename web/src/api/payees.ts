@@ -58,8 +58,9 @@ export function usePayeeAliases(id: MaybeRefOrGetter<number>) {
 
 /**
  * Adding and removing a payee's aliases, and merging one payee into another. Each reloads the
- * payees, aliases, rules (a merge points them at the kept payee) and transactions afterwards, whether it worked or not, and throws an ApiError
- * when it didn't: a `validation_failed` names the fields.
+ * payees, aliases, rules (a merge points them at the kept payee) and transactions afterwards,
+ * whether it worked or not, and throws an ApiError when it didn't: a `validation_failed` names the
+ * fields.
  */
 export function usePayeeEdits() {
   const queryClient = useQueryClient()

@@ -83,8 +83,9 @@ test('a rule is turned off, then deleted', async ({ page, isMobile }) => {
   await expect(rule).toHaveCount(0)
 
   await page.reload()
-  await expect(page.getByRole('region', { name: 'Rules', exact: true })).toBeVisible()
-  await expect(page.getByRole('list', { name: 'Payees' })).toBeVisible()
+  // The other layout's rule may still be there.
+  const list = page.getByRole('list', { name: 'Rules' })
+  await expect(list.or(page.getByText('No rules yet.'))).toBeVisible()
   await expect(rule).toHaveCount(0)
   const { rules } = (await (await page.request.get('/api/v1/rules')).json()) as {
     rules: { name: string }[]

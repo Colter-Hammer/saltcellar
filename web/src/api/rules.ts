@@ -17,14 +17,16 @@ export function useRules() {
 }
 
 /**
- * `PUT /api/v1/rules/{id}/enabled`: shows the rule on or off at once, puts it back if it couldn't
- * be saved, and reloads the rules afterwards. Changes are sent one at a time, in the order made,
- * and only the last one reloads, so an earlier answer never undoes a later change. A refusal throws
- * an ApiError.
+ * `PUT /api/v1/rules/{id}/enabled`: shows the rule on or off at once and saves it. Changes are
+ * sent one at a time, in the order made. After the last one each rule goes to what was last saved
+ * and the rules reload, so an earlier answer never undoes a later change. A refusal throws an
+ * ApiError.
  */
 export function useSetRuleEnabled() {
   const queryClient = useQueryClient()
   const mutationKey = ['rule-enabled']
+  // What the server has for each rule changed since the last reload.
+  const saved = new Map<number, boolean>()
   function show(id: number, enabled: boolean) {
     queryClient.setQueryData<Rule[]>(RULES, (rules) =>
       rules?.map((rule) => (rule.id === id ? { ...rule, enabled } : rule)),
@@ -39,16 +41,20 @@ export function useSetRuleEnabled() {
       ),
     onMutate: async ({ id, enabled }) => {
       await queryClient.cancelQueries({ queryKey: RULES })
+      if (!saved.has(id)) saved.set(id, !enabled)
       show(id, enabled)
     },
-    // The reload can fail too (the server is out of reach), so it isn't left to that.
-    onError: (_error, { id, enabled }) => {
-      show(id, !enabled)
+    onSuccess: (_data, { id, enabled }) => {
+      saved.set(id, enabled)
     },
-    onSettled: () =>
-      queryClient.isMutating({ mutationKey }) === 1
-        ? queryClient.invalidateQueries({ queryKey: RULES })
-        : undefined,
+    onSettled: async () => {
+      // This one still counts.
+      if (queryClient.isMutating({ mutationKey }) > 1) return
+      // The reload can fail too (the server is out of reach), so it isn't left to that.
+      for (const [id, enabled] of saved) show(id, enabled)
+      saved.clear()
+      await queryClient.invalidateQueries({ queryKey: RULES })
+    },
   })
 }
 
