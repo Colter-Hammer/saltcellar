@@ -112,6 +112,7 @@ pub async fn edit_transaction(
     }
 
     if changed {
+        crate::rule_suggestions::recheck(&mut tx).await?;
         let at = stamp(now);
         sqlx::query!(
             "UPDATE transactions SET updated_at = ?, updated_by = ? WHERE id = ?",

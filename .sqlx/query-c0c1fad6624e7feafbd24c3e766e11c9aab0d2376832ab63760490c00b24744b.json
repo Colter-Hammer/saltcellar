@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT t.category_id FROM transactions t\n         JOIN categorization_feedback f ON f.transaction_id = t.id\n         WHERE t.payee_id = ?\n         GROUP BY t.id\n         ORDER BY max(f.id) DESC LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "category_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "category_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "c0c1fad6624e7feafbd24c3e766e11c9aab0d2376832ab63760490c00b24744b"
+}

@@ -103,6 +103,7 @@ pub async fn set_review_mode(pool: &SqlitePool, id: i64, mode: ReviewMode) -> Re
         .execute(&mut *tx)
         .await?;
     claim(&mut tx, id).await?;
+    crate::rule_suggestions::mode_changed(&mut tx, id).await?;
     tx.commit().await?;
     Ok(done.rows_affected() > 0)
 }
@@ -246,6 +247,7 @@ pub async fn merge_payees(pool: &SqlitePool, from: i64, into: i64) -> Result<u64
     }
 
     crate::rules::repoint_payee(&mut tx, from, into).await?;
+    crate::rule_suggestions::repoint_payee(&mut tx, from, into).await?;
 
     // A payee that looked like the merged one now looks like the kept one, the newer of the two
     // suggesting the older, so no two suggest each other. The merged payee's own pairs, and any

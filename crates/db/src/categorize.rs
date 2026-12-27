@@ -69,7 +69,9 @@ pub async fn set_category(
         return Err(CategorizeError::TransferLeg);
     }
     crate::review_undo::keep(&mut tx, id, decision.user_id, decision.at).await?;
-    assign(&mut tx, id, decision).await?;
+    let shown = crate::review::top_suggestion(&mut tx, id).await?;
+    assign(&mut tx, id, decision, shown).await?;
+    crate::rule_suggestions::refresh(&mut tx, id).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -89,13 +91,17 @@ pub(crate) async fn category_exists(
 }
 
 /// Writes the decided category on row `id`, which exists and can take one, unless it has it
-/// already.
+/// already. `shown` is the first suggestion Review had for it.
 pub(crate) async fn assign(
     tx: &mut sqlx::SqliteConnection,
     id: i64,
     decision: &Decision<'_>,
+    shown: Option<i64>,
 ) -> Result<(), sqlx::Error> {
-    let had = Had::read(tx, id).await?;
+    let had = Had {
+        top_suggestion_id: shown,
+        ..Had::read(tx, id).await?
+    };
     if had.category_id == Some(decision.category_id) {
         return Ok(());
     }
@@ -122,13 +128,16 @@ pub(crate) async fn assign(
 pub(crate) struct Had {
     category_id: Option<i64>,
     categorized_by: Option<String>,
+    /// The first suggestion Review had for it, if it waited there.
+    top_suggestion_id: Option<i64>,
 }
 
 impl Had {
     pub(crate) async fn read(tx: &mut sqlx::SqliteConnection, id: i64) -> Result<Had, sqlx::Error> {
         sqlx::query_as!(
             Had,
-            "SELECT category_id, categorized_by FROM transactions WHERE id = ?",
+            r#"SELECT category_id, categorized_by, NULL AS "top_suggestion_id: i64"
+               FROM transactions WHERE id = ?"#,
             id
         )
         .fetch_one(tx)
@@ -149,12 +158,13 @@ impl Had {
         }
         sqlx::query!(
             "INSERT INTO categorization_feedback (transaction_id, previous_category_id,
-                 previous_by, final_category_id, user_id, created_at)
-             VALUES (?, ?, ?, ?, ?, ?)",
+                 previous_by, final_category_id, top_suggestion_id, user_id, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
             id,
             self.category_id,
             self.categorized_by,
             category_id,
+            self.top_suggestion_id,
             user_id,
             at
         )

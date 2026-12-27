@@ -121,6 +121,7 @@ pub async fn undo_review(
         let today = crate::pipeline::today(&mut tx, now).await?;
         crate::pipeline::run_without(&mut tx, today, &[other]).await?;
     }
+    crate::rule_suggestions::refresh(&mut tx, id).await?;
     tx.commit().await?;
     Ok(())
 }

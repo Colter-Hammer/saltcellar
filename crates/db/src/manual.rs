@@ -156,6 +156,7 @@ pub async fn update_manual_transaction(
     crate::transfers::unpair(&mut tx, id).await?;
     write_transfer(&mut tx, id, entry, author).await?;
     pair_up(&mut tx, not_legs, author.at).await?;
+    crate::rule_suggestions::refresh(&mut tx, id).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -203,6 +204,7 @@ pub async fn delete_manual_transaction(
     // one isn't any more.
     crate::synced_rows::remove(&mut tx, id).await?;
     pair_up(&mut tx, &[], now).await?;
+    crate::rule_suggestions::recheck(&mut tx).await?;
     tx.commit().await?;
     Ok(())
 }

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT payee_id FROM v_review_inbox WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "payee_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "payee_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "924a4fc3e025b9216fb42752e75b8d22ee69c0f6d160b4511cd32ec7397cdaf8"
+}

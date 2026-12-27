@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT category_id, categorized_by FROM transactions WHERE id = ?",
+  "query": "SELECT category_id, categorized_by, NULL AS \"top_suggestion_id: i64\"\n               FROM transactions WHERE id = ?",
   "describe": {
     "columns": [
       {
@@ -24,6 +24,12 @@
             "name": "categorized_by"
           }
         }
+      },
+      {
+        "name": "top_suggestion_id: i64",
+        "ordinal": 2,
+        "type_info": "Null",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -31,8 +37,9 @@
     },
     "nullable": [
       true,
+      true,
       true
     ]
   },
-  "hash": "89fd6adecfaa234191264bfe34f70d8b3249bbe38ce31fc8cf57931aeaeb460e"
+  "hash": "0d023fee87697c030b0b525af535dc8703cd7eebc6c2ed37e31274746ea33fa4"
 }
