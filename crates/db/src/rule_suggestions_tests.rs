@@ -3,7 +3,7 @@ use domain::categories::Name;
 use super::*;
 use crate::tests::migrated;
 use crate::{
-    Decision, NewRule, create_rule, delete_bank_row, delete_category, delete_manual_transaction,
+    Decision, create_rule, delete_bank_row, delete_category, delete_manual_transaction,
     edit_transaction, merge_payees, set_category, set_review_mode, undo_import, undo_review,
     update_category, update_group,
 };
@@ -508,4 +508,62 @@ async fn a_suggestion_goes_with_what_it_was_based_on() {
         .await
         .unwrap();
     assert_eq!(open(&pool).await, [], "its group hidden");
+}
+
+/// Accepts suggestion `id` as a rule putting `payee` in `category`.
+async fn accept(pool: &SqlitePool, id: i64, payee: i64, category: i64) -> Result<i64, RuleError> {
+    let rule = NewRule {
+        name: &Name::new("Fake rule").unwrap(),
+        conditions: &[Condition::PayeeIs(payee)],
+        actions: &[Action::SetCategory(category)],
+    };
+    accept_rule_suggestion(pool, id, rule, 1).await
+}
+
+#[tokio::test]
+async fn accepting_makes_the_rule_as_edited_and_settles_the_suggestion() {
+    let (_dir, pool) = ledger().await;
+    correct(&pool, STATION, GAS, COFFEE).await;
+    correct(&pool, STATION, GAS, COFFEE).await;
+    let id = rule_suggestions(&pool).await.unwrap()[0].id;
+
+    // One that can't be made leaves the suggestion waiting.
+    assert!(matches!(
+        accept(&pool, id, STATION, 99).await,
+        Err(RuleError::MissingInActions("category"))
+    ));
+    assert_eq!(open(&pool).await.len(), 1);
+
+    let rule = accept(&pool, id, STATION, FOOD).await.unwrap();
+    let kept: (String, Option<i64>) =
+        sqlx::query_as("SELECT status, rule_id FROM rule_suggestions WHERE id = ?")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(kept, ("accepted".to_owned(), Some(rule)));
+    let made = crate::rules(&pool).await.unwrap().remove(0);
+    assert_eq!((made.rule.id, made.enabled), (rule, true));
+    assert_eq!(made.rule.actions, [Action::SetCategory(FOOD)]);
+
+    // Nor does it come back, or make a second rule.
+    correct(&pool, STATION, GAS, COFFEE).await;
+    assert_eq!(open(&pool).await, []);
+    assert!(matches!(
+        accept(&pool, id, STATION, COFFEE).await,
+        Err(RuleError::NotFound)
+    ));
+    assert_eq!(applied_state(&pool).await.1, ["auto", "always", "auto"]);
+}
+
+#[tokio::test]
+async fn accepting_five_in_a_row_stops_always_reviewing_the_payee() {
+    let (_dir, pool) = ledger().await;
+    for _ in 0..PICKS_IN_A_ROW {
+        review(&pool, CLUB, FOOD).await;
+    }
+    let id = rule_suggestions(&pool).await.unwrap()[0].id;
+    accept(&pool, id, CLUB, FOOD).await.unwrap();
+    assert_eq!(applied_state(&pool).await.1, ["auto", "auto", "auto"]);
+    assert_eq!(open(&pool).await, []);
 }

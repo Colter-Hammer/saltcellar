@@ -12,7 +12,7 @@ use domain::rules::{Action, Condition};
 use sqlx::SqliteConnection;
 
 use crate::rules::{actions_json, conditions_json, read_actions, read_conditions};
-use crate::{Error, SqlitePool};
+use crate::{Error, NewRule, RuleError, SqlitePool};
 
 /// A proposed rule waiting for a person.
 #[derive(Debug, Clone)]
@@ -29,7 +29,7 @@ impl RuleSuggestion {
     /// Whether accepting it also stops always reviewing its payee.
     #[must_use]
     pub fn drops_always_review(&self) -> bool {
-        self.trigger == Trigger::ConsistentReviewPick.as_str()
+        stops_always_review(&self.trigger)
     }
 }
 
@@ -55,6 +55,49 @@ pub async fn rule_suggestions(pool: &SqlitePool) -> Result<Vec<RuleSuggestion>, 
         })
     })
     .collect()
+}
+
+/// Makes `rule` out of suggestion `id`, which may have been edited since, by login `user_id`. A
+/// suggestion to stop always reviewing its payee sets that payee back to auto. Resolves to the
+/// rule's id.
+///
+/// # Errors
+/// [`RuleError::NotFound`] if the suggestion isn't waiting, or as [`crate::create_rule`]; nothing
+/// changes then.
+pub async fn accept_rule_suggestion(
+    pool: &SqlitePool,
+    id: i64,
+    rule: NewRule<'_>,
+    user_id: i64,
+) -> Result<i64, RuleError> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let suggestion = sqlx::query!(
+        "UPDATE rule_suggestions SET status = 'accepted' WHERE id = ? AND status = 'open'
+         RETURNING trigger, payee_id",
+        id
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(RuleError::NotFound)?;
+    let rule_id = crate::rules::insert(&mut tx, rule, user_id).await?;
+    sqlx::query!(
+        "UPDATE rule_suggestions SET rule_id = ? WHERE id = ?",
+        rule_id,
+        id
+    )
+    .execute(&mut *tx)
+    .await?;
+    if let Some(payee) = suggestion.payee_id
+        && stops_always_review(&suggestion.trigger)
+    {
+        crate::payees::change_review_mode(&mut tx, payee, ReviewMode::Auto).await?;
+    }
+    tx.commit().await?;
+    Ok(rule_id)
+}
+
+fn stops_always_review(trigger: &str) -> bool {
+    trigger == Trigger::ConsistentReviewPick.as_str()
 }
 
 /// Turns suggestion `id` down: the same trigger doesn't propose that category for the payee again.

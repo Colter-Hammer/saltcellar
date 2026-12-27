@@ -3,7 +3,7 @@
 // it's here, its suggestions as large buttons with their confidence, and Other category for the
 // rest. Below them Split, Transfer and Skip, and the payee's Always review; a look-alike payee is offered for
 // merging, which asks first. It only says what was chosen; the screen does it.
-import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, ref, useTemplateRef } from 'vue'
 import type { Payee } from '@/api/payees'
 import type { ReviewItem } from '@/api/review'
 import type { SplitLineEntry } from '@/api/transactions'
@@ -14,6 +14,7 @@ import GroupMark from '@/components/GroupMark.vue'
 import Money from '@/components/Money.vue'
 import SplitSheet from '@/components/SplitSheet.vue'
 import { formatDate, useFormatting } from '@/lib/format'
+import { useSettling } from '@/lib/settling'
 import { payeeLabel } from '@/lib/transactions'
 
 const props = defineProps<{
@@ -41,15 +42,8 @@ const emit = defineEmits<{
 
 const formatting = useFormatting()
 
-// The next card's suggestions and Skip land where the last one's were, so for a moment they ignore
-// presses: the second half of a double press mustn't decide or skip a transaction nobody has read
-// *(agent)*.
-const SETTLE_MS = 400
-const settling = ref(true)
-const timer = globalThis.setTimeout(() => (settling.value = false), SETTLE_MS)
-onBeforeUnmount(() => {
-  globalThis.clearTimeout(timer)
-})
+// The next card's suggestions and Skip land where the last one's were.
+const settling = useSettling()
 const waits = computed(() => props.saving || settling.value)
 
 // Opening the merge's confirmation moves the focus there; cancelling moves it back.

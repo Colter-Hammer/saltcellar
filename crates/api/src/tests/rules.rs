@@ -259,3 +259,70 @@ async fn past_transactions_are_counted_then_changed() {
         assert_eq!(body["error"]["code"], "not_found");
     }
 }
+
+#[tokio::test]
+async fn a_suggestion_is_listed_and_accepted_or_dismissed_once() {
+    let app = stocked().await;
+    sqlx::raw_sql(
+        r#"UPDATE payees SET review_mode = 'always';
+           INSERT INTO rule_suggestions (trigger, payee_id, conditions, actions) VALUES
+             ('repeated_correction', 1, '[{"field":"payee_id","op":"is","value":1}]',
+              '[{"set_category":1}]'),
+             ('consistent_review_pick', 1, '[{"field":"payee_id","op":"is","value":1}]',
+              '[{"set_category":1}]');"#,
+    )
+    .execute(&app.pool)
+    .await
+    .unwrap();
+    let waiting = async || {
+        let (status, body) = call(&app, "GET", "/api/v1/rule-suggestions", &Value::Null).await;
+        assert_eq!(status, StatusCode::OK);
+        body["suggestions"].clone()
+    };
+    let suggestion = |id: i64, drops: bool| {
+        json!({
+            "id": id,
+            "payee_id": 1,
+            "conditions": gas()["conditions"],
+            "actions": gas()["actions"],
+            "drops_always_review": drops,
+        })
+    };
+    assert_eq!(
+        waiting().await,
+        json!([suggestion(1, false), suggestion(2, true)])
+    );
+
+    let dismiss = "/api/v1/rule-suggestions/1/dismiss";
+    let (status, _) = call(&app, "POST", dismiss, &Value::Null).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = call(&app, "POST", dismiss, &Value::Null).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Dismissing works the payee's suggestions out again, so this one has nothing behind it.
+    sqlx::query(
+        r"INSERT OR REPLACE INTO rule_suggestions (id, trigger, payee_id, conditions, actions)
+           VALUES (2, 'consistent_review_pick', 1, '[]', '[]')",
+    )
+    .execute(&app.pool)
+    .await
+    .unwrap();
+    let accept = "/api/v1/rule-suggestions/2/accept";
+    let mut nameless = gas();
+    nameless["name"] = json!(" ");
+    let (status, body) = call(&app, "POST", accept, &nameless).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body["error"]["fields"]["name"].is_string());
+    let (status, body) = call(&app, "POST", accept, &gas()).await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(listed(&app).await[0]["id"], body["id"]);
+    assert_eq!(waiting().await, json!([]));
+    let (_, payees) = call(&app, "GET", "/api/v1/payees", &Value::Null).await;
+    assert_eq!(payees["payees"][0]["review_mode"], "auto");
+    let (status, body) = call(&app, "POST", accept, &gas()).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        body["error"]["message"],
+        "This suggestion isn't waiting anymore."
+    );
+}

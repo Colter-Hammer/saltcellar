@@ -3131,6 +3131,166 @@
         }
       }
     },
+    "/api/v1/rule-suggestions": {
+      "get": {
+        "tags": [
+          "rule_suggestions"
+        ],
+        "summary": "`GET /api/v1/rule-suggestions`: the rules the app proposes, not accepted or dismissed yet.",
+        "operationId": "getRuleSuggestions",
+        "responses": {
+          "200": {
+            "description": "The suggestions waiting, oldest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleSuggestionList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rule-suggestions/{id}/accept": {
+      "post": {
+        "tags": [
+          "rule_suggestions"
+        ],
+        "summary": "`POST /api/v1/rule-suggestions/{id}/accept`: adds the rule sent, enabled: the suggested one,\nas the person left it. The suggestion is settled, and isn't made again.",
+        "operationId": "acceptRuleSuggestion",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The suggestion.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleContent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The rule's id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Created"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such suggestion waits.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: as for adding a rule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rule-suggestions/{id}/dismiss": {
+      "post": {
+        "tags": [
+          "rule_suggestions"
+        ],
+        "summary": "`POST /api/v1/rule-suggestions/{id}/dismiss`: turns a suggestion down. What brought it doesn't\nsuggest it again.",
+        "operationId": "dismissRuleSuggestion",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The suggestion.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "It's dismissed."
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such suggestion waits.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/rules": {
       "get": {
         "tags": [
@@ -8351,6 +8511,64 @@
               "$ref": "#/components/schemas/Rule"
             },
             "description": "In the order they're tried, the most specific first; only the first that matches applies."
+          }
+        }
+      },
+      "RuleSuggestion": {
+        "type": "object",
+        "description": "A rule the app proposes.",
+        "required": [
+          "id",
+          "payee_id",
+          "conditions",
+          "actions",
+          "drops_always_review"
+        ],
+        "properties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleAction"
+            }
+          },
+          "conditions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleCondition"
+            },
+            "description": "All must match."
+          },
+          "drops_always_review": {
+            "type": "boolean",
+            "description": "Accepting it also sets the payee back from always review to auto, since no rule reaches an\nalways-review payee."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "payee_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The payee whose transactions brought it."
+          }
+        }
+      },
+      "RuleSuggestionList": {
+        "type": "object",
+        "description": "The suggestions waiting for a person.",
+        "required": [
+          "suggestions"
+        ],
+        "properties": {
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleSuggestion"
+            },
+            "description": "Oldest first."
           }
         }
       },

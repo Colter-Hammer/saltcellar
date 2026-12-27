@@ -220,14 +220,14 @@ pub struct RuleContent {
 }
 
 /// A [`RuleContent`] that makes sense; what it names may still not exist.
-struct Checked {
+pub(crate) struct Checked {
     name: Name,
     conditions: Vec<Condition>,
     actions: Vec<Action>,
 }
 
 impl RuleContent {
-    fn check(self) -> Result<Checked, ApiError> {
+    pub(crate) fn check(self) -> Result<Checked, ApiError> {
         let mut fields = BTreeMap::new();
         let mut wrong = |field: &str, message: String| {
             fields.insert(field.to_owned(), message);
@@ -263,7 +263,7 @@ impl RuleContent {
 }
 
 impl Checked {
-    fn as_new(&self) -> db::NewRule<'_> {
+    pub(crate) fn as_new(&self) -> db::NewRule<'_> {
         db::NewRule {
             name: &self.name,
             conditions: &self.conditions,

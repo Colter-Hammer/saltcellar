@@ -1,56 +1,36 @@
 <script setup lang="ts">
-// The rules on Settings › Rules & payees (docs/spec/m3-categorization-review.md#rules--payees), in
-// the order they're tried: each in words, turned on or off as soon as it's picked, changed in a
-// form above the list, and deleted after asking, since that can't be undone. A rule just saved is
-// offered for the past transactions it would change.
+// The suggested rules, then the rules, on Settings › Rules & payees
+// (docs/spec/m3-categorization-review.md#rules--payees). The rules show in the order they're tried:
+// each in words, turned on or off as soon as it's picked, changed in a form above the list, and
+// deleted after asking, since that can't be undone. Accepting a suggestion opens the same form,
+// filled in. A rule just saved is offered for the past transactions it would change.
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
-import { useAccounts } from '@/api/accounts'
-import { useCategories } from '@/api/categories'
 import {
-  countPastTransactions,
   type Rule,
-  useApplyToPast,
+  type RuleContent,
   useDeleteRule,
   useRules,
   useSetRuleEnabled,
 } from '@/api/rules'
-import { usePayees, useTags } from '@/api/transactions'
+import type { RuleSuggestion } from '@/api/ruleSuggestions'
 import ApplyToPast from '@/components/ApplyToPast.vue'
 import RuleForm from '@/components/RuleForm.vue'
+import SuggestedRules from '@/components/SuggestedRules.vue'
 import { useFormatting } from '@/lib/format'
-import { countTransactions } from '@/lib/ruleForm'
-import {
-  categoryNames,
-  describeActions,
-  describeConditions,
-  namesById,
-  type RuleNames,
-} from '@/lib/rules'
+import { describeActions, describeConditions } from '@/lib/rules'
+import { suggestedRule, useRuleNames } from '@/lib/ruleSuggestions'
 
 const rules = useRules()
-const payees = usePayees()
-const accounts = useAccounts()
-const categories = useCategories()
-const tags = useTags()
+const { names, failure: unnamed } = useRuleNames()
 const setEnabled = useSetRuleEnabled()
 const remove = useDeleteRule()
-const apply = useApplyToPast()
 const formatting = useFormatting()
 
 // Kept here, since the mutation tells only of its latest change.
 const unsaved = ref('')
-const queries = [rules, payees, accounts, categories, tags]
 // The rules wait for the names in them.
-const loaded = computed(() => queries.every((query) => query.data.value !== undefined))
-const failure = computed(
-  () => queries.find((query) => query.isError.value)?.error.value?.message ?? unsaved.value,
-)
-const names = computed<RuleNames>(() => ({
-  payees: namesById(payees.data.value),
-  accounts: namesById(accounts.data.value?.accounts),
-  categories: categoryNames(categories.data.value?.groups),
-  tags: namesById(tags.data.value),
-}))
+const loaded = computed(() => rules.data.value !== undefined && names.value !== undefined)
+const failure = computed(() => rules.error.value?.message ?? (unnamed.value || unsaved.value))
 
 /** The rule whose deletion is being asked about. */
 const asking = ref<number>()
@@ -59,18 +39,21 @@ const said = ref('')
 const status = useTemplateRef<HTMLParagraphElement>('status')
 const list = useTemplateRef<HTMLUListElement>('list')
 const adder = useTemplateRef<HTMLButtonElement>('adder')
+const suggestions = useTemplateRef<InstanceType<typeof SuggestedRules>>('suggestions')
 
-/** The form that's open: for a rule as it was when opened, or for a new one. */
-const editing = ref<{ rule?: Rule }>()
-/** The rule just saved, and how many past transactions it would change. */
-const offer = ref<{ id: number; name: string; count: number }>()
-// Counts what the person started since, so a slow answer doesn't interrupt it.
+/** The form that's open: for a rule as it was when opened, for a suggestion, or for a new one. */
+const editing = ref<{
+  rule?: Rule
+  suggested?: { suggestion: RuleSuggestion; start: RuleContent }
+}>()
+/** The rule just saved, to offer for past transactions; `turn` tells one save from the next. */
+const justSaved = ref<{ turn: number; id: number; name: string }>()
+const applying = ref(false)
 let turn = 0
 
 /** Puts away what the last save or delete left on the screen. */
 function clear() {
-  turn += 1
-  offer.value = undefined
+  justSaved.value = undefined
   said.value = ''
 }
 
@@ -80,10 +63,18 @@ function edit(rule?: Rule) {
   editing.value = rule ? { rule } : {}
 }
 
+function accept(suggestion: RuleSuggestion) {
+  if (!names.value) return
+  edit()
+  editing.value = { suggested: { suggestion, start: suggestedRule(suggestion, names.value) } }
+}
+
 async function stopEditing() {
   const id = editing.value?.rule?.id
+  const suggestion = editing.value?.suggested?.suggestion.id
   editing.value = undefined
   await nextTick()
+  if (suggestion !== undefined && suggestions.value?.focus(suggestion)) return
   const opener = list.value?.querySelector<HTMLElement>(`[data-edit="${String(id)}"]`)
   ;(opener ?? adder.value)?.focus()
 }
@@ -98,45 +89,18 @@ async function say(message: string) {
 async function saved(id: number, name: string) {
   editing.value = undefined
   clear()
-  const mine = turn
   const off = rules.data.value?.some((rule) => rule.id === id && !rule.enabled)
   if (off) {
     await say(`Saved ${name}. It’s off, so it applies to nothing until it’s turned on.`)
     return
   }
-  let message = `Saved ${name}. It changes no past transactions.`
-  try {
-    const count = await countPastTransactions(id)
-    if (mine !== turn) return
-    if (count > 0) {
-      apply.reset()
-      offer.value = { id, name, count }
-      return
-    }
-  } catch (error) {
-    const why = error instanceof Error ? error.message : ''
-    message = `Saved ${name}, but its past transactions couldn’t be counted. ${why}`
-  }
-  if (mine === turn) await say(message)
+  justSaved.value = { turn: (turn += 1), id, name }
 }
 
-/** Applies the offered rule; meanwhile nothing else here can be started, so the answer is seen. */
-async function applyOffered() {
-  if (!offer.value) return
-  const { id, name } = offer.value
-  try {
-    // The server's own count: a sync may have brought more since it was asked.
-    const changed = await apply.mutateAsync(id)
-    offer.value = undefined
-    await say(`Applied ${name} to ${countTransactions(changed)}.`)
-  } catch {
-    // Shown in the question.
-  }
-}
-
-function dismiss(name: string) {
-  offer.value = undefined
-  return say(`Saved ${name}.`)
+/** What came of offering it. */
+function settled(message: string) {
+  justSaved.value = undefined
+  return say(message)
 }
 
 async function toggle({ id, name }: Rule, event: Event) {
@@ -186,6 +150,12 @@ async function confirm({ id, name }: Rule) {
 </script>
 
 <template>
+  <SuggestedRules
+    ref="suggestions"
+    :names="names"
+    :disabled="editing !== undefined || applying"
+    @accept="accept"
+  />
   <section aria-labelledby="rules-heading" class="flex flex-col gap-3">
     <div class="flex items-center justify-between gap-3">
       <h2 id="rules-heading" class="text-lg font-semibold">Rules</h2>
@@ -194,7 +164,7 @@ async function confirm({ id, name }: Rule) {
         ref="adder"
         type="button"
         class="rounded-md border px-3 py-1 text-sm font-medium disabled:opacity-50"
-        :disabled="apply.isPending.value"
+        :disabled="applying"
         @click="edit()"
       >
         New rule
@@ -211,20 +181,20 @@ async function confirm({ id, name }: Rule) {
     </p>
 
     <ApplyToPast
-      v-if="offer"
-      :name="offer.name"
-      :count="offer.count"
-      :busy="apply.isPending.value"
-      :failure="apply.error.value?.message"
-      @apply="applyOffered"
-      @dismiss="dismiss(offer.name)"
+      v-if="justSaved"
+      :id="justSaved.id"
+      :key="justSaved.turn"
+      v-model:busy="applying"
+      :name="justSaved.name"
+      @done="settled"
     />
 
-    <template v-if="loaded">
+    <template v-if="names && loaded">
       <RuleForm
         v-if="editing"
         :key="editing.rule?.id ?? 'new'"
         :rule="editing.rule"
+        :suggested="editing.suggested"
         :formatting="formatting"
         @saved="saved"
         @cancel="stopEditing"
@@ -258,7 +228,7 @@ async function confirm({ id, name }: Rule) {
                   class="size-4"
                   :aria-label="`Enabled: ${rule.name}`"
                   :checked="rule.enabled"
-                  :disabled="apply.isPending.value"
+                  :disabled="applying"
                   @change="toggle(rule, $event)"
                 />
                 Enabled
@@ -269,7 +239,7 @@ async function confirm({ id, name }: Rule) {
                   class="rounded-md border px-3 py-1 text-sm disabled:opacity-50"
                   :data-edit="rule.id"
                   :aria-label="`Edit ${rule.name}`"
-                  :disabled="editing !== undefined || apply.isPending.value"
+                  :disabled="editing !== undefined || applying"
                   @click="edit(rule)"
                 >
                   Edit
@@ -279,7 +249,7 @@ async function confirm({ id, name }: Rule) {
                   class="rounded-md border px-3 py-1 text-sm text-destructive disabled:opacity-50"
                   :data-delete="rule.id"
                   :aria-label="`Delete ${rule.name}`"
-                  :disabled="apply.isPending.value"
+                  :disabled="applying"
                   @click="ask(rule.id)"
                 >
                   Delete
@@ -304,7 +274,7 @@ async function confirm({ id, name }: Rule) {
               <button
                 type="button"
                 class="rounded-md border px-3 py-1 text-destructive"
-                :disabled="remove.isPending.value || apply.isPending.value"
+                :disabled="remove.isPending.value || applying"
                 @click="confirm(rule)"
               >
                 Delete

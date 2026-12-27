@@ -6,6 +6,7 @@ import App from './App.vue'
 import type { Account } from './api/accounts'
 import type { ImportBatch } from './api/imports'
 import type { Payee } from './api/payees'
+import type { RuleSuggestion } from './api/ruleSuggestions'
 import type { Transaction } from './api/transactions'
 import { call, client } from './api/client'
 import { createAppRouter } from './router'
@@ -48,6 +49,12 @@ interface FakeServer {
   reviewing: number[]
   /** The payees, as `GET /api/v1/payees` lists them; a transaction has the one of its name. */
   payees: Payee[]
+  /** The rules the app proposes, as `GET /api/v1/rule-suggestions` lists them. */
+  ruleSuggestions: RuleSuggestion[]
+  /** The suggestion the next category picked brings, if any. */
+  brings?: RuleSuggestion | undefined
+  /** The rules made of suggestions. */
+  accepted: unknown[]
   /** What Review suggests for each of them. */
   suggestions: { category_id: number; category: string; confidence: number }[]
   /** What each `POST /api/v1/undecided/move`, `PUT …/category` and `PUT …/transfer` was sent. */
@@ -128,6 +135,22 @@ async function answer(request: Request): Promise<Response> {
   if (path.startsWith('/api/v1/payees/')) return payees(request, path)
   if (path.startsWith('/api/v1/transactions')) return transactions(request, path)
   if (path.startsWith('/api/v1/review')) return review(request, path)
+  const settling = /^\/api\/v1\/rule-suggestions\/(\d+)\/(accept|dismiss)$/.exec(path)
+  if (settling !== null) {
+    const waiting = server.ruleSuggestions
+    server.ruleSuggestions = waiting.filter(({ id }) => id !== Number(settling[1]))
+    if (server.ruleSuggestions.length === waiting.length) {
+      return error(404, 'not_found', "This suggestion isn't waiting anymore.")
+    }
+    if (settling[2] === 'dismiss') return new Response(null, { status: 204 })
+    server.accepted.push(await request.json())
+    return Response.json({ id: 9 }, { status: 201 })
+  }
+  if (path === '/api/v1/rules') return Response.json({ rules: [] })
+  if (path === '/api/v1/rules/9/past') return Response.json({ transactions: 0 })
+  if (path === '/api/v1/rule-suggestions') {
+    return Response.json({ suggestions: server.ruleSuggestions })
+  }
   if (path === '/api/v1/tags') {
     return Response.json({
       tags: [
@@ -278,6 +301,7 @@ function review(request: Request, path: string): Response {
     const id = Number(undone[1])
     server.reviewing.push(id)
     server.decided = server.decided.filter((decision) => decision.id !== id)
+    server.ruleSuggestions = []
     return new Response(null, { status: 204 })
   }
   // Two on a page; the cursor is the index to start at.
@@ -326,6 +350,8 @@ async function transactions(request: Request, path: string): Promise<Response> {
     const found = server.transactions.find((t) => t.id === id)
     if (found === undefined) return error(404, 'not_found', 'There are no such undecided rows.')
     server.decided.push({ id, category_id })
+    if (server.brings) server.ruleSuggestions.push(server.brings)
+    server.brings = undefined
     server.reviewing = server.reviewing.filter((other) => other !== id)
     Object.assign(found, {
       category_id,
@@ -588,6 +614,8 @@ beforeEach(() => {
     reviewing: [],
     payees: [],
     suggestions: [],
+    ruleSuggestions: [],
+    accepted: [],
     decided: [],
     edits: [],
     batches: [],
@@ -2416,6 +2444,126 @@ describe('From Actual, undecided', () => {
       await flushPromises()
       expect(wrapper.find('article').exists()).toBe(false)
       expect(wrapper.get('main').text()).toContain('Nothing to review.')
+    })
+
+    describe('Make a rule?', () => {
+      const card = 'section[aria-label="Make a rule"]'
+      type Wrapper = Awaited<ReturnType<typeof open>>['wrapper']
+      const press = async (wrapper: Wrapper, name: string) => {
+        await wrapper
+          .findAll(`${card} button`)
+          .find((button) => button.text() === name)
+          ?.trigger('click')
+        await flushPromises()
+      }
+      /** Pet Shop's pick brings a suggestion, with Bakery next. */
+      async function picked() {
+        server.reviewing = [3, 2]
+        server.suggestions = [suggested]
+        server.payees = [{ id: 1, name: 'Pet Shop', review_mode: 'auto', look_alikes: [] }]
+        server.brings = {
+          id: 5,
+          payee_id: 1,
+          conditions: [{ type: 'payee_is', payee_id: 1 }],
+          actions: [{ type: 'set_category', category_id: 11 }],
+          drops_always_review: false,
+        }
+        const { wrapper } = await open('/review')
+        await settled()
+        await wrapper.get('article [role="group"] button').trigger('click')
+        await flushPromises()
+        expect(wrapper.find('article').exists()).toBe(false)
+        expect(wrapper.get(card).text()).toContain('Make a rule?If payee is Pet Shop')
+        expect(wrapper.get(card).text()).toContain('Then set category to Groceries')
+        // The second half of a double press does nothing.
+        await press(wrapper, 'Dismiss')
+        expect(wrapper.find(card).exists()).toBe(true)
+        await settled()
+        return wrapper
+      }
+
+      it('comes before the next transaction, and Accept opens the rule filled in', async () => {
+        const wrapper = await picked()
+        await press(wrapper, 'Accept')
+        const name = () => wrapper.get(`${card} input[name="rule-name"]`).element
+        expect((name() as HTMLInputElement).value).toBe('Pet Shop: Groceries')
+        // The pick can't be undone under the form; put away, the question is back.
+        const undo = wrapper.get('[aria-label^="Undo"]')
+        expect(undo.attributes('disabled')).toBeDefined()
+        await press(wrapper, 'Cancel')
+        expect(wrapper.get(card).text()).toContain('Make a rule?')
+        expect(undo.attributes('disabled')).toBeUndefined()
+
+        await press(wrapper, 'Accept')
+        await wrapper.get(`${card} form`).trigger('submit')
+        await flushPromises()
+        expect(server.accepted).toEqual([
+          {
+            name: 'Pet Shop: Groceries',
+            conditions: [{ type: 'payee_is', payee_id: 1 }],
+            actions: [{ type: 'set_category', category_id: 11 }],
+          },
+        ])
+        expect(wrapper.text()).toContain(
+          'Saved Pet Shop: Groceries. It changes no past transactions.',
+        )
+        expect(payee(wrapper)).toBe('Bakery')
+      })
+
+      it('is dismissed, or left for later, and brings up the next transaction', async () => {
+        const dismissed = await picked()
+        await press(dismissed, 'Dismiss')
+        expect(server.ruleSuggestions).toEqual([])
+        expect(dismissed.text()).toContain('Suggestion dismissed.')
+        expect(payee(dismissed)).toBe('Bakery')
+        dismissed.unmount()
+
+        const later = await picked()
+        await press(later, 'Later')
+        expect(server.ruleSuggestions).toHaveLength(1)
+        expect(payee(later)).toBe('Bakery')
+        // One that waits already isn't offered again.
+        await settled()
+        await later.get('article [role="group"] button').trigger('click')
+        await flushPromises()
+        expect(later.find(card).exists()).toBe(false)
+        expect(later.text()).toContain('Nothing to review.')
+      })
+
+      it('goes when the pick is undone, or when it was settled elsewhere', async () => {
+        const undone = await picked()
+        await undone.get('[aria-label^="Undo"]').trigger('click')
+        await flushPromises()
+        expect(undone.find(card).exists()).toBe(false)
+        expect(payee(undone)).toBe('Pet Shop')
+        undone.unmount()
+
+        const settledElsewhere = await picked()
+        server.ruleSuggestions = []
+        await press(settledElsewhere, 'Dismiss')
+        expect(settledElsewhere.text()).toContain("This suggestion isn't waiting anymore.")
+        expect(payee(settledElsewhere)).toBe('Bakery')
+      })
+
+      it('shows in a transaction’s detail after a change there', async () => {
+        const review = await picked()
+        await press(review, 'Later')
+        review.unmount()
+        server.brings = server.ruleSuggestions[0] && { ...server.ruleSuggestions[0], id: 6 }
+        server.transactions = server.transactions.map((t) => ({ ...t, category_id: null }))
+        const { wrapper } = await open('/transactions/3')
+        // The one that waits already isn't offered here.
+        expect(wrapper.find(card).exists()).toBe(false)
+        await wrapper.get('aside form select').setValue('11')
+        await wrapper.get('aside form').trigger('submit')
+        await flushPromises()
+        expect(wrapper.get(card).text()).toContain('If payee is Pet Shop')
+        await settled()
+        await press(wrapper, 'Dismiss')
+        expect(wrapper.find(card).exists()).toBe(false)
+        expect(wrapper.get('aside').text()).toContain('Suggestion dismissed.')
+        expect(server.ruleSuggestions.map(({ id }) => id)).toEqual([5])
+      })
     })
 
     it('keeps its card when an older row turns up', async () => {

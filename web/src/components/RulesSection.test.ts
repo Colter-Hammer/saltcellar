@@ -1,6 +1,7 @@
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { flushPromises, mount } from '@vue/test-utils'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { RuleSuggestion } from '@/api/ruleSuggestions'
 import RulesSection from './RulesSection.vue'
 
 beforeEach(() => {
@@ -12,6 +13,9 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+/** What the rules say was done; the suggestions have a line of their own. */
+const STATUS = '[aria-labelledby="rules-heading"] [role="status"]'
+
 const refusal = (status: number, message: string) =>
   Response.json({ error: { code: 'refused', message } }, { status })
 
@@ -19,6 +23,7 @@ const refusal = (status: number, message: string) =>
 async function show(
   change: (request: Request, rules: { id: number }[]) => Response | Promise<Response>,
   past: () => Response = () => Response.json({ transactions: 0 }),
+  suggestions: RuleSuggestion[] = [],
 ) {
   const rules = ['Rule A', 'Rule B'].map((name, index) => ({
     id: index + 1,
@@ -29,7 +34,8 @@ async function show(
   }))
   const lists: Record<string, unknown> = {
     '/api/v1/rules': { rules },
-    '/api/v1/payees': { payees: [] },
+    '/api/v1/rule-suggestions': { suggestions },
+    '/api/v1/payees': { payees: [{ id: 1, name: 'Demo Club', review_mode: 'always' }] },
     '/api/v1/accounts': { accounts: [] },
     '/api/v1/categories': { groups: [] },
     '/api/v1/tags': { tags: [] },
@@ -74,10 +80,10 @@ it('says so when the rule was deleted already', async () => {
   await section.get('[aria-label="Delete Rule A"]').trigger('click')
   await section.get('[role="alertdialog"] button').trigger('click')
   await vi.waitFor(() => {
-    expect(section.get('[role="status"]').text()).toBe('Rule A was already deleted.')
+    expect(section.get(STATUS).text()).toBe('Rule A was already deleted.')
   })
   await flushPromises()
-  expect(document.activeElement).toBe(section.get('[role="status"]').element)
+  expect(document.activeElement).toBe(section.get(STATUS).element)
   expect(section.findAll('li')).toHaveLength(1)
 })
 
@@ -97,7 +103,7 @@ async function saveRuleA(section: Awaited<ReturnType<typeof show>>) {
   await section.get('form').trigger('submit')
 }
 const saves = () => new Response(null, { status: 204 })
-const status = (section: Awaited<ReturnType<typeof show>>) => section.get('[role="status"]').text()
+const status = (section: Awaited<ReturnType<typeof show>>) => section.get(STATUS).text()
 
 it('offers a saved rule for the past transactions, and says how many it changed', async () => {
   const sent: string[] = []
@@ -250,4 +256,74 @@ it('starts nothing else while a save or an apply is on its way', async () => {
     expect(status(section)).toBe('Applied Rule C to 2 transactions.')
   })
   expect(section.get('[aria-label="Edit Rule A"]').attributes('disabled')).toBeUndefined()
+})
+
+describe('the suggested rules', () => {
+  const suggestion = (): RuleSuggestion => ({
+    id: 4,
+    payee_id: 1,
+    conditions: [{ type: 'payee_is', payee_id: 1 }],
+    actions: [{ type: 'send_to_review' }],
+    drops_always_review: true,
+  })
+  const LIST = '[aria-labelledby="suggested-rules-heading"]'
+
+  it('opens one’s rule filled in, and saves it', async () => {
+    const sent: string[] = []
+    const waiting = [suggestion()]
+    const section = await show(
+      (request) => {
+        sent.push(`${request.method} ${new URL(request.url).pathname}`)
+        waiting.pop()
+        return Response.json({ id: 9 }, { status: 201 })
+      },
+      undefined,
+      waiting,
+    )
+    expect(section.get(LIST).text()).toContain('If payee is Demo Club')
+    expect(section.get(LIST).text()).toContain('Accepting also stops always reviewing this payee')
+    await section.get(`${LIST} button`).trigger('click')
+    expect(section.get<HTMLInputElement>('input[name="rule-name"]').element.value).toBe('Demo Club')
+    expect(section.get('form').text()).toContain('Saving also stops always reviewing')
+    expect(section.get(`${LIST} button`).attributes('disabled')).toBeDefined()
+
+    // Put away, focus goes back to its Accept.
+    await section.get('form button[type="submit"] + button').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(section.get(`${LIST} button`).element)
+
+    await section.get(`${LIST} button`).trigger('click')
+    await section.get('form').trigger('submit')
+    await vi.waitFor(() => {
+      expect(status(section)).toBe('Saved Demo Club. It changes no past transactions.')
+    })
+    expect(sent).toEqual(['POST /api/v1/rule-suggestions/4/accept'])
+    expect(section.get(LIST).text()).toContain('No suggestions yet.')
+  })
+
+  it('dismisses one, or says why not', async () => {
+    const waiting = [suggestion()]
+    let refuse = true
+    const section = await show(
+      () => {
+        if (refuse) return refusal(500, 'Something broke.')
+        waiting.pop()
+        return new Response(null, { status: 204 })
+      },
+      undefined,
+      waiting,
+    )
+    const dismiss = () => section.get(`${LIST} button + button`).trigger('click')
+    await dismiss()
+    await vi.waitFor(() => {
+      expect(section.get(`${LIST} [role="alert"]`).text()).toBe('Something broke.')
+    })
+    refuse = false
+    await dismiss()
+    await vi.waitFor(() => {
+      expect(section.get(`${LIST} [role="status"]`).text()).toBe('Suggestion dismissed.')
+    })
+    expect(section.get(LIST).text()).toContain('No suggestions yet.')
+    expect(document.activeElement).toBe(section.get(`${LIST} [role="status"]`).element)
+  })
 })

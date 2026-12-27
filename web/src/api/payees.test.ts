@@ -40,7 +40,7 @@ async function setUp(status: number) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const used = inSetup(() => ({ payees: usePayees(), set: useSetReviewMode() }), queryClient)
   await flushPromises()
-  return { ...used, sent }
+  return { ...used, sent, reloaded: vi.spyOn(queryClient, 'invalidateQueries') }
 }
 
 describe('useSetReviewMode', () => {
@@ -52,6 +52,12 @@ describe('useSetReviewMode', () => {
       'PUT /api/v1/payees/1/review-mode {"review_mode":"always"}',
       'GET /api/v1/payees ',
     ])
+  })
+
+  it('reloads the suggested rules, which a setting may drop', async () => {
+    const { set, reloaded } = await setUp(204)
+    await set.mutateAsync({ id: 1, mode: 'never' })
+    expect(reloaded).toHaveBeenCalledWith({ queryKey: ['transactions', 'rule-suggestions'] })
   })
 
   it('throws on a refusal and reloads what the server has', async () => {

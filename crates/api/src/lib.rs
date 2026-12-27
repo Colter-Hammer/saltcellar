@@ -19,6 +19,7 @@ mod payees;
 mod profile;
 mod reset;
 mod review;
+mod rule_suggestions;
 mod rules;
 mod schedule;
 mod session;
@@ -103,6 +104,9 @@ pub use simplefin::{ClaimPolicy, SecretKey};
         rules::delete,
         rules::count_past,
         rules::apply_to_past,
+        rule_suggestions::list,
+        rule_suggestions::accept,
+        rule_suggestions::dismiss,
         sync_flags::resolve,
         sync_flags::set_splits,
         sync_flags::dropped,
@@ -361,6 +365,7 @@ pub fn router(state: AppState) -> Router {
         .route("/tags", get(transactions::tags))
         .merge(payees::routes())
         .merge(rules::routes())
+        .merge(rule_suggestions::routes())
         .route(
             "/categories",
             get(categories::list).post(categories::add_category),

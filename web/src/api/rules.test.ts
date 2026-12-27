@@ -2,6 +2,7 @@ import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent } from 'vue'
+import { useDismissSuggestion } from './ruleSuggestions'
 import {
   countPastTransactions,
   useApplyToPast,
@@ -22,6 +23,7 @@ const Host = defineComponent({
     remove: useDeleteRule(),
     save: useSaveRule(),
     apply: useApplyToPast(),
+    dismiss: useDismissSuggestion(),
   }),
   render: () => null,
 })
@@ -162,5 +164,35 @@ it('adds, changes and applies a rule', async () => {
     `PUT /api/v1/rules/4 ${body}`,
     'GET /api/v1/rules/4/past ',
     'POST /api/v1/rules/4/past ',
+  ])
+})
+
+it('makes a rule of a suggestion, or dismisses it, and reloads what that changes', async () => {
+  const sent: string[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (request: Request) => {
+      if (request.method === 'GET') return Response.json({ rules: [] })
+      sent.push(`${request.method} ${new URL(request.url).pathname} ${await request.text()}`)
+      return request.url.endsWith('/accept') ? Response.json({ id: 7 }, { status: 201 }) : done()
+    }),
+  )
+  const queryClient = new QueryClient()
+  const { vm } = mount(Host, { global: { plugins: [[VueQueryPlugin, { queryClient }]] } })
+  const reloaded = vi.spyOn(queryClient, 'invalidateQueries')
+  const rule = { name: 'Fake', conditions: [], actions: [] }
+  const suggestions = [{ queryKey: ['transactions', 'rule-suggestions'] }]
+  expect(await vm.save.mutateAsync({ suggestion: 3, rule })).toBe(7)
+  expect(reloaded.mock.calls).toEqual([
+    [{ queryKey: ['rules'] }],
+    suggestions,
+    [{ queryKey: ['payees'] }],
+  ])
+  reloaded.mockClear()
+  await vm.dismiss.mutateAsync(4)
+  expect(reloaded.mock.calls).toEqual([suggestions])
+  expect(sent).toEqual([
+    `POST /api/v1/rule-suggestions/3/accept ${JSON.stringify(rule)}`,
+    'POST /api/v1/rule-suggestions/4/dismiss ',
   ])
 })
