@@ -104,15 +104,15 @@ describe('useOffered', () => {
       await queryClient.invalidateQueries({ queryKey: RULE_SUGGESTIONS })
       await flushPromises()
     }
-    return { offer: used, payee, change, shown: () => used.current.value?.id }
+    return { offer: used, queryClient, payee, change, shown: () => used.current.value?.id }
   }
 
   it('offers only what the action brought for its payee, one at a time', async () => {
     const { offer, payee, change, shown } = await setUp([suggestion(1)])
-    const before = offer.waiting.value
+    offer.catchUp()
     await change([suggestion(1), suggestion(2, 5), suggestion(3), suggestion(4)])
     expect(shown()).toBeUndefined()
-    offer.offerSince(before)
+    offer.offerNew()
     expect(shown()).toBe(3)
     offer.next()
     expect(shown()).toBe(4)
@@ -125,9 +125,34 @@ describe('useOffered', () => {
     expect(shown()).toBeUndefined()
   })
 
+  it('offers what has loaded, before the query has told the components', async () => {
+    const { offer, queryClient, shown } = await setUp([])
+    offer.catchUp()
+    queryClient.setQueryData(RULE_SUGGESTIONS, [suggestion(1)])
+    offer.offerNew()
+    expect(shown()).toBe(1)
+    queryClient.setQueryData(RULE_SUGGESTIONS, [])
+    offer.offerNew()
+    expect(shown()).toBeUndefined()
+  })
+
+  it('doesn’t offer what settling one brought', async () => {
+    const { offer, change, shown } = await setUp([])
+    offer.catchUp()
+    await change([suggestion(1)])
+    offer.offerNew()
+    offer.hold(true)
+    await change([suggestion(2)])
+    offer.next()
+    offer.offerNew()
+    expect(shown()).toBeUndefined()
+  })
+
   it('goes with its suggestion, unless it’s held', async () => {
-    const { offer, change, shown } = await setUp([suggestion(1)])
-    offer.offerSince()
+    const { offer, change, shown } = await setUp([])
+    offer.catchUp()
+    await change([suggestion(1)])
+    offer.offerNew()
     offer.hold(true)
     await change([])
     expect([shown(), offer.held.value]).toEqual([1, true])
@@ -140,7 +165,7 @@ describe('useOffered', () => {
       () => useOffered(() => 1),
       () => Response.json({ error: { code: 'internal', message: 'Broken.' } }, { status: 500 }),
     )
-    used.offerSince(used.waiting.value)
+    used.offerNew()
     expect(used.current.value).toBeUndefined()
   })
 })

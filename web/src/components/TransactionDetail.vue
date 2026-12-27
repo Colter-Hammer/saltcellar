@@ -58,13 +58,15 @@ const saving = ref(false)
 const refused = ref<EntryErrors>()
 // Deleting a bank row asks first.
 const confirming = ref(false)
-// A rule suggested by a change made here: whichever for this payee turns up while it's open.
+// A rule suggested by a change made here: whichever for this payee turns up while it's open, except
+// what settling a suggestion brings.
 const payees = usePayees()
 const offer = useOffered(
   () => payees.data.value?.find(({ name }) => name === transaction.value?.payee)?.id,
 )
 watch(offer.waiting, (_now, before) => {
-  if (before) offer.offerSince(before)
+  if (before && !offer.held.value) offer.offerNew()
+  else offer.catchUp()
 })
 /** What came of it. */
 const ruled = ref('')
@@ -87,6 +89,12 @@ function settle(message: string) {
   offer.next()
   // The pressed button went with the card.
   ruledLine.value?.focus()
+}
+
+function hold(on: boolean) {
+  offer.hold(on)
+  // Put away after it was settled elsewhere: there's no card to go back to.
+  if (!offer.current.value) settle('')
 }
 
 async function save(entry: ManualEntry) {
@@ -262,7 +270,7 @@ const batch = computed(() => {
         v-if="offer.current.value"
         :key="offer.current.value.id"
         :suggestion="offer.current.value"
-        @hold="offer.hold"
+        @hold="hold"
         @done="settle"
       />
       <dl aria-label="Details" class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">

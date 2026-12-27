@@ -113,13 +113,13 @@ async function change(run: () => Promise<void>, payeeId?: number | null) {
   failure.value = undefined
   undoFailure.value = ''
   said.value = ''
-  const before = offer.waiting.value
+  if (payeeId != null) {
+    decidedPayee.value = payeeId
+    offer.clear()
+  }
   try {
     await run()
-    if (payeeId != null) {
-      decidedPayee.value = payeeId
-      offer.offerSince(before)
-    }
+    if (payeeId != null) offer.offerNew()
   } finally {
     saving.value = false
   }
@@ -150,6 +150,12 @@ function ruled(message: string) {
   said.value = message
   offer.next()
   return focusNext()
+}
+
+function hold(on: boolean) {
+  offer.hold(on)
+  // Put away after it was settled elsewhere: there's no card to go back to.
+  if (!offer.current.value) return ruled('')
 }
 
 function pick({ transaction, payee_id }: ReviewItem, categoryId: number) {
@@ -311,7 +317,7 @@ async function merge(id: number) {
       v-if="offer.current.value"
       :key="`rule-${String(offer.current.value.id)}`"
       :suggestion="offer.current.value"
-      @hold="offer.hold"
+      @hold="hold"
       @done="ruled"
     />
     <ReviewCard

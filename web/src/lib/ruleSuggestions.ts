@@ -1,10 +1,14 @@
 // The rules the app proposes (docs/spec/m3-categorization-review.md#rule-suggestions): which one a
 // **Make a rule?** card offers, and the rule it starts from.
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useAccounts } from '@/api/accounts'
 import { useCategories } from '@/api/categories'
 import type { RuleContent } from '@/api/rules'
-import { type RuleSuggestion, useRuleSuggestions } from '@/api/ruleSuggestions'
+import {
+  type RuleSuggestion,
+  useLoadedSuggestions,
+  useRuleSuggestions,
+} from '@/api/ruleSuggestions'
 import { usePayees, useTags } from '@/api/transactions'
 import { categoryNames, namesById, type RuleNames } from './rules'
 
@@ -58,35 +62,53 @@ export function suggestedRule(
  */
 export function useOffered(payeeId: () => number | null | undefined) {
   const { data } = useRuleSuggestions()
+  const loaded = useLoadedSuggestions()
+  // A query tells its components of a reload a moment after the action that awaited it goes on, so
+  // the action's end reads what was loaded itself.
+  const waiting = shallowRef(loaded())
+  watch(data, () => (waiting.value = loaded()), { flush: 'sync' })
+  const ids = () => new Set(waiting.value?.map(({ id }) => id))
+  /** The ones that aren't news. */
+  let known = ids()
   const offered = ref(new Set<number>())
   const held = ref<RuleSuggestion>()
   const current = computed(
     () =>
       held.value ??
-      data.value?.find(({ id, payee_id }) => offered.value.has(id) && payee_id === payeeId()),
+      waiting.value?.find(({ id, payee_id }) => offered.value.has(id) && payee_id === payeeId()),
   )
+  /** Takes what waits now as known, so only later ones are offered. */
+  function catchUp() {
+    waiting.value = loaded()
+    known = ids()
+  }
   return {
     /** Every suggestion waiting, whatever brought it. */
-    waiting: data,
+    waiting,
     current,
     held: computed(() => held.value !== undefined),
-    /** Offers those that weren't in `before`, the ones waiting before the action. */
-    offerSince(before: readonly RuleSuggestion[] = []) {
-      const known = new Set(before.map(({ id }) => id))
-      for (const { id } of data.value ?? []) if (!known.has(id)) offered.value.add(id)
+    catchUp,
+    /** Offers those that came since the last `catchUp` or `offerNew`. */
+    offerNew() {
+      const before = known
+      catchUp()
+      for (const id of known) if (!before.has(id)) offered.value.add(id)
     },
     /** Keeps `current` on the screen, or lets it go with its suggestion again. */
     hold(on: boolean) {
       held.value = on ? current.value : undefined
     },
-    /** `current` is settled, or left for later. */
+    /** `current` is settled, or left for later. What settling it brought waits in the list. */
     next() {
       if (current.value) offered.value.delete(current.value.id)
       held.value = undefined
+      catchUp()
     },
+    /** Offers nothing, until something new comes. */
     clear() {
       offered.value.clear()
       held.value = undefined
+      catchUp()
     },
   }
 }

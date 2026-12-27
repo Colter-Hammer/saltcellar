@@ -19,6 +19,12 @@ export function useRuleSuggestions() {
   })
 }
 
+/** Reads the suggestions last loaded, as of the call; undefined before they have been. */
+export function useLoadedSuggestions(): () => RuleSuggestion[] | undefined {
+  const queryClient = useQueryClient()
+  return () => queryClient.getQueryData<RuleSuggestion[]>(RULE_SUGGESTIONS)
+}
+
 /**
  * `POST /api/v1/rule-suggestions/{id}/dismiss`: turns one down for good. The suggestions reload
  * afterwards, whether it worked or not; a refusal throws an ApiError.

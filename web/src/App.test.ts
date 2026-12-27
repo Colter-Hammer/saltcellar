@@ -142,7 +142,11 @@ async function answer(request: Request): Promise<Response> {
     if (server.ruleSuggestions.length === waiting.length) {
       return error(404, 'not_found', "This suggestion isn't waiting anymore.")
     }
-    if (settling[2] === 'dismiss') return new Response(null, { status: 204 })
+    if (settling[2] === 'dismiss') {
+      if (server.brings) server.ruleSuggestions.push(server.brings)
+      server.brings = undefined
+      return new Response(null, { status: 204 })
+    }
     server.accepted.push(await request.json())
     return Response.json({ id: 9 }, { status: 201 })
   }
@@ -2543,6 +2547,19 @@ describe('From Actual, undecided', () => {
         await press(settledElsewhere, 'Dismiss')
         expect(settledElsewhere.text()).toContain("This suggestion isn't waiting anymore.")
         expect(payee(settledElsewhere)).toBe('Bakery')
+        settledElsewhere.unmount()
+
+        const whileEditing = await picked()
+        await press(whileEditing, 'Accept')
+        server.ruleSuggestions = []
+        await whileEditing.get(`${card} form`).trigger('submit')
+        await flushPromises()
+        expect(whileEditing.get(`${card} [role="alert"]`).text()).toBe(
+          "This suggestion isn't waiting anymore.",
+        )
+        await press(whileEditing, 'Cancel')
+        expect(whileEditing.find(card).exists()).toBe(false)
+        expect(payee(whileEditing)).toBe('Bakery')
       })
 
       it('shows in a transaction’s detail after a change there', async () => {
@@ -2559,10 +2576,13 @@ describe('From Actual, undecided', () => {
         await flushPromises()
         expect(wrapper.get(card).text()).toContain('If payee is Pet Shop')
         await settled()
+        // Dismissing one may bring the payee's next, which waits in the list.
+        server.brings = server.ruleSuggestions[0] && { ...server.ruleSuggestions[0], id: 7 }
         await press(wrapper, 'Dismiss')
+        await settled()
         expect(wrapper.find(card).exists()).toBe(false)
         expect(wrapper.get('aside').text()).toContain('Suggestion dismissed.')
-        expect(server.ruleSuggestions.map(({ id }) => id)).toEqual([5])
+        expect(server.ruleSuggestions.map(({ id }) => id)).toEqual([5, 7])
       })
     })
 
