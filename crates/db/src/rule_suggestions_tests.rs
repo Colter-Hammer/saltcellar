@@ -416,6 +416,15 @@ async fn another_category_is_suggested_when_the_last_one_was_dismissed() {
     correct(&pool, STATION, GAS, COFFEE).await;
     correct(&pool, STATION, GAS, FOOD).await;
     let coffee = whole_payee("repeated_correction", STATION, COFFEE);
+    assert_eq!(open(&pool).await, std::slice::from_ref(&coffee));
+    // At once, when both qualified already.
+    correct(&pool, STATION, COFFEE, GAS).await;
+    correct(&pool, STATION, COFFEE, GAS).await;
+    assert_eq!(
+        open(&pool).await,
+        [whole_payee("repeated_correction", STATION, GAS)]
+    );
+    dismiss_first(&pool).await;
     assert_eq!(open(&pool).await, [coffee]);
     // Once that one is accepted, the payee has its rule.
     exec(

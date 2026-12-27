@@ -64,9 +64,9 @@ pub async fn rule_suggestions(pool: &SqlitePool) -> Result<Vec<RuleSuggestion>, 
 /// If the database fails or holds a rule the app can't read.
 pub async fn dismiss_rule_suggestion(pool: &SqlitePool, id: i64) -> Result<bool, Error> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    let Some(dismissed) = sqlx::query!(
+    let Some(payee) = sqlx::query_scalar!(
         "UPDATE rule_suggestions SET status = 'dismissed' WHERE id = ? AND status = 'open'
-         RETURNING trigger, payee_id",
+         RETURNING payee_id",
         id
     )
     .fetch_optional(&mut *tx)
@@ -74,10 +74,9 @@ pub async fn dismiss_rule_suggestion(pool: &SqlitePool, id: i64) -> Result<bool,
     else {
         return Ok(false);
     };
-    // The rest of an amount split goes with its smaller side.
-    if dismissed.trigger == Trigger::AmountPattern.as_str()
-        && let Some(payee) = dismissed.payee_id
-    {
+    // The rest of an amount split goes with its smaller side; another category corrected to twice
+    // takes the dismissed one's place.
+    if let Some(payee) = payee {
         refresh_payee(&mut tx, payee).await?;
     }
     tx.commit().await?;
