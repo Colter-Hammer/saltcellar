@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO classifier_runs (trigger, started_at) VALUES (?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "f7d4897063a5bd840e4e24ca4882d23dcc8f1f1d17780beadf5ad48a1075922b"
+}

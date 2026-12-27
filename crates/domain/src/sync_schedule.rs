@@ -31,7 +31,7 @@ pub const RAW_RESPONSES_KEPT: SignedDuration = SignedDuration::from_hours(7 * 24
 
 /// The time of day the daily sync runs, in the household timezone (the `sync.time` setting).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SyncTime(Time);
+pub struct SyncTime(pub(crate) Time);
 
 impl Default for SyncTime {
     /// 06:13: after the provider's overnight refresh, and off the hour as the Bridge asks.

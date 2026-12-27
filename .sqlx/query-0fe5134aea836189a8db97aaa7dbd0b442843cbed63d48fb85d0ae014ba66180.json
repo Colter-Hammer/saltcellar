@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM classifier_model",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "0fe5134aea836189a8db97aaa7dbd0b442843cbed63d48fb85d0ae014ba66180"
+}

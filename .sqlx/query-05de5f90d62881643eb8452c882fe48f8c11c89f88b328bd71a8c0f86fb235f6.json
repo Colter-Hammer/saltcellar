@@ -1,0 +1,57 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT coalesce(p.name, '') AS \"payee!: String\", t.raw_description, t.amount_minor,\n             c.id AS \"category!: i64\"\n           FROM transactions t\n           JOIN categories c ON c.id = t.category_id AND NOT c.hidden\n           JOIN category_groups g ON g.id = c.group_id AND NOT g.hidden\n           LEFT JOIN payees p ON p.id = t.payee_id\n           WHERE NOT EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)\n             AND NOT EXISTS (SELECT 1 FROM transfers x WHERE x.from_txn_id = t.id OR x.to_txn_id = t.id)\n           ORDER BY t.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "payee!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "raw_description",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "raw_description"
+          }
+        }
+      },
+      {
+        "name": "amount_minor",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "amount_minor"
+          }
+        }
+      },
+      {
+        "name": "category!: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "categories",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "05de5f90d62881643eb8452c882fe48f8c11c89f88b328bd71a8c0f86fb235f6"
+}

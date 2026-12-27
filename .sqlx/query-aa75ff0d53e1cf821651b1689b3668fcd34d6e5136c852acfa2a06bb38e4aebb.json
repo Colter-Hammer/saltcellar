@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM classifier_runs WHERE started_at < ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "aa75ff0d53e1cf821651b1689b3668fcd34d6e5136c852acfa2a06bb38e4aebb"
+}

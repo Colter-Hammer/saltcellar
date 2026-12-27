@@ -1240,6 +1240,7 @@ mod manual_adoption;
 mod matching;
 mod ofx_import;
 mod payees;
+mod retrain;
 mod review;
 mod rules;
 mod schedule;

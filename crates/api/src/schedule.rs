@@ -1,7 +1,9 @@
-//! When bank syncs start on their own (docs/spec/m2-bank-data.md#sync-runs): the daily run at
-//! `sync.time` in the household timezone, retries after a transient failure, and the catch-up a
-//! few minutes after a start that finds the last successful sync over 20 hours old. The rules
-//! are `domain::sync_schedule`'s; this module keeps what waits to run and runs it.
+//! The in-process scheduler (docs/spec/foundations.md#background-jobs-agent). It runs the
+//! classifier's retrain (`crate::retrain`) and the bank syncs that start on their own
+//! (docs/spec/m2-bank-data.md#sync-runs): the daily run at `sync.time` in the household timezone,
+//! retries after a transient failure, and the catch-up a few minutes after a start that finds the
+//! last successful sync over 20 hours old. The rules for syncs are `domain::sync_schedule`'s; this
+//! module keeps what waits to run and runs it.
 //!
 //! [`tick`] does whatever is due by the state's clock; the server calls it every
 //! [`TICK`], tests after moving a fake clock. A trigger that finds a sync running joins it: it
@@ -13,7 +15,7 @@ use domain::sync_schedule::{self as rules, SyncTime};
 use jiff::Timestamp;
 
 use crate::sync::{self, Ran};
-use crate::{ApiError, AppState};
+use crate::{ApiError, AppState, retrain};
 
 /// How often the server looks for due work *(agent)*.
 const TICK: Duration = Duration::from_secs(30);
@@ -39,18 +41,29 @@ struct Retry {
 
 impl AppState {
     /// Starts the schedule: plans this start's catch-up, then does what is due every 30 seconds
-    /// for as long as the process runs.
+    /// for as long as the process runs. A long retrain doesn't hold up a sync; a retrain that
+    /// comes due during a sync starts after it.
     ///
     /// # Errors
     /// If the database fails while planning the catch-up.
-    pub async fn start_sync_schedule(&self) -> Result<tokio::task::JoinHandle<()>, db::Error> {
+    pub async fn start_schedule(&self) -> Result<tokio::task::JoinHandle<()>, db::Error> {
         plan_catch_up(self).await?;
+        retrain::app_started(self).await?;
         let state = self.clone();
         Ok(tokio::spawn(async move {
             let mut every = tokio::time::interval(TICK);
             every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
                 every.tick().await;
+                let retraining = state.clone();
+                tokio::spawn(async move {
+                    if let Err(error) = retrain::tick(&retraining).await {
+                        tracing::warn!(
+                            code = error.code(),
+                            "the classifier's schedule failed a step"
+                        );
+                    }
+                });
                 if let Err(error) = tick(&state).await {
                     tracing::warn!(code = error.code(), "the bank sync schedule failed a step");
                 }

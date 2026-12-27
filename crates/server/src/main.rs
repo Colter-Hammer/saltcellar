@@ -153,7 +153,7 @@ async fn run(config: Config) -> Result<(), StartError> {
             "BUDGET_SYNC_REQUEST_CAP is set: the daily Bridge request cap is changed (a development setting)"
         );
     }
-    state.start_sync_schedule().await?;
+    state.start_schedule().await?;
     let app = web::app(api::router(state), dist);
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown())

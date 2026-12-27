@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT max(decided_at) AS \"at: String\" FROM review_undos",
+  "describe": {
+    "columns": [
+      {
+        "name": "at: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "ca6ebe3c6fc5c86dd1f49f4f242400d3e58d3532f7629492276079b55a113fd3"
+}
