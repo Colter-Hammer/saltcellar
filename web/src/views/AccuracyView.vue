@@ -110,7 +110,7 @@ const groups = computed(() => {
         />
         <div v-else class="flex flex-col items-center gap-2 py-12 text-muted-foreground">
           <ChartLine class="size-8" aria-hidden="true" />
-          <p>The app hasn’t categorized anything on its own yet.</p>
+          <p class="text-center">The app hasn’t categorized anything on its own yet.</p>
         </div>
       </section>
     </template>

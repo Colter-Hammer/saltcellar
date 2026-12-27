@@ -37,7 +37,7 @@ function words(month: AccuracyMonth): string {
     <p class="min-h-5 text-sm text-muted-foreground tabular-nums">
       {{ said ?? 'Pick a point for its numbers.' }}
     </p>
-    <div class="flex gap-3">
+    <div class="mt-2 flex gap-3">
       <div
         aria-hidden="true"
         class="relative w-10 text-right text-xs text-muted-foreground tabular-nums"
