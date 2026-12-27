@@ -117,10 +117,12 @@ async function open() {
 it('says what is usual, fixes all of one payee and keeps all of another', async () => {
   const { server, wrapper, card, press, said, settled } = await open()
   expect(card(1).text()).toContain('Usually Gas (8 of 10). 2 are labelled otherwise.')
-  await press(1, 'Fix all → Gas')
+  // Twice at once: only the first counts.
+  await Promise.all([press(1, 'Fix all → Gas'), press(1, 'Fix all → Gas')])
   await vi.waitFor(() => {
     expect(card(1).exists()).toBe(false)
   })
+  expect(server.sent).toHaveLength(1)
   expect(said()).toBe('Demo 1: 2 transactions fixed to Gas.')
   await vi.waitFor(() => {
     expect(document.activeElement).toBe(card(2).get('h2').element)
