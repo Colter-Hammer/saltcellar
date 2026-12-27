@@ -203,6 +203,15 @@ async fn merge(
     )
     .execute(&mut **tx)
     .await?;
+    // Nor does the history re-check flag a row the household kept.
+    sqlx::query!(
+        "INSERT OR IGNORE INTO recheck_keeps (transaction_id, kept_by, kept_at)
+         SELECT ?, kept_by, kept_at FROM recheck_keeps WHERE transaction_id = ?",
+        survivor,
+        other
+    )
+    .execute(&mut **tx)
+    .await?;
     crate::synced_rows::remove(tx, other).await?;
     sqlx::query!(
         "UPDATE transactions

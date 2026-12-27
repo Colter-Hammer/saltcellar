@@ -10,6 +10,7 @@ mod connection_accounts;
 mod csv_import;
 mod dropped;
 mod edit;
+mod history_recheck;
 mod household;
 mod imports;
 mod leftovers;
@@ -72,6 +73,7 @@ pub use csv_import::{
 };
 pub use dropped::{DroppedRow, RestoreError, dropped_rows, restore_dropped};
 pub use edit::edit_transaction;
+pub use history_recheck::{FlaggedRow, PayeeRecheck, history_recheck};
 pub use household::{Household, household};
 pub use imports::{
     ActualCommit, Batch, Committed, CommittedAccount, ImportError, Overlaps, UndoError, Undone,
@@ -286,6 +288,7 @@ mod tests {
                 "payee_look_alikes",
                 "payee_merged_names",
                 "payees",
+                "recheck_keeps",
                 "rejected_transfers",
                 "review_undos",
                 "rule_suggestions",

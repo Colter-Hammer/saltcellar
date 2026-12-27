@@ -1232,6 +1232,7 @@ mod categories;
 mod connection_accounts;
 mod csv_import;
 mod edit;
+mod history_recheck;
 mod import;
 mod import_overlap;
 mod manual;

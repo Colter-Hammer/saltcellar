@@ -97,6 +97,8 @@ describe('commitActualImport', () => {
       transfer: 0,
       uncategorized: 0,
       linked_transfers: 0,
+      likely_slips: 0,
+      slip_payees: 0,
     }
     answer(201, JSON.stringify(done))
     expect(await commitActualImport('abc', request)).toEqual(done)

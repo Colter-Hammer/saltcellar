@@ -1501,6 +1501,37 @@
         }
       }
     },
+    "/api/v1/history-recheck": {
+      "get": {
+        "tags": [
+          "history_recheck"
+        ],
+        "summary": "`GET /api/v1/history-recheck`: re-checks the whole history as it is now. Nothing changes; a\ntransaction the household kept is never listed again.",
+        "operationId": "getHistoryRecheck",
+        "responses": {
+          "200": {
+            "description": "The payees with likely slips.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryRecheck"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/household": {
       "get": {
         "tags": [
@@ -5885,7 +5916,9 @@
           "undecided",
           "transfer",
           "uncategorized",
-          "linked_transfers"
+          "linked_transfers",
+          "likely_slips",
+          "slip_payees"
         ],
         "properties": {
           "accounts": {
@@ -5906,6 +5939,12 @@
             "format": "int64",
             "description": "The import batch, which Settings › Imports can undo."
           },
+          "likely_slips": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What the history re-check found right after, over the whole history, not only this import's\nrows: how many rows are likely slips. `GET /api/v1/history-recheck` lists them.",
+            "minimum": 0
+          },
           "linked_transfers": {
             "type": "integer",
             "format": "int64",
@@ -5922,6 +5961,12 @@
             "type": "integer",
             "format": "int64",
             "description": "Rows that were there already, synced or from an earlier import: they took Actual's\ncategory, notes and payee instead of coming in again.",
+            "minimum": 0
+          },
+          "slip_payees": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many payees those are across.",
             "minimum": 0
           },
           "transfer": {
@@ -7325,6 +7370,22 @@
           }
         }
       },
+      "HistoryRecheck": {
+        "type": "object",
+        "description": "What the re-check found.",
+        "required": [
+          "payees"
+        ],
+        "properties": {
+          "payees": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecheckPayee"
+            },
+            "description": "The payees with likely slips, the most slips first; empty when there's nothing to fix."
+          }
+        }
+      },
       "HistoryRun": {
         "type": "object",
         "description": "A run in the history, with each account's result.",
@@ -7959,6 +8020,81 @@
             "description": "0 = Sunday … 6 = Saturday; null = from the locale.",
             "maximum": 6,
             "minimum": 0
+          }
+        }
+      },
+      "RecheckPayee": {
+        "type": "object",
+        "description": "\"Usually Gas (47 of 49)\", and the transactions that aren't.",
+        "required": [
+          "payee_id",
+          "payee",
+          "usual_category_id",
+          "usual_rows",
+          "categorized_rows",
+          "flagged"
+        ],
+        "properties": {
+          "categorized_rows": {
+            "type": "integer",
+            "format": "int64",
+            "description": "All its transactions in one category, those kept earlier included. Split ones and transfers\ndon't count.",
+            "minimum": 0
+          },
+          "flagged": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecheckRow"
+            },
+            "description": "The likely slips, newest first; never empty."
+          },
+          "payee": {
+            "type": "string"
+          },
+          "payee_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "usual_category_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The category most of its transactions have: the fix proposed."
+          },
+          "usual_rows": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "RecheckRow": {
+        "type": "object",
+        "description": "A transaction that's likely in the wrong category.",
+        "required": [
+          "id",
+          "date",
+          "amount_minor",
+          "category_id"
+        ],
+        "properties": {
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "In minor units: negative is money out."
+          },
+          "category_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The category it has now."
+          },
+          "date": {
+            "type": "string",
+            "description": "`YYYY-MM-DD`."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The transaction's id."
           }
         }
       },

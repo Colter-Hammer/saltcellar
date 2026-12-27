@@ -390,6 +390,8 @@ describe('the commit', () => {
       transfer: 0,
       uncategorized: 2,
       linked_transfers: 0,
+      likely_slips: 0,
+      slip_payees: 0,
     }
     expect(describeDone(done, 'en-US')).toEqual([
       '1 account created',

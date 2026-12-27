@@ -455,6 +455,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/history-recheck": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * `GET /api/v1/history-recheck`: re-checks the whole history as it is now. Nothing changes; a
+         *     transaction the household kept is never listed again.
+         */
+        get: operations["getHistoryRecheck"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/household": {
         parameters: {
             query?: never;
@@ -1718,6 +1738,12 @@ export interface components {
             batch_id: number;
             /**
              * Format: int64
+             * @description What the history re-check found right after, over the whole history, not only this import's
+             *     rows: how many rows are likely slips. `GET /api/v1/history-recheck` lists them.
+             */
+            likely_slips: number;
+            /**
+             * Format: int64
              * @description Transfers linked between two imported accounts; their legs are among the rows marked
              *     transfer.
              */
@@ -1733,6 +1759,11 @@ export interface components {
              *     category, notes and payee instead of coming in again.
              */
             matched: number;
+            /**
+             * Format: int64
+             * @description How many payees those are across.
+             */
+            slip_payees: number;
             /**
              * Format: int64
              * @description Rows marked transfer: those whose category goes to Transfer, and transfer legs.
@@ -2275,6 +2306,11 @@ export interface components {
              */
             status: string;
         };
+        /** @description What the re-check found. */
+        HistoryRecheck: {
+            /** @description The payees with likely slips, the most slips first; empty when there's nothing to fix. */
+            payees: components["schemas"]["RecheckPayee"][];
+        };
         /** @description A run in the history, with each account's result. */
         HistoryRun: {
             /** @description By account name. */
@@ -2538,6 +2574,47 @@ export interface components {
              * @description 0 = Sunday … 6 = Saturday; null = from the locale.
              */
             week_start?: number | null;
+        };
+        /** @description "Usually Gas (47 of 49)", and the transactions that aren't. */
+        RecheckPayee: {
+            /**
+             * Format: int64
+             * @description All its transactions in one category, those kept earlier included. Split ones and transfers
+             *     don't count.
+             */
+            categorized_rows: number;
+            /** @description The likely slips, newest first; never empty. */
+            flagged: components["schemas"]["RecheckRow"][];
+            payee: string;
+            /** Format: int64 */
+            payee_id: number;
+            /**
+             * Format: int64
+             * @description The category most of its transactions have: the fix proposed.
+             */
+            usual_category_id: number;
+            /** Format: int64 */
+            usual_rows: number;
+        };
+        /** @description A transaction that's likely in the wrong category. */
+        RecheckRow: {
+            /**
+             * Format: int64
+             * @description In minor units: negative is money out.
+             */
+            amount_minor: number;
+            /**
+             * Format: int64
+             * @description The category it has now.
+             */
+            category_id: number;
+            /** @description `YYYY-MM-DD`. */
+            date: string;
+            /**
+             * Format: int64
+             * @description The transaction's id.
+             */
+            id: number;
         };
         /** @description An account in another currency than the household's: recorded, never tracked. */
         RefusedAccount: {
@@ -4358,6 +4435,35 @@ export interface operations {
             };
             /** @description The database isn't answering. */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getHistoryRecheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The payees with likely slips. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryRecheck"];
+                };
+            };
+            /** @description `login_required`: no live session. */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

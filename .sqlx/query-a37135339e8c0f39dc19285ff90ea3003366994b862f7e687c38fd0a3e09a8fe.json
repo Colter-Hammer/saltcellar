@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO recheck_keeps (transaction_id, kept_by, kept_at)\n         SELECT ?, snapshot ->> '$.recheck_keep.by', snapshot ->> '$.recheck_keep.at'\n         FROM dropped_transactions\n         WHERE id = ? AND snapshot ->> '$.recheck_keep.at' IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "a37135339e8c0f39dc19285ff90ea3003366994b862f7e687c38fd0a3e09a8fe"
+}

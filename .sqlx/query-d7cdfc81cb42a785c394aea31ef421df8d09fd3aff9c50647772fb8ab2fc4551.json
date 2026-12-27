@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO recheck_keeps (transaction_id, kept_by, kept_at)\n         SELECT ?, kept_by, kept_at FROM recheck_keeps WHERE transaction_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "d7cdfc81cb42a785c394aea31ef421df8d09fd3aff9c50647772fb8ab2fc4551"
+}

@@ -530,6 +530,11 @@ pub struct ActualImportDone {
     /// Transfers linked between two imported accounts; their legs are among the rows marked
     /// transfer.
     linked_transfers: u64,
+    /// What the history re-check found right after, over the whole history, not only this import's
+    /// rows: how many rows are likely slips. `GET /api/v1/history-recheck` lists them.
+    likely_slips: u64,
+    /// How many payees those are across.
+    slip_payees: u64,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -748,6 +753,12 @@ pub async fn commit(
             transfer: counts.transfer,
             uncategorized: counts.uncategorized,
             linked_transfers: committed.linked_transfers,
+            likely_slips: committed
+                .recheck
+                .iter()
+                .map(|payee| payee.flagged.len() as u64)
+                .sum(),
+            slip_payees: committed.recheck.len() as u64,
         }),
     ))
 }

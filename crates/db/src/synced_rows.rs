@@ -376,7 +376,7 @@ async fn missed_pending(
 /// Removes pending row `id` the bank stopped sending, keeping it whole in
 /// `dropped_transactions`: `user_edited` when the household categorized it by hand, edited it,
 /// gave it a memo, a split or a tag, or excluded it from budgets *(agent)*.
-async fn drop_row(
+pub(crate) async fn drop_row(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     id: i64,
     at: &str,
@@ -406,7 +406,9 @@ async fn drop_row(
                    'memo', s.memo))
                  FROM transaction_splits s WHERE s.transaction_id = t.id)),
                'tags', json((SELECT json_group_array(g.tag_id)
-                 FROM transaction_tags g WHERE g.transaction_id = t.id))),
+                 FROM transaction_tags g WHERE g.transaction_id = t.id)),
+               'recheck_keep', (SELECT json_object('by', k.kept_by, 'at', k.kept_at)
+                 FROM recheck_keeps k WHERE k.transaction_id = t.id)),
              t.categorized_by IS 'user' OR t.updated_by IS NOT NULL OR t.memo IS NOT NULL
                OR t.exclude_from_budget = 1
                OR EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)

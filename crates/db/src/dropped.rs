@@ -180,6 +180,16 @@ pub async fn restore_dropped(
     .execute(&mut *tx)
     .await?;
     sqlx::query!(
+        "INSERT INTO recheck_keeps (transaction_id, kept_by, kept_at)
+         SELECT ?, snapshot ->> '$.recheck_keep.by', snapshot ->> '$.recheck_keep.at'
+         FROM dropped_transactions
+         WHERE id = ? AND snapshot ->> '$.recheck_keep.at' IS NOT NULL",
+        restored,
+        id
+    )
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query!(
         "UPDATE dropped_transactions SET restored_at = ? WHERE id = ?",
         at,
         id
