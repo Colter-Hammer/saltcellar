@@ -7,22 +7,27 @@
 // is immediate: the screen offers Undo (docs/spec/m2-bank-data.md#manual-entry). A row from the
 // bank can be deleted too, after a warning that suggests excluding it from budgets instead; its
 // id is kept so sync never brings it back (docs/spec/m2-bank-data.md#deleting-a-synced-row).
+// A rule that a change here suggests is offered under the form
+// (docs/spec/m3-categorization-review.md#rule-suggestions).
 // A row with a sync flag shows it first, with its action (docs/spec/m2-bank-data.md#sync-health-in-the-ui).
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 import { ApiError } from '@/api/client'
 import {
   type ManualEntry,
   type SplitLineEntry,
   useManualEdits,
+  usePayees,
   useTransaction,
 } from '@/api/transactions'
 import GroupMark from '@/components/GroupMark.vue'
 import ManualEntryForm from '@/components/ManualEntryForm.vue'
+import MakeRuleCard from '@/components/MakeRuleCard.vue'
 import Money from '@/components/Money.vue'
 import SyncFlagPanel from '@/components/SyncFlagPanel.vue'
 import TransactionEditForm from '@/components/TransactionEditForm.vue'
 import { formatDate, useFormatting } from '@/lib/format'
 import { type EntryErrors, entryOf, fieldsOf } from '@/lib/manual'
+import { useOffered } from '@/lib/ruleSuggestions'
 import { splitEntriesOf } from '@/lib/split'
 import { flagBadge } from '@/lib/syncFlags'
 import {
@@ -53,14 +58,44 @@ const saving = ref(false)
 const refused = ref<EntryErrors>()
 // Deleting a bank row asks first.
 const confirming = ref(false)
+// A rule suggested by a change made here: whichever for this payee turns up while it's open, except
+// what settling a suggestion brings.
+const payees = usePayees()
+const offer = useOffered(
+  () => payees.data.value?.find(({ name }) => name === transaction.value?.payee)?.id,
+)
+watch(offer.waiting, (_now, before) => {
+  if (before && !offer.held.value) offer.offerNew()
+  else offer.catchUp()
+})
+/** What came of it. */
+const ruled = ref('')
+
 watch(
   () => props.id,
   () => {
+    offer.clear()
+    ruled.value = ''
     editing.value = false
     refused.value = undefined
     confirming.value = false
   },
 )
+
+const ruledLine = useTemplateRef<HTMLParagraphElement>('ruledLine')
+
+function settle(message: string) {
+  ruled.value = message
+  offer.next()
+  // The pressed button went with the card.
+  ruledLine.value?.focus()
+}
+
+function hold(on: boolean) {
+  offer.hold(on)
+  // Put away after it was settled elsewhere: there's no card to go back to.
+  if (!offer.current.value) settle('')
+}
 
 async function save(entry: ManualEntry) {
   failure.value = ''
@@ -227,6 +262,17 @@ const batch = computed(() => {
         </div>
       </section>
       <TransactionEditForm :key="transaction.id" :transaction="transaction" />
+      <!-- Always here, so a screen reader hears what arrives in it. -->
+      <p ref="ruledLine" role="status" tabindex="-1" class="text-sm" :class="{ 'sr-only': !ruled }">
+        {{ ruled || (offer.current.value ? 'A rule is suggested.' : '') }}
+      </p>
+      <MakeRuleCard
+        v-if="offer.current.value"
+        :key="offer.current.value.id"
+        :suggestion="offer.current.value"
+        @hold="hold"
+        @done="settle"
+      />
       <dl aria-label="Details" class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
         <dt class="text-muted-foreground">Date</dt>
         <dd>{{ formatDate(transaction.date, formatting) }}</dd>

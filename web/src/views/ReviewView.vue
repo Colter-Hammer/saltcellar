@@ -2,7 +2,7 @@
 // The Review inbox (docs/spec/m3-categorization-review.md#review), one transaction at a time,
 // oldest first: a pick, a split or a transfer is the person's own choice and brings up the next.
 // Skip sends one to the back of the queue while this screen is open, and Undo takes back the last
-// of these.
+// of these. A rule the change suggests is offered before the next one.
 import { CircleCheck } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { ApiError } from '@/api/client'
@@ -10,8 +10,10 @@ import { type ReviewMode, usePayeeEdits, useSetReviewMode } from '@/api/payees'
 import { type ReviewItem, useReviewCount, useReviewInbox, useUndoReview } from '@/api/review'
 import { type SplitLineEntry, usePayees, useSetCategory, useSetSplits } from '@/api/transactions'
 import { useMakeTransfer } from '@/api/transfers'
+import MakeRuleCard from '@/components/MakeRuleCard.vue'
 import ReviewCard from '@/components/ReviewCard.vue'
 import { closestLookAlike } from '@/lib/payees'
+import { useOffered } from '@/lib/ruleSuggestions'
 import { reviewQueue, skipToBack } from '@/lib/review'
 import { categoryLabel, payeeLabel } from '@/lib/transactions'
 
@@ -81,8 +83,11 @@ const failure = ref<{ id: number; message: string }>()
 /** The last pick, split, transfer or skip, in words, and what Undo needs to take it back. */
 const last = ref<{ id: number; message: string; skippedBefore?: number[] }>()
 const undoFailure = ref('')
-/** What a merge moved. */
-const merged = ref('')
+/** What a merge moved, or what came of a suggested rule. */
+const said = ref('')
+/** The payee last decided on, whose new suggestions come before the next card. */
+const decidedPayee = ref<number | null>()
+const offer = useOffered(() => decidedPayee.value)
 const screen = ref<HTMLElement>()
 
 // While something saves, the count and the decided disagree for a moment, so the bar waits.
@@ -99,14 +104,22 @@ function words(error: unknown): string {
   return error instanceof ApiError ? error.message : 'Something went wrong.'
 }
 
-/** Runs one change, the only one at a time; it throws what the change throws. */
-async function change(run: () => Promise<void>) {
+/**
+ * Runs one change, the only one at a time, then offers the rules it brought for payee `payeeId`; it
+ * throws what the change throws.
+ */
+async function change(run: () => Promise<void>, payeeId?: number | null) {
   saving.value = true
   failure.value = undefined
   undoFailure.value = ''
-  merged.value = ''
+  said.value = ''
+  if (payeeId != null) {
+    decidedPayee.value = payeeId
+    offer.clear()
+  }
   try {
     await run()
+    if (payeeId != null) offer.offerNew()
   } finally {
     saving.value = false
   }
@@ -122,24 +135,41 @@ async function focusNext() {
 }
 
 /** `change` on card `id`, which says why it failed; the focus follows if the card went. */
-async function changeCard(id: number, run: () => Promise<void>) {
+async function changeCard(id: number, run: () => Promise<void>, payeeId?: number | null) {
   if (saving.value) return
   try {
-    await change(run)
+    await change(run, payeeId)
   } catch (error) {
     failure.value = { id, message: words(error) }
   }
-  if (current.value?.transaction.id !== id) await focusNext()
+  if (offer.current.value || current.value?.transaction.id !== id) await focusNext()
 }
 
-function pick({ transaction }: ReviewItem, categoryId: number) {
+/** The suggested rule is settled, or left for later: the next card's turn. */
+function ruled(message: string) {
+  said.value = message
+  offer.next()
+  return focusNext()
+}
+
+function hold(on: boolean) {
+  offer.hold(on)
+  // Put away after it was settled elsewhere: there's no card to go back to.
+  if (!offer.current.value) return ruled('')
+}
+
+function pick({ transaction, payee_id }: ReviewItem, categoryId: number) {
   const { id } = transaction
-  return changeCard(id, async () => {
-    // Settles once the inbox has reloaded, so the next card's suggestions count this pick.
-    const row = await setCategory.mutateAsync({ id, categoryId })
-    decided.value.add(id)
-    last.value = { id, message: `${payeeLabel(transaction)}: ${categoryLabel(row)}` }
-  })
+  return changeCard(
+    id,
+    async () => {
+      // Settles once the inbox has reloaded, so the next card's suggestions count this pick.
+      const row = await setCategory.mutateAsync({ id, categoryId })
+      decided.value.add(id)
+      last.value = { id, message: `${payeeLabel(transaction)}: ${categoryLabel(row)}` }
+    },
+    payee_id,
+  )
 }
 
 function transfer({ transaction }: ReviewItem, accountId: number) {
@@ -152,14 +182,14 @@ function transfer({ transaction }: ReviewItem, accountId: number) {
 }
 
 /** The split sheet stays open and says why when this throws. */
-async function split({ transaction }: ReviewItem, lines: SplitLineEntry[]) {
+async function split({ transaction, payee_id }: ReviewItem, lines: SplitLineEntry[]) {
   const { id } = transaction
   try {
     await change(async () => {
       const row = await setSplits.mutateAsync({ id, lines })
       decided.value.add(id)
       last.value = { id, message: `${payeeLabel(transaction)}: ${categoryLabel(row)}` }
-    })
+    }, payee_id)
   } finally {
     if (current.value?.transaction.id !== id) await focusNext()
   }
@@ -173,7 +203,7 @@ function skip({ transaction }: ReviewItem) {
   const { id } = transaction
   failure.value = undefined
   undoFailure.value = ''
-  merged.value = ''
+  said.value = ''
   last.value = {
     id,
     message: `${payeeLabel(transaction)}: skipped`,
@@ -187,12 +217,13 @@ function skip({ transaction }: ReviewItem) {
 /** Puts the last pick, split, transfer or skip back as it was, on the card again. */
 async function undo() {
   const action = last.value
-  if (saving.value || !action) return
+  if (saving.value || !action || offer.held.value) return
   const { id, skippedBefore } = action
   try {
     await change(async () => {
       if (skippedBefore) skipped.value = skippedBefore
       else await undoReview.mutateAsync(id)
+      offer.clear()
       decided.value.delete(id)
       last.value = undefined
       shownId.value = id
@@ -228,13 +259,17 @@ function alwaysReview(id: number, on: boolean) {
 async function merge(id: number) {
   const [from, into] = [payee.value, lookAlike.value]
   if (!from || !into) return
-  await changeCard(id, async () => {
-    const { transactions } = await payeeEdits.merge(from.id, into.id)
-    const moved = transactions === 1 ? '1 transaction' : `${String(transactions)} transactions`
-    merged.value = `Merged ${from.name} into ${into.name}: ${moved} moved.`
-  })
+  await changeCard(
+    id,
+    async () => {
+      const { transactions } = await payeeEdits.merge(from.id, into.id)
+      const moved = transactions === 1 ? '1 transaction' : `${String(transactions)} transactions`
+      said.value = `Merged ${from.name} into ${into.name}: ${moved} moved.`
+    },
+    into.id,
+  )
   // The card is another now, under the kept payee.
-  if (merged.value !== '') await focusNext()
+  if (said.value !== '') await focusNext()
 }
 </script>
 
@@ -253,7 +288,7 @@ async function merge(id: number) {
           class="min-h-row-touch shrink-0 rounded-md border px-3 py-1 font-medium hover:bg-accent disabled:opacity-50 lg:min-h-0"
           :aria-label="last ? `Undo ${last.message}` : 'Undo'"
           :aria-disabled="saving"
-          :disabled="!last"
+          :disabled="!last || offer.held.value"
           @click="undo"
         >
           Undo
@@ -274,12 +309,19 @@ async function merge(id: number) {
       </div>
     </div>
     <p v-if="undoFailure" role="alert" class="text-destructive">{{ undoFailure }}</p>
-    <p v-if="merged" role="status" class="text-sm">{{ merged }}</p>
+    <p v-if="said" role="status" class="text-sm">{{ said }}</p>
     <p v-if="inbox.isError.value" role="alert" class="text-destructive">
       {{ inbox.error.value?.message }}
     </p>
+    <MakeRuleCard
+      v-if="offer.current.value"
+      :key="`rule-${String(offer.current.value.id)}`"
+      :suggestion="offer.current.value"
+      @hold="hold"
+      @done="ruled"
+    />
     <ReviewCard
-      v-if="current"
+      v-else-if="current"
       :key="`${String(current.transaction.id)}-${String(current.payee_id)}`"
       :item="current"
       :payee="payee"

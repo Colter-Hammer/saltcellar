@@ -121,7 +121,21 @@ pub async fn create_rule(
     user_id: i64,
 ) -> Result<i64, RuleError> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    check_refs(&mut tx, rule).await?;
+    let id = insert(&mut tx, rule, user_id).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// [`create_rule`], in the caller's transaction.
+///
+/// # Errors
+/// As [`create_rule`].
+pub(crate) async fn insert(
+    tx: &mut SqliteConnection,
+    rule: NewRule<'_>,
+    user_id: i64,
+) -> Result<i64, RuleError> {
+    check_refs(tx, rule).await?;
     let name = rule.name.as_str();
     let conditions = conditions_json(rule.conditions);
     let actions = actions_json(rule.actions);
@@ -133,9 +147,8 @@ pub async fn create_rule(
         actions,
         user_id
     )
-    .fetch_one(&mut *tx)
+    .fetch_one(tx)
     .await?;
-    tx.commit().await?;
     Ok(id)
 }
 

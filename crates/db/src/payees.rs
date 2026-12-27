@@ -97,14 +97,27 @@ async fn claim(tx: &mut SqliteConnection, id: i64) -> Result<(), sqlx::Error> {
 /// # Errors
 /// If the database fails.
 pub async fn set_review_mode(pool: &SqlitePool, id: i64, mode: ReviewMode) -> Result<bool, Error> {
-    let mode = mode.as_str();
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let found = change_review_mode(&mut tx, id, mode).await?;
+    tx.commit().await?;
+    Ok(found)
+}
+
+/// [`set_review_mode`], in the caller's transaction.
+///
+/// # Errors
+/// If the database fails.
+pub(crate) async fn change_review_mode(
+    tx: &mut SqliteConnection,
+    id: i64,
+    mode: ReviewMode,
+) -> Result<bool, Error> {
+    let mode = mode.as_str();
     let done = sqlx::query!("UPDATE payees SET review_mode = ? WHERE id = ?", mode, id)
         .execute(&mut *tx)
         .await?;
-    claim(&mut tx, id).await?;
-    crate::rule_suggestions::mode_changed(&mut tx, id).await?;
-    tx.commit().await?;
+    claim(tx, id).await?;
+    crate::rule_suggestions::mode_changed(tx, id).await?;
     Ok(done.rows_affected() > 0)
 }
 

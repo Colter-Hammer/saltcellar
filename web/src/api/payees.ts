@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, type MaybeRefOrGetter, toValue } from 'vue'
 import { call, client } from './client'
 import type { components } from './generated/schema'
+import { RULE_SUGGESTIONS } from './ruleSuggestions'
 
 export type Payee = components['schemas']['Payee']
 export type ReviewMode = components['schemas']['PayeeReviewMode']
@@ -11,7 +12,8 @@ const ALIASES = 'payee-aliases'
 
 /**
  * `PUT /api/v1/payees/{id}/review-mode`: shows the new setting at once, puts the old one
- * back if it couldn't be saved, and reloads the payees afterwards. A refusal throws an ApiError.
+ * back if it couldn't be saved, and reloads the payees and the suggested rules (a setting drops those
+ * it makes pointless) afterwards. A refusal throws an ApiError.
  */
 export function useSetReviewMode() {
   const queryClient = useQueryClient()
@@ -39,7 +41,10 @@ export function useSetReviewMode() {
     onError: (_error, { id }, shown) => {
       if (shown?.before !== undefined) show(id, shown.before)
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: PAYEES }),
+    onSettled: () =>
+      Promise.all(
+        [PAYEES, RULE_SUGGESTIONS].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      ),
   })
 }
 

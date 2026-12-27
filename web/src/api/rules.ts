@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { call, client } from './client'
 import type { components } from './generated/schema'
+import { RULE_SUGGESTIONS } from './ruleSuggestions'
 
 export type Rule = components['schemas']['Rule']
 export type RuleCondition = components['schemas']['RuleCondition']
@@ -80,18 +81,40 @@ export function useDeleteRule() {
 
 /**
  * `POST /api/v1/rules`, or `PUT /api/v1/rules/{id}` with an `id`: adds or changes a rule; resolves
- * to its id. The rules reload afterwards, whether it worked or not; a refusal throws an ApiError,
+ * to its id. With a `suggestion`, `POST /api/v1/rule-suggestions/{id}/accept`: adds the rule and
+ * settles the suggestion, which may change its payee's review setting. The rules reload afterwards, whether it worked or not; a refusal throws an ApiError,
  * whose fields say what's wrong with it.
  */
 export function useSaveRule() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async ({ id, rule }: { id?: number | undefined; rule: RuleContent }) => {
+    mutationFn: async ({
+      id,
+      suggestion,
+      rule,
+    }: {
+      id?: number | undefined
+      suggestion?: number | undefined
+      rule: RuleContent
+    }) => {
+      if (suggestion !== undefined) {
+        const path = { id: suggestion }
+        const accept = client.POST('/api/v1/rule-suggestions/{id}/accept', {
+          params: { path },
+          body: rule,
+        })
+        return (await call(accept)).id
+      }
       if (id === undefined) return (await call(client.POST('/api/v1/rules', { body: rule }))).id
       await call(client.PUT('/api/v1/rules/{id}', { params: { path: { id } }, body: rule }))
       return id
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: RULES }),
+    onSettled: (_id, _error, { suggestion }) =>
+      Promise.all(
+        [RULES, ...(suggestion === undefined ? [] : [RULE_SUGGESTIONS, ['payees']])].map(
+          (queryKey) => queryClient.invalidateQueries({ queryKey }),
+        ),
+      ),
   })
 }
 

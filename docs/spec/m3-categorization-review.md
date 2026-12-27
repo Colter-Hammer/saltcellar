@@ -147,6 +147,13 @@ A suggestion shows as a **Make a rule?** card right after the action that trigge
 - **Not suggested:** a hidden category; one the household has a rule for (on or off) with the same payee and kinds of condition (except for 5 in a row, since that rule does nothing while the payee is always reviewed); one accepted before. Dismissing holds for that payee, trigger and category, even if the boundary moves. Dismissing the under-the-boundary half of a split takes the "otherwise" with it, but not the other way round.
 - A suggestion doesn't keep its category from being deleted: it goes too. Merging payees moves them, dismissed ones included.
 
+*(agent)* Deciding on one (`GET /api/v1/rule-suggestions`):
+
+- **The card** says the rule in words, with **Accept**, **Dismiss** and **Later**, which leaves it in the list. It shows in Review before the next transaction, and in a transaction's detail under the form. Only what the action just brought is offered, for that payee; one left for later isn't offered again, nor is the next category that dismissing brings: both wait in the list. If an action brings two (a split by amount), the second follows the first. Undoing the pick takes the card away. Like a new Review card, it ignores presses for its first 0.4 seconds.
+- **Accept** opens the rule's form where the card is, or above the rules on the Rules screen, named "<payee>: <category>". Nothing is settled until it's saved; Cancel leaves the suggestion waiting. Saving adds the rule as edited and settles the suggestion (`POST /api/v1/rule-suggestions/{id}/accept`), then offers past transactions as for any saved rule.
+- **5 in a row** also says that accepting stops always reviewing the payee: saving sets it back to Auto.
+- **Dismiss** doesn't ask first (`POST /api/v1/rule-suggestions/{id}/dismiss`). Both answer `404` when someone settled it already.
+
 **Actual's rules** are not imported: payee history already reproduces "payee is X → category Y" rules, and old rules often contradict each other. The one exception, a general check: an Actual rule becomes a queued suggestion when its conditions are all-of a payee match (`is` / `oneOf`) plus an amount condition, its only action is set category, and that category was mapped to a real app category (not Decide later, not Transfer). Approximate amounts become a range. Rules with notes conditions or note actions never qualify. The import's Done step reads "Actual's N rules weren't copied, since payee history covers them. M rules suggested." These suggestions aren't counted on the Finish your import card.
 
 ## Review

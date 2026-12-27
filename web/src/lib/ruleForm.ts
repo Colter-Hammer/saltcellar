@@ -1,7 +1,7 @@
 // The rule editor (docs/spec/m3-categorization-review.md#rules--payees): a rule's conditions and
 // actions as the form edits them, read from a rule and into what the API takes. Nothing here talks
 // to the server, which checks the whole rule again (`domain::rules`).
-import type { Rule, RuleAction, RuleCondition, RuleContent } from '@/api/rules'
+import type { RuleAction, RuleCondition, RuleContent } from '@/api/rules'
 import { type Formatting, formatMoney, parseMoney } from '@/lib/format'
 import { amountText } from '@/lib/manual'
 import { inDirection } from '@/lib/split'
@@ -127,8 +127,8 @@ function actionFields(action: RuleAction): ActionFields {
   return { key: (lastKey += 1), type: action.type, value }
 }
 
-/** The form for changing `rule`. */
-export function ruleFields(rule: Rule, money: Money): RuleFields {
+/** The form for changing `rule`, or starting from a suggested one. */
+export function ruleFields(rule: RuleContent, money: Money): RuleFields {
   return {
     name: rule.name,
     conditions: rule.conditions.map((condition) => conditionFields(condition, money)),

@@ -1,12 +1,14 @@
 <script setup lang="ts">
-// Adding a rule, or changing `rule` (docs/spec/m3-categorization-review.md#rules--payees): its name,
-// the conditions that must all match, and the actions it then takes. Saving is this form's; what
-// comes after, like the past transactions, is its owner's.
+// Adding a rule, changing `rule` (docs/spec/m3-categorization-review.md#rules--payees), or making
+// one of a suggestion, filled in with what it proposes: its name, the conditions that must all
+// match, and the actions it then takes. Saving is this form's; what comes after, like the past
+// transactions, is its owner's.
 import { X } from '@lucide/vue'
 import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue'
 import { useAccounts } from '@/api/accounts'
 import { ApiError } from '@/api/client'
-import { type Rule, useSaveRule } from '@/api/rules'
+import { type Rule, type RuleContent, useSaveRule } from '@/api/rules'
+import type { RuleSuggestion } from '@/api/ruleSuggestions'
 import { usePayees, useTags } from '@/api/transactions'
 import CategoryPicker from '@/components/CategoryPicker.vue'
 import FormField from '@/components/FormField.vue'
@@ -26,11 +28,14 @@ import {
 const props = defineProps<{
   /** The rule to change; none to add one. */
   rule?: Rule | undefined
+  /** The suggestion to make a rule of, and the rule to start from. */
+  suggested?: { suggestion: RuleSuggestion; start: RuleContent } | undefined
   formatting: Formatting
 }>()
 const emit = defineEmits<{ saved: [id: number, name: string]; cancel: [] }>()
 
-const fields = ref(props.rule ? ruleFields(props.rule, props.formatting) : blankRule())
+const start = props.rule ?? props.suggested?.start
+const fields = ref(start ? ruleFields(start, props.formatting) : blankRule())
 const errors = ref<RuleErrors>({})
 const failure = ref('')
 const save = useSaveRule()
@@ -42,7 +47,9 @@ const payeeOptions = computed(() =>
 const accounts = useAccounts()
 const tags = useTags()
 
-const title = computed(() => (props.rule ? `Edit ${props.rule.name}` : 'New rule'))
+const title = computed(() =>
+  props.rule ? `Edit ${props.rule.name}` : props.suggested ? 'Suggested rule' : 'New rule',
+)
 const form = useTemplateRef<HTMLFormElement>('form')
 onMounted(() => {
   form.value?.scrollIntoView({ block: 'nearest' })
@@ -66,7 +73,12 @@ async function submit() {
     return
   }
   try {
-    emit('saved', await save.mutateAsync({ id: props.rule?.id, rule: read.rule }), read.rule.name)
+    const id = await save.mutateAsync({
+      id: props.rule?.id,
+      suggestion: props.suggested?.suggestion.id,
+      rule: read.rule,
+    })
+    emit('saved', id, read.rule.name)
   } catch (error) {
     if (error instanceof ApiError && error.code === 'validation_failed') errors.value = error.fields
     failure.value = error instanceof ApiError ? error.message : 'Something went wrong.'
@@ -297,6 +309,9 @@ const adder = 'self-start rounded-md border px-3 py-1 text-sm disabled:opacity-5
       </button>
     </fieldset>
 
+    <p v-if="suggested?.suggestion.drops_always_review" class="text-sm text-muted-foreground">
+      Saving also stops always reviewing the payee it was suggested for.
+    </p>
     <p v-if="failure" role="alert" class="text-sm text-destructive">{{ failure }}</p>
     <div class="flex gap-2">
       <button
