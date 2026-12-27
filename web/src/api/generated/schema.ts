@@ -2732,7 +2732,8 @@ export interface components {
             category_id: number;
             /**
              * Format: int32
-             * @description How sure it is, 0 to 100: the share of the payee's past transactions in it.
+             * @description How sure it is, 0 to 100: the share of the payee's past transactions in it, or for a payee
+             *     with none, how likely the classifier finds it.
              */
             confidence: number;
         };

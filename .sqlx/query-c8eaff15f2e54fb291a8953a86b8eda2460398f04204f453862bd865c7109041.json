@@ -1,0 +1,45 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT coalesce(p.name, '') AS \"payee!: String\", t.raw_description, t.amount_minor\n           FROM transactions t LEFT JOIN payees p ON p.id = t.payee_id WHERE t.id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "payee!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "raw_description",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "raw_description"
+          }
+        }
+      },
+      {
+        "name": "amount_minor",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "amount_minor"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "c8eaff15f2e54fb291a8953a86b8eda2460398f04204f453862bd865c7109041"
+}

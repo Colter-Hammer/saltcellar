@@ -3,9 +3,10 @@
 //! from, the one stored model, and a record of each run.
 
 use domain::Money;
-use domain::classifier::{Example, Row};
+use domain::classifier::{Example, Model, Row};
 use domain::retrain_schedule::Trigger;
 use jiff::{SignedDuration, Timestamp};
+use sqlx::SqliteConnection;
 
 use crate::{Error, SqlitePool, parse_stamp, stamp};
 
@@ -238,11 +239,23 @@ pub async fn classifier_times(
 /// # Errors
 /// If the database fails.
 pub async fn classifier_model(pool: &SqlitePool) -> Result<Option<Vec<u8>>, Error> {
+    stored(&mut *pool.acquire().await?).await
+}
+
+async fn stored(conn: &mut SqliteConnection) -> Result<Option<Vec<u8>>, Error> {
     Ok(
         sqlx::query_scalar!("SELECT model FROM classifier_model WHERE id = 1")
-            .fetch_optional(pool)
+            .fetch_optional(conn)
             .await?,
     )
+}
+
+/// The stored model, ready to use. `None` when there's none, or it's from another version of the
+/// app or damaged: the next retrain replaces it.
+pub(crate) async fn model(conn: &mut SqliteConnection) -> Result<Option<Model>, Error> {
+    Ok(stored(conn)
+        .await?
+        .and_then(|bytes| Model::from_bytes(&bytes).ok()))
 }
 
 #[cfg(test)]

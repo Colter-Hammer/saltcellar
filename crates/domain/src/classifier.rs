@@ -89,6 +89,17 @@ pub struct Suggestion {
     pub probability: f32,
 }
 
+impl Suggestion {
+    /// The probability in whole percent, rounded.
+    #[must_use]
+    pub fn percent(&self) -> u32 {
+        (1..=100_u8)
+            .rev()
+            .find(|&percent| self.probability * 100.0 + 0.5 >= f32::from(percent))
+            .map_or(0, u32::from)
+    }
+}
+
 /// A trained classifier. [`Model::to_bytes`] and [`Model::from_bytes`] store it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Model {
@@ -717,6 +728,21 @@ mod tests {
         for (pick, share) in picks.iter().zip([0.59, 0.30, 0.11]) {
             assert!((pick.probability - share).abs() < 0.02, "{picks:?}");
         }
+    }
+
+    #[test]
+    fn a_probability_reads_as_whole_percent() {
+        let percent = |probability| {
+            Suggestion {
+                category: 1,
+                probability,
+            }
+            .percent()
+        };
+        assert_eq!(
+            [0.0, 0.004, 0.006, 0.424, 0.426, 0.999, 1.0].map(percent),
+            [0, 0, 1, 42, 43, 100, 100]
+        );
     }
 
     #[test]
