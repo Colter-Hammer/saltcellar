@@ -718,6 +718,7 @@ describe('the app shell', () => {
       'Import from Actual',
       'Import a file',
       'Re-check history',
+      'Categorizer accuracy',
       'Settings',
     ])
   })
@@ -746,6 +747,7 @@ describe('the app shell', () => {
       'Import from Actual',
       'Import a file',
       'Re-check history',
+      'Categorizer accuracy',
       'Settings',
     ])
   })
@@ -2943,6 +2945,7 @@ describe('From Actual, undecided', () => {
       'Import a file',
       'From Actual, undecided',
       'Re-check history',
+      'Categorizer accuracy',
       'Settings',
     ])
     expect(links(wrapper, 'Sidebar').map((a) => a.text())).toContain('From Actual, undecided')
@@ -2954,6 +2957,7 @@ describe('From Actual, undecided', () => {
       'Import from Actual',
       'Import a file',
       'Re-check history',
+      'Categorizer accuracy',
       'Settings',
     ])
     expect(links(empty.wrapper, 'Sidebar').map((a) => a.text())).not.toContain(

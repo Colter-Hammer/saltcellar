@@ -1,0 +1,40 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT t.created_at, coalesce(f.previous_by, t.categorized_by) = 'rule' AS \"rule!: bool\",\n             (f.id IS NOT NULL AND (t.category_id IS NULL\n                OR t.category_id IS NOT f.previous_category_id)) AS \"changed!: bool\"\n           FROM transactions t\n           LEFT JOIN categorization_feedback f ON f.id =\n             (SELECT min(first.id) FROM categorization_feedback first\n              WHERE first.transaction_id = t.id AND first.previous_by IN ('rule', 'history'))\n           WHERE f.id IS NOT NULL OR t.categorized_by IN ('rule', 'history')",
+  "describe": {
+    "columns": [
+      {
+        "name": "created_at",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "name": "rule!: bool",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "changed!: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "f7b4783e3b30a53514095e93eecd7d5c7e085c27d4fb4a90ec8d5164f7720bdd"
+}

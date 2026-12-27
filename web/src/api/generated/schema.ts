@@ -302,6 +302,23 @@ export interface paths {
         patch: operations["changeCategory"];
         trace?: never;
     };
+    "/api/v1/categorizer-accuracy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /api/v1/categorizer-accuracy`: how well the app categorizes, worked out as asked. */
+        get: operations["getCategorizerAccuracy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/category-groups": {
         parameters: {
             query?: never;
@@ -1631,6 +1648,27 @@ export interface components {
          * @enum {string}
          */
         AccountType: "checking" | "savings" | "credit_card" | "investment" | "loan" | "cash" | "other";
+        /** @description How well the app categorizes. "Recent" is the last 90 days. */
+        Accuracy: {
+            /** @description Recent Review picks where the classifier suggested first. */
+            classifier_suggestions: components["schemas"]["SuggestionPicks"];
+            /** @description Recent Review picks where the payee's history suggested first. */
+            history_suggestions: components["schemas"]["SuggestionPicks"];
+            /** @description Every month the app categorized any, oldest first. */
+            months: components["schemas"]["AccuracyMonth"][];
+            /** @description Recent transactions the app categorized by itself. */
+            recent: components["schemas"]["AppliedCounts"];
+            /** @description Those their payee's history categorized. */
+            recent_history: components["schemas"]["AppliedCounts"];
+            /** @description Those a rule categorized. */
+            recent_rule: components["schemas"]["AppliedCounts"];
+            /** @description More than 2% of the recent ones were changed. */
+            warning: boolean;
+        };
+        AccuracyMonth: components["schemas"]["AppliedCounts"] & {
+            /** @description `YYYY-MM`, when the app got the transactions, in the household's timezone. */
+            month: string;
+        };
         /** @description A live Actual account, its figures, and what **Create new** starts from. */
         ActualAccount: {
             /**
@@ -1900,6 +1938,18 @@ export interface components {
             /** Format: int64 */
             id: number;
             name: string;
+        };
+        AppliedCounts: {
+            /**
+             * Format: int64
+             * @description Transactions the app categorized by itself.
+             */
+            applied: number;
+            /**
+             * Format: int64
+             * @description Those a person has since moved to another category or split.
+             */
+            changed: number;
         };
         /** @description A balance adjustment: drift the household accepted. Not a transaction. */
         BalanceAdjustment: {
@@ -2931,6 +2981,18 @@ export interface components {
             /** Format: int64 */
             category_id: number;
             memo?: string | null;
+        };
+        SuggestionPicks: {
+            /**
+             * Format: int32
+             * @description Those that got the first one.
+             */
+            picked: number;
+            /**
+             * Format: int32
+             * @description Transactions categorized in Review that had a suggestion.
+             */
+            shown: number;
         };
         /** @description A row the run that stepped the drift added, changed or dropped. */
         SuspectRow: {
@@ -4126,6 +4188,35 @@ export interface operations {
             };
             /** @description `validation_failed`: the name is empty, too long or taken in its group. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getCategorizerAccuracy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The numbers. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Accuracy"];
+                };
+            };
+            /** @description `login_required`: no live session. */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

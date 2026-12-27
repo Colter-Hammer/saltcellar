@@ -2,6 +2,7 @@
 import {
   ArrowLeftRight,
   ArrowDownToLine,
+  ChartLine,
   FileUp,
   FolderTree,
   History,
@@ -40,6 +41,7 @@ export function moreItems(undecided: boolean): readonly NavItem[] {
     // Only while some imported rows still wait for a category.
     ...(undecided ? [{ to: '/undecided', label: 'From Actual, undecided', icon: ListChecks }] : []),
     { to: '/history-recheck', label: 'Re-check history', icon: History },
+    { to: '/categorizer-accuracy', label: 'Categorizer accuracy', icon: ChartLine },
     { to: '/settings', label: 'Settings', icon: Settings },
   ]
 }

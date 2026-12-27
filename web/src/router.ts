@@ -3,6 +3,7 @@ import { onLoginRequired } from '@/api/client'
 import { getSession } from '@/api/session'
 import { isSetupDone } from '@/api/setup'
 import type { Tab } from '@/lib/nav'
+import AccuracyView from '@/views/AccuracyView.vue'
 import AccountsView from '@/views/AccountsView.vue'
 import AccountView from '@/views/AccountView.vue'
 import BankConnectionView from '@/views/BankConnectionView.vue'
@@ -80,6 +81,11 @@ export function createAppRouter(history: RouterHistory): Router {
         path: '/history-recheck',
         component: HistoryRecheckView,
         meta: { title: 'History re-check', tab: 'more' },
+      },
+      {
+        path: '/categorizer-accuracy',
+        component: AccuracyView,
+        meta: { title: 'Categorizer accuracy', tab: 'more' },
       },
       { path: '/settings', component: SettingsView, meta: { title: 'Settings', tab: 'more' } },
       {
