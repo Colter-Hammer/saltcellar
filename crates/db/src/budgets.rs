@@ -1,7 +1,7 @@
 //! Budgets and their targets (docs/spec/m4-budgets-reports.md#budgets). The window and target
 //! arithmetic is `domain::budgets`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
 
 use domain::budgets::{Limit, Schedule, cap_warning, target_for};
@@ -17,6 +17,8 @@ pub struct Budget {
     pub subject: BudgetSubject,
     /// The group it caps, or the one its category is in now.
     pub group_id: i64,
+    /// Whether that group is for spending: a removed budget's category may have moved to income.
+    pub spending: bool,
     pub schedule: Schedule,
     /// The month it was removed in; `None` while active.
     pub archived_month: Option<YearMonth>,
@@ -36,7 +38,7 @@ impl Budget {
 }
 
 /// What a budget is for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum BudgetSubject {
     Category(i64),
     Group(i64),
@@ -91,7 +93,21 @@ impl From<sqlx::Error> for BudgetError {
     }
 }
 
-/// Every budget, removed ones included, oldest first.
+/// The budgets that count in `month`, one per group or category at most: of those with a window
+/// then, the newest, as a removed budget may share months with its replacement. A category now in
+/// income has none *(agent)*.
+#[must_use]
+pub fn budgets_in(budgets: &[Budget], month: YearMonth) -> Vec<&Budget> {
+    // Oldest first, so a newer one takes the older's place.
+    let newest: BTreeMap<_, _> = budgets
+        .iter()
+        .filter(|budget| budget.spending && budget.target_in(month).is_some())
+        .map(|budget| (budget.subject, budget))
+        .collect();
+    newest.into_values().collect()
+}
+
+/// Every budget, removed ones included, oldest first. [`budgets_in`] picks a month's.
 ///
 /// # Errors
 /// If the database fails or holds a month or period the app can't read.
@@ -299,12 +315,48 @@ pub fn cap_warnings(budgets: &[Budget], month: YearMonth) -> Vec<CapWarning> {
         .collect()
 }
 
+/// The first month from `from` on in which `group_id` is over its cap, with its warning.
+#[must_use]
+pub fn first_cap_warning(
+    budgets: &[Budget],
+    group_id: i64,
+    from: YearMonth,
+) -> Option<(YearMonth, CapWarning)> {
+    // A group's totals only change where an active budget starts or changes its target, and after
+    // an override.
+    let changes = budgets
+        .iter()
+        .filter(|b| b.group_id == group_id && b.archived_month.is_none())
+        .flat_map(|b| {
+            let set = b
+                .targets
+                .iter()
+                .chain(&b.overrides)
+                .map(|&(month, _)| month);
+            let after = b
+                .overrides
+                .iter()
+                .filter_map(|&(month, _)| month.plus_months(1));
+            set.chain(after)
+        });
+    let months: BTreeSet<_> = changes.filter(|month| *month > from).collect();
+    std::iter::once(from).chain(months).find_map(|month| {
+        cap_warnings(budgets, month)
+            .into_iter()
+            .find(|warning| warning.group_id == group_id)
+            .map(|warning| (month, warning))
+    })
+}
+
 async fn load(conn: &mut SqliteConnection) -> Result<Vec<Budget>, Error> {
     let rows = sqlx::query!(
         r#"SELECT b.id AS "id!: i64", b.category_id, b.group_id,
                   coalesce(b.group_id, c.group_id) AS "in_group!: i64",
+                  g.kind = 'expense' AS "spending!: bool",
                   b.period_months, b.anchor_month, b.repeats AS "repeats: bool", b.archived_month
-           FROM budgets b LEFT JOIN categories c ON c.id = b.category_id
+           FROM budgets b
+           LEFT JOIN categories c ON c.id = b.category_id
+           JOIN category_groups g ON g.id = coalesce(b.group_id, c.group_id)
            ORDER BY b.id"#
     )
     .fetch_all(&mut *conn)
@@ -345,6 +397,7 @@ async fn load(conn: &mut SqliteConnection) -> Result<Vec<Budget>, Error> {
                 id: row.id,
                 subject,
                 group_id: row.in_group,
+                spending: row.spending,
                 schedule: Schedule {
                     anchor: month(&row.anchor_month)?,
                     period_months,

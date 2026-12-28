@@ -6874,7 +6874,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/BudgetWindow",
-                "description": "The window the listed month falls in; null if the budget has none then."
+                "description": "The window the listed month falls in; null if the budget has none then, a newer budget of\nthe same group or category covers it, or its category is now in income."
               },
               {
                 "type": "null"
@@ -9537,7 +9537,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/CapWarning",
-                "description": "The warning for the budget's group in the month saved (the first month of the window named,\nor of the first window), null if there's none."
+                "description": "The warning for the budget's group in the first month over its cap, from the month saved\n(the first month of the window named, or of the first window) on; null if there's none. A\nchange to one window is judged on that month alone."
               },
               {
                 "type": "null"

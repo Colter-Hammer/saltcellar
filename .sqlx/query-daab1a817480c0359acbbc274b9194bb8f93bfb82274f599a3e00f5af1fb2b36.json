@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT b.id AS \"id!: i64\", b.category_id, b.group_id,\n                  coalesce(b.group_id, c.group_id) AS \"in_group!: i64\",\n                  b.period_months, b.anchor_month, b.repeats AS \"repeats: bool\", b.archived_month\n           FROM budgets b LEFT JOIN categories c ON c.id = b.category_id\n           ORDER BY b.id",
+  "query": "SELECT b.id AS \"id!: i64\", b.category_id, b.group_id,\n                  coalesce(b.group_id, c.group_id) AS \"in_group!: i64\",\n                  g.kind = 'expense' AS \"spending!: bool\",\n                  b.period_months, b.anchor_month, b.repeats AS \"repeats: bool\", b.archived_month\n           FROM budgets b\n           LEFT JOIN categories c ON c.id = b.category_id\n           JOIN category_groups g ON g.id = coalesce(b.group_id, c.group_id)\n           ORDER BY b.id",
   "describe": {
     "columns": [
       {
@@ -43,8 +43,14 @@
         "origin": "Expression"
       },
       {
-        "name": "period_months",
+        "name": "spending!: bool",
         "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "period_months",
+        "ordinal": 5,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -55,7 +61,7 @@
       },
       {
         "name": "anchor_month",
-        "ordinal": 5,
+        "ordinal": 6,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -66,7 +72,7 @@
       },
       {
         "name": "repeats: bool",
-        "ordinal": 6,
+        "ordinal": 7,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -77,7 +83,7 @@
       },
       {
         "name": "archived_month",
-        "ordinal": 7,
+        "ordinal": 8,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -98,8 +104,9 @@
       false,
       false,
       false,
+      false,
       true
     ]
   },
-  "hash": "16eab6115cbe35e3f3436b3db2910bba9c2681e53611811f3c5e8e421ac05ad1"
+  "hash": "daab1a817480c0359acbbc274b9194bb8f93bfb82274f599a3e00f5af1fb2b36"
 }

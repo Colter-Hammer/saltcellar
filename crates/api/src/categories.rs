@@ -439,6 +439,13 @@ impl From<Refused> for ApiError {
                 "category_budgeted",
                 "There's a budget for it. Remove the budget first.",
             ),
+            db::CategoryError::BudgetedToIncome(name) => ApiError::new(
+                StatusCode::CONFLICT,
+                "category_budgeted",
+                format!(
+                    "{name} has a budget, so it can't move to an income group. Remove the budget first."
+                ),
+            ),
             db::CategoryError::Order(_) => ApiError::new(
                 StatusCode::CONFLICT,
                 "categories_changed",

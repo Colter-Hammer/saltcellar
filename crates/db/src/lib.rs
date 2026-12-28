@@ -59,7 +59,7 @@ pub use balances::{
 };
 pub use budgets::{
     AppliesTo, Budget, BudgetError, BudgetSubject, CapWarning, NewBudget, archive_budget, budgets,
-    cap_warnings, change_budget_target, create_budget,
+    budgets_in, cap_warnings, change_budget_target, create_budget, first_cap_warning,
 };
 pub use categories::{
     Category, CategoryError, Group, add_category, add_group, category_groups, delete_category,

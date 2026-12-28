@@ -388,3 +388,87 @@ async fn a_group_with_a_budget_is_kept_until_it_is_removed() {
     let (status, body) = call(&app, "DELETE", "/api/v1/category-groups/3", &json!({})).await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
 }
+
+#[tokio::test]
+async fn a_save_warns_of_the_first_later_month_over_the_cap() {
+    let app = stocked().await;
+    add(&app, &budget("category_id", 1, 800, 1, "2026-10")).await;
+    // The cap starts before the category's budget does.
+    let saved = add(&app, &budget("group_id", 1, 500, 1, "2026-01")).await;
+    assert_eq!(saved["cap_warning"]["month"], "2026-10");
+    assert_eq!(saved["cap_warning"]["categories_target_minor"], 800);
+
+    // From now on reaches a later override of the category's.
+    change(&app, 1, "from_now_on", "2026-10", 400).await;
+    change(&app, 1, "this_window", "2027-03", 900).await;
+    let saved = change(&app, 2, "from_now_on", "2026-02", 600).await;
+    assert_eq!(saved["cap_warning"]["month"], "2027-03");
+    // One window's change is judged on that window alone.
+    let saved = change(&app, 2, "this_window", "2026-02", 100).await;
+    assert_eq!(saved["cap_warning"], Value::Null);
+}
+
+#[tokio::test]
+async fn the_month_after_an_override_is_judged_too() {
+    let app = stocked().await;
+    add(&app, &budget("group_id", 1, 500, 1, "2026-10")).await;
+    change(&app, 1, "this_window", "2026-10", 1000).await;
+    let saved = add(&app, &budget("category_id", 1, 800, 1, "2026-10")).await;
+    assert_eq!(saved["cap_warning"]["month"], "2026-11");
+}
+
+/// Each listed budget's target in `month`.
+async fn all_targets(app: &App, month: &str) -> Vec<Value> {
+    let body = listed(app, month).await;
+    let budgets = body["budgets"].as_array().unwrap();
+    budgets.iter().map(|b| b["target_minor"].clone()).collect()
+}
+
+#[tokio::test]
+async fn where_two_budgets_cover_a_month_only_the_newest_has_a_window() {
+    let app = stocked().await;
+    add(&app, &budget("category_id", 1, 400, 1, "2026-09")).await;
+    let (status, _) = call(&app, "DELETE", "/api/v1/budgets/1", &json!({})).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    add(&app, &budget("category_id", 1, 700, 1, "2026-10")).await;
+    assert_eq!(
+        all_targets(&app, "2026-09").await,
+        [json!(400), Value::Null]
+    );
+    assert_eq!(
+        all_targets(&app, "2026-10").await,
+        [Value::Null, json!(700)]
+    );
+
+    // One removed before it started has no window, so it hides nothing.
+    let (status, _) = call(&app, "DELETE", "/api/v1/budgets/2", &json!({})).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    add(&app, &budget("category_id", 1, 900, 1, "2027-01")).await;
+    let (status, _) = call(&app, "DELETE", "/api/v1/budgets/3", &json!({})).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        all_targets(&app, "2026-10").await,
+        [Value::Null, json!(700), Value::Null]
+    );
+}
+
+#[tokio::test]
+async fn a_removed_budget_of_a_category_now_in_income_has_no_window() {
+    let app = stocked().await;
+    add(&app, &budget("category_id", 1, 400, 1, "2026-10")).await;
+    let order = json!({ "groups": [
+        { "id": 1, "categories": [2] },
+        { "id": 2, "categories": [3, 1] },
+    ]});
+    let (status, body) = call(&app, "PUT", "/api/v1/categories/order", &order).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(
+        body["error"]["message"],
+        "Gas has a budget, so it can't move to an income group. Remove the budget first."
+    );
+    let (status, _) = call(&app, "DELETE", "/api/v1/budgets/1", &json!({})).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, body) = call(&app, "PUT", "/api/v1/categories/order", &order).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(all_targets(&app, "2026-10").await, [Value::Null]);
+}

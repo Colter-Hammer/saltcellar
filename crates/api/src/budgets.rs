@@ -1,6 +1,6 @@
 //! Budgets (docs/spec/m4-budgets-reports.md#budgets): list, add, change a target, remove.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
 
 use axum::extract::rejection::QueryRejection;
@@ -56,7 +56,8 @@ pub struct Budget {
     targets: Vec<BudgetAmount>,
     /// Each changes its one window, oldest first.
     overrides: Vec<BudgetAmount>,
-    /// The window the listed month falls in; null if the budget has none then.
+    /// The window the listed month falls in; null if the budget has none then, a newer budget of
+    /// the same group or category covers it, or its category is now in income.
     window: Option<BudgetWindow>,
     /// That window's target; null with `window`.
     target_minor: Option<i64>,
@@ -122,14 +123,21 @@ pub async fn list(
         .into_iter()
         .map(|warning| warned(warning, month))
         .collect();
+    let counted: BTreeSet<i64> = db::budgets_in(&budgets, month)
+        .iter()
+        .map(|b| b.id)
+        .collect();
     Ok(Json(BudgetList {
         month: month.to_string(),
-        budgets: budgets.iter().map(|b| listed(b, month)).collect(),
+        budgets: budgets
+            .iter()
+            .map(|b| listed(b, month, counted.contains(&b.id)))
+            .collect(),
         cap_warnings,
     }))
 }
 
-fn listed(budget: &db::Budget, month: YearMonth) -> Budget {
+fn listed(budget: &db::Budget, month: YearMonth, counts: bool) -> Budget {
     let amounts = |list: &[(YearMonth, Money)]| {
         list.iter()
             .map(|(start, target)| BudgetAmount {
@@ -154,11 +162,12 @@ fn listed(budget: &db::Budget, month: YearMonth) -> Budget {
         window: budget
             .schedule
             .window_until(month, budget.archived_month)
+            .filter(|_| counts)
             .map(|window| BudgetWindow {
                 first: window.first.to_string(),
                 last: window.last.to_string(),
             }),
-        target_minor: budget.target_in(month).map(Money::minor),
+        target_minor: budget.target_in(month).filter(|_| counts).map(Money::minor),
     }
 }
 
@@ -191,19 +200,31 @@ pub struct NewBudget {
 #[derive(Serialize, ToSchema)]
 pub struct SavedBudget {
     id: i64,
-    /// The warning for the budget's group in the month saved (the first month of the window named,
-    /// or of the first window), null if there's none.
+    /// The warning for the budget's group in the first month over its cap, from the month saved
+    /// (the first month of the window named, or of the first window) on; null if there's none. A
+    /// change to one window is judged on that month alone.
     cap_warning: Option<CapWarning>,
 }
 
-/// The saved budget with its group's warning in `month`.
-async fn saved(state: &AppState, id: i64, month: YearMonth) -> Result<SavedBudget, ApiError> {
+/// The saved budget with its group's warning: in `month` alone, or else the first from then on.
+async fn saved(
+    state: &AppState,
+    id: i64,
+    month: YearMonth,
+    one_window: bool,
+) -> Result<SavedBudget, ApiError> {
     let budgets = db::budgets(&state.pool).await?;
-    let group = budgets.iter().find(|b| b.id == id).map(|b| b.group_id);
-    let cap_warning = db::cap_warnings(&budgets, month)
-        .into_iter()
-        .find(|warning| Some(warning.group_id) == group)
-        .map(|warning| warned(warning, month));
+    let cap_warning = budgets.iter().find(|b| b.id == id).and_then(|saved| {
+        if one_window {
+            db::cap_warnings(&budgets, month)
+                .into_iter()
+                .find(|warning| warning.group_id == saved.group_id)
+                .map(|warning| warned(warning, month))
+        } else {
+            db::first_cap_warning(&budgets, saved.group_id, month)
+                .map(|(month, warning)| warned(warning, month))
+        }
+    });
     Ok(SavedBudget { id, cap_warning })
 }
 
@@ -270,7 +291,7 @@ pub async fn create(
     let id = db::create_budget(&state.pool, new)
         .await
         .map_err(|error| refused(error, subject))?;
-    let budget = saved(&state, id, schedule.anchor).await?;
+    let budget = saved(&state, id, schedule.anchor, false).await?;
     Ok((StatusCode::CREATED, Json(budget)))
 }
 
@@ -333,9 +354,10 @@ pub async fn change(
         BudgetScope::FromNowOn => db::AppliesTo::FromNowOn,
         BudgetScope::ThisWindow => db::AppliesTo::ThisWindow,
     };
+    let one_window = applies_to == db::AppliesTo::ThisWindow;
     let target = Money::from_minor(body.target_minor);
     db::change_budget_target(&state.pool, id, applies_to, window_start, target).await?;
-    Ok(Json(saved(&state, id, window_start).await?))
+    Ok(Json(saved(&state, id, window_start, one_window).await?))
 }
 
 /// `DELETE /api/v1/budgets/{id}`: removes a budget. Past months keep it: its windows up to the one

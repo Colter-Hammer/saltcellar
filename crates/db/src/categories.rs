@@ -41,6 +41,9 @@ pub enum CategoryError {
     InUse,
     #[error("an active budget is for it")]
     Budgeted,
+    /// The named category has an active budget, so it can't move to an income group.
+    #[error("a budgeted category would move to income")]
+    BudgetedToIncome(String),
     #[error(transparent)]
     Order(#[from] OrderError),
     #[error(transparent)]
@@ -380,7 +383,7 @@ pub async fn delete_category(pool: &SqlitePool, id: i64) -> Result<(), CategoryE
 /// # Errors
 /// [`CategoryError::Order`] if `order` isn't a rearrangement of every group and category there is,
 /// [`CategoryError::NameTaken`] if a moved category's name is taken in its new group,
-/// [`CategoryError::Budgeted`] if a budgeted category would move to an income group; each
+/// [`CategoryError::BudgetedToIncome`] if a budgeted category would move to an income group; each
 /// leaves everything as it was. Otherwise only if the database fails.
 pub async fn set_order(pool: &SqlitePool, order: &[GroupOrder]) -> Result<(), CategoryError> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
@@ -406,16 +409,15 @@ pub async fn set_order(pool: &SqlitePool, order: &[GroupOrder]) -> Result<(), Ca
     }
     // A budgeted category stays in spending: income has no budgets.
     let budgeted_income = sqlx::query_scalar!(
-        r#"SELECT EXISTS (
-             SELECT 1 FROM budgets b
-               JOIN categories c ON c.id = b.category_id
-               JOIN category_groups g ON g.id = c.group_id
-              WHERE b.archived_month IS NULL AND g.kind = 'income') AS "moved!: bool""#
+        r#"SELECT c.name FROM budgets b
+             JOIN categories c ON c.id = b.category_id
+             JOIN category_groups g ON g.id = c.group_id
+            WHERE b.archived_month IS NULL AND g.kind = 'income' LIMIT 1"#
     )
-    .fetch_one(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await?;
-    if budgeted_income {
-        return Err(CategoryError::Budgeted);
+    if let Some(name) = budgeted_income {
+        return Err(CategoryError::BudgetedToIncome(name));
     }
     tx.commit().await?;
     Ok(())
