@@ -9537,7 +9537,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/CapWarning",
-                "description": "The warning for the budget's group in the first month over its cap, from the month saved\n(the first month of the window named, or of the first window) on; null if there's none. A\nchange to one window is judged on that month alone."
+                "description": "The warning for the budget's group in the first month over its cap, from the month saved\n(the first month of the window named, or of the first window) on; null if there's none. A\nchange to one window, or to a one-time budget, is judged on that month alone."
               },
               {
                 "type": "null"

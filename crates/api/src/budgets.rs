@@ -202,11 +202,12 @@ pub struct SavedBudget {
     id: i64,
     /// The warning for the budget's group in the first month over its cap, from the month saved
     /// (the first month of the window named, or of the first window) on; null if there's none. A
-    /// change to one window is judged on that month alone.
+    /// change to one window, or to a one-time budget, is judged on that month alone.
     cap_warning: Option<CapWarning>,
 }
 
-/// The saved budget with its group's warning: in `month` alone, or else the first from then on.
+/// The saved budget with its group's warning: in `month` alone for one window or a one-time budget,
+/// or else the first from then on.
 async fn saved(
     state: &AppState,
     id: i64,
@@ -215,7 +216,7 @@ async fn saved(
 ) -> Result<SavedBudget, ApiError> {
     let budgets = db::budgets(&state.pool).await?;
     let cap_warning = budgets.iter().find(|b| b.id == id).and_then(|saved| {
-        if one_window {
+        if one_window || !saved.schedule.repeats {
             db::cap_warnings(&budgets, month)
                 .into_iter()
                 .find(|warning| warning.group_id == saved.group_id)

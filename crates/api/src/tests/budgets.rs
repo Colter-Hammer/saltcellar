@@ -472,3 +472,16 @@ async fn a_removed_budget_of_a_category_now_in_income_has_no_window() {
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
     assert_eq!(all_targets(&app, "2026-10").await, [Value::Null]);
 }
+
+#[tokio::test]
+async fn a_one_time_budget_is_warned_about_its_own_window_only() {
+    let app = stocked().await;
+    add(&app, &budget("group_id", 1, 1000, 1, "2026-10")).await;
+    add(&app, &budget("category_id", 2, 400, 1, "2026-10")).await;
+    change(&app, 2, "this_window", "2027-03", 1200).await;
+    let mut once = budget("category_id", 1, 100, 1, "2026-10");
+    once["repeats"] = json!(false);
+    assert_eq!(add(&app, &once).await["cap_warning"], Value::Null);
+    let saved = change(&app, 3, "from_now_on", "2026-10", 200).await;
+    assert_eq!(saved["cap_warning"], Value::Null);
+}
