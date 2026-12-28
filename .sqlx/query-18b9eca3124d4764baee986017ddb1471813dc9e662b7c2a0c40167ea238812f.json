@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE budgets SET archived_month = coalesce(archived_month, ?) WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "18b9eca3124d4764baee986017ddb1471813dc9e662b7c2a0c40167ea238812f"
+}

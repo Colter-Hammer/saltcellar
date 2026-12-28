@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT budget_id, effective_from AS month, target_minor FROM budget_targets\n             ORDER BY effective_from",
+  "describe": {
+    "columns": [
+      {
+        "name": "budget_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "budget_targets",
+            "name": "budget_id"
+          }
+        }
+      },
+      {
+        "name": "month",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "budget_targets",
+            "name": "effective_from"
+          }
+        }
+      },
+      {
+        "name": "target_minor",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "budget_targets",
+            "name": "target_minor"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "1bc65891b541ab2b5e472b0dd4aefa8e0a059cca9a5e2b2969d0ea2839acee55"
+}

@@ -571,13 +571,14 @@ CREATE TABLE recheck_keeps (
 -- repeats = 0 → a one-time budget with exactly one window.
 -- Enforce in code: warn when monthly category targets in a group exceed the group's target.
 CREATE TABLE budgets (
-  id            INTEGER PRIMARY KEY,
-  category_id   INTEGER REFERENCES categories(id),
-  group_id      INTEGER REFERENCES category_groups(id),
-  period_months INTEGER NOT NULL DEFAULT 1 CHECK (period_months >= 1),
-  anchor_month  TEXT NOT NULL,              -- 'YYYY-MM', first window's start
-  repeats       INTEGER NOT NULL DEFAULT 1,
-  archived      INTEGER NOT NULL DEFAULT 0,
+  id             INTEGER PRIMARY KEY,
+  category_id    INTEGER REFERENCES categories(id),
+  group_id       INTEGER REFERENCES category_groups(id),
+  period_months  INTEGER NOT NULL DEFAULT 1 CHECK (period_months >= 1),
+  anchor_month   TEXT NOT NULL,              -- 'YYYY-MM', first window's start
+  repeats        INTEGER NOT NULL DEFAULT 1,
+  archived_month TEXT,                       -- 'YYYY-MM' it was removed; NULL while active. No window
+                                             -- starts after it *(agent)*
   CHECK ((category_id IS NULL) <> (group_id IS NULL))
 ) STRICT;
 
@@ -585,7 +586,7 @@ CREATE TABLE budgets (
 CREATE TABLE budget_targets (
   budget_id      INTEGER NOT NULL REFERENCES budgets(id) ON DELETE CASCADE,
   effective_from TEXT NOT NULL,             -- window start 'YYYY-MM'
-  target_minor   INTEGER NOT NULL,
+  target_minor   INTEGER NOT NULL CHECK (target_minor >= 0),
   PRIMARY KEY (budget_id, effective_from)
 ) STRICT;
 
@@ -593,7 +594,7 @@ CREATE TABLE budget_targets (
 CREATE TABLE budget_overrides (
   budget_id    INTEGER NOT NULL REFERENCES budgets(id) ON DELETE CASCADE,
   window_start TEXT NOT NULL,
-  target_minor INTEGER NOT NULL,
+  target_minor INTEGER NOT NULL CHECK (target_minor >= 0),
   PRIMARY KEY (budget_id, window_start)
 ) STRICT;
 

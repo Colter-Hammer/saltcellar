@@ -749,6 +749,264 @@
         }
       }
     },
+    "/api/v1/budgets": {
+      "get": {
+        "tags": [
+          "budgets"
+        ],
+        "summary": "`GET /api/v1/budgets`: every budget with its target history, and where it stands in one month.",
+        "operationId": "getBudgets",
+        "parameters": [
+          {
+            "name": "month",
+            "in": "query",
+            "description": "`YYYY-MM`; left out, the current month in the household's timezone.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every budget.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_filter`: `month` isn't `YYYY-MM`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "budgets"
+        ],
+        "summary": "`POST /api/v1/budgets`: adds a budget for an expense group or category.",
+        "operationId": "addBudget",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewBudget"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The budget's id, and the cap warning if there is one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedBudget"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`budget_overlap`: an active budget for it covers some of the same months.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: `category_id` or `group_id` (neither or both, none such, or income), `target_minor` (below zero), `period_months` (zero, or a window past the end of the calendar) or `start_month`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/budgets/{id}": {
+      "put": {
+        "tags": [
+          "budgets"
+        ],
+        "summary": "`PUT /api/v1/budgets/{id}`: changes the target, from one window on or for that window only.\nEarlier windows keep theirs. **From now on** replaces targets set to start later and the named\nwindow's override.",
+        "operationId": "changeBudget",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The budget.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BudgetChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed; the cap warning if there is one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedBudget"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`budget_archived`: it was removed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: `window_start` (not the first month of one of its windows) or `target_minor` (below zero).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "budgets"
+        ],
+        "summary": "`DELETE /api/v1/budgets/{id}`: removes a budget. Past months keep it: its windows up to the one\nunder way stay, and no later one exists.",
+        "operationId": "removeBudget",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The budget.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed, or it was already."
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/categories": {
       "get": {
         "tags": [
@@ -871,7 +1129,7 @@
             }
           },
           "409": {
-            "description": "`categories_changed`: the order doesn't list every group and category exactly once; `name_taken`: a moved category's name is taken in its new group.",
+            "description": "`categories_changed`: the order doesn't list every group and category exactly once; `name_taken`: a moved category's name is taken in its new group; `category_budgeted`: a budgeted category would move to an income group.",
             "content": {
               "application/json": {
                 "schema": {
@@ -961,7 +1219,7 @@
             }
           },
           "409": {
-            "description": "`category_in_use`: transactions or split lines use it.",
+            "description": "`category_in_use`: transactions or split lines use it. `category_budgeted`: it has a budget.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1163,7 +1421,7 @@
             }
           },
           "409": {
-            "description": "`group_not_empty`: it still holds categories, hidden ones included.",
+            "description": "`group_not_empty`: it still holds categories, hidden ones included. `category_budgeted`: it has a budget.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6540,6 +6798,211 @@
           "needs_reconnecting"
         ]
       },
+      "Budget": {
+        "type": "object",
+        "required": [
+          "id",
+          "group_id",
+          "period_months",
+          "start_month",
+          "repeats",
+          "targets",
+          "overrides"
+        ],
+        "properties": {
+          "archived_month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The month it was removed in; null while active. No window starts after it."
+          },
+          "category_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Set for a category's budget, null for a group's."
+          },
+          "group_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The group it caps, or the one its category is in."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "overrides": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BudgetAmount"
+            },
+            "description": "Each changes its one window, oldest first."
+          },
+          "period_months": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1 is monthly.",
+            "minimum": 0
+          },
+          "repeats": {
+            "type": "boolean",
+            "description": "False for a one-time budget, which has one window."
+          },
+          "start_month": {
+            "type": "string",
+            "description": "The first month of the first window, `YYYY-MM`."
+          },
+          "target_minor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "That window's target; null with `window`."
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BudgetAmount"
+            },
+            "description": "Each applies from its window on, oldest first."
+          },
+          "window": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BudgetWindow",
+                "description": "The window the listed month falls in; null if the budget has none then, a newer budget of\nthe same group or category covers it, or its category is now in income."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "BudgetAmount": {
+        "type": "object",
+        "description": "A target and the window it was set on.",
+        "required": [
+          "window_start",
+          "target_minor"
+        ],
+        "properties": {
+          "target_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "window_start": {
+            "type": "string",
+            "description": "The window's first month, `YYYY-MM`."
+          }
+        }
+      },
+      "BudgetChange": {
+        "type": "object",
+        "required": [
+          "applies_to",
+          "window_start",
+          "target_minor"
+        ],
+        "properties": {
+          "applies_to": {
+            "$ref": "#/components/schemas/BudgetScope"
+          },
+          "target_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Zero or more, in minor units."
+          },
+          "window_start": {
+            "type": "string",
+            "description": "The first month of one of the budget's windows, `YYYY-MM`."
+          }
+        }
+      },
+      "BudgetList": {
+        "type": "object",
+        "required": [
+          "month",
+          "budgets",
+          "cap_warnings"
+        ],
+        "properties": {
+          "budgets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Budget"
+            },
+            "description": "Every budget, removed ones included, oldest first."
+          },
+          "cap_warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CapWarning"
+            },
+            "description": "Among active budgets, that month."
+          },
+          "month": {
+            "type": "string",
+            "description": "The month the windows, targets and warnings are for, `YYYY-MM`."
+          }
+        }
+      },
+      "BudgetScope": {
+        "type": "string",
+        "description": "Which windows a new target is for.",
+        "enum": [
+          "from_now_on",
+          "this_window"
+        ]
+      },
+      "BudgetWindow": {
+        "type": "object",
+        "description": "One window of a budget: whole months, `YYYY-MM`, both ends included.",
+        "required": [
+          "first",
+          "last"
+        ],
+        "properties": {
+          "first": {
+            "type": "string"
+          },
+          "last": {
+            "type": "string"
+          }
+        }
+      },
+      "CapWarning": {
+        "type": "object",
+        "description": "A group whose monthly category targets add up to more than its own. It never blocks a save.",
+        "required": [
+          "group_id",
+          "month",
+          "group_target_minor",
+          "categories_target_minor"
+        ],
+        "properties": {
+          "categories_target_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "group_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "group_target_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "month": {
+            "type": "string",
+            "description": "The month judged, `YYYY-MM`."
+          }
+        }
+      },
       "Category": {
         "type": "object",
         "required": [
@@ -7980,6 +8443,51 @@
           }
         }
       },
+      "NewBudget": {
+        "type": "object",
+        "required": [
+          "target_minor",
+          "period_months",
+          "start_month",
+          "repeats"
+        ],
+        "properties": {
+          "category_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Give this or `group_id`, not both."
+          },
+          "group_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "period_months": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1 is monthly.",
+            "minimum": 0
+          },
+          "repeats": {
+            "type": "boolean",
+            "description": "False for a one-time budget."
+          },
+          "start_month": {
+            "type": "string",
+            "description": "The first month of the first window, `YYYY-MM`."
+          },
+          "target_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Zero or more, in minor units."
+          }
+        }
+      },
       "NewCategory": {
         "type": "object",
         "required": [
@@ -9016,6 +9524,29 @@
           },
           "ok": {
             "type": "boolean"
+          }
+        }
+      },
+      "SavedBudget": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "cap_warning": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CapWarning",
+                "description": "The warning for the budget's group in the first month over its cap, from the month saved\n(the first month of the window named, or of the first window) on; null if there's none. A\nchange to one window, or to a one-time budget, is judged on that month alone."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },

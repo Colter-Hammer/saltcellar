@@ -4,6 +4,7 @@ mod accounts;
 mod accuracy;
 mod auth;
 mod balances;
+mod budgets;
 mod categories;
 mod categorize;
 mod classifier;
@@ -55,6 +56,10 @@ pub use balances::{
     Adjustment, AdjustmentError, BalanceRecorded, BankBalance, Drift, DriftFlag, LatestSnapshot,
     RowChange, SuspectRow, accept_balance_adjustment, account_drift, record_bank_balance,
     undo_balance_adjustment,
+};
+pub use budgets::{
+    AppliesTo, Budget, BudgetError, BudgetSubject, CapWarning, NewBudget, archive_budget, budgets,
+    budgets_in, cap_warnings, change_budget_target, create_budget, first_cap_warning,
 };
 pub use categories::{
     Category, CategoryError, Group, add_category, add_group, category_groups, delete_category,
@@ -279,6 +284,9 @@ mod tests {
                 "accounts",
                 "balance_adjustments",
                 "balance_snapshots",
+                "budget_overrides",
+                "budget_targets",
+                "budgets",
                 "categories",
                 "categorization_feedback",
                 "category_groups",

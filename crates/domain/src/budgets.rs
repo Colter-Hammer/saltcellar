@@ -42,6 +42,24 @@ impl Schedule {
         let last = first.plus_months(period - 1)?;
         Some(Window { first, last })
     }
+
+    /// The window `month` falls in for a budget archived in `archived` (`None` if it wasn't): an
+    /// archived budget has no window starting after that month. The one under way then stays whole.
+    #[must_use]
+    pub fn window_until(self, month: YearMonth, archived: Option<YearMonth>) -> Option<Window> {
+        self.window(month)
+            .filter(|window| archived.is_none_or(|last| window.first <= last))
+    }
+
+    /// Whether any month is in a window of both.
+    #[must_use]
+    pub fn overlaps(self, other: Schedule) -> bool {
+        // A repeating budget has no last month.
+        let ends_before = |one: Schedule, month: YearMonth| {
+            !one.repeats && one.window(one.anchor).is_some_and(|only| only.last < month)
+        };
+        !ends_before(self, other.anchor) && !ends_before(other, self.anchor)
+    }
 }
 
 /// One period a budget is judged over: whole months, `first` to `last`.

@@ -1,0 +1,112 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT b.id AS \"id!: i64\", b.category_id, b.group_id,\n                  coalesce(b.group_id, c.group_id) AS \"in_group!: i64\",\n                  g.kind = 'expense' AS \"spending!: bool\",\n                  b.period_months, b.anchor_month, b.repeats AS \"repeats: bool\", b.archived_month\n           FROM budgets b\n           LEFT JOIN categories c ON c.id = b.category_id\n           JOIN category_groups g ON g.id = coalesce(b.group_id, c.group_id)\n           ORDER BY b.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "budgets",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "category_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "budgets",
+            "name": "category_id"
+          }
+        }
+      },
+      {
+        "name": "group_id",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "budgets",
+            "name": "group_id"
+          }
+        }
+      },
+      {
+        "name": "in_group!: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "spending!: bool",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "period_months",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "budgets",
+            "name": "period_months"
+          }
+        }
+      },
+      {
+        "name": "anchor_month",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "budgets",
+            "name": "anchor_month"
+          }
+        }
+      },
+      {
+        "name": "repeats: bool",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "budgets",
+            "name": "repeats"
+          }
+        }
+      },
+      {
+        "name": "archived_month",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "budgets",
+            "name": "archived_month"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "daab1a817480c0359acbbc274b9194bb8f93bfb82274f599a3e00f5af1fb2b36"
+}

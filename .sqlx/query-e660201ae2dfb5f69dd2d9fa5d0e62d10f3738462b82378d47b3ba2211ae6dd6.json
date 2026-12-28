@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.name FROM budgets b\n             JOIN categories c ON c.id = b.category_id\n             JOIN category_groups g ON g.id = c.group_id\n            WHERE b.archived_month IS NULL AND g.kind = 'income' LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "name",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "categories",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e660201ae2dfb5f69dd2d9fa5d0e62d10f3738462b82378d47b3ba2211ae6dd6"
+}

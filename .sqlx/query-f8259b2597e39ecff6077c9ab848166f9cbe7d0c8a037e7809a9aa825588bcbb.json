@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM budgets WHERE group_id = ? AND archived_month IS NULL)\n             AS \"budgeted!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "budgeted!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f8259b2597e39ecff6077c9ab848166f9cbe7d0c8a037e7809a9aa825588bcbb"
+}

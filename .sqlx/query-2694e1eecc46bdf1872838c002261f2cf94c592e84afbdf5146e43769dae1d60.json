@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT budget_id, window_start AS month, target_minor FROM budget_overrides\n             ORDER BY window_start",
+  "describe": {
+    "columns": [
+      {
+        "name": "budget_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "budget_overrides",
+            "name": "budget_id"
+          }
+        }
+      },
+      {
+        "name": "month",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "budget_overrides",
+            "name": "window_start"
+          }
+        }
+      },
+      {
+        "name": "target_minor",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "budget_overrides",
+            "name": "target_minor"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "2694e1eecc46bdf1872838c002261f2cf94c592e84afbdf5146e43769dae1d60"
+}
