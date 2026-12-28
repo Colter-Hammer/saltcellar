@@ -156,12 +156,14 @@ e2e:
     m2=(env BUDGET_PORT="$m2_port" E2E_BRIDGE_PORT="$m2_bridge_port" E2E_SECRET_KEY="$(openssl rand -base64 32)"
         docker compose -p saltcellar-e2e-m2 -f compose.yaml -f compose.e2e.yaml)
     take_down() {
-        # One that fails doesn't keep the others up.
-        "${app[@]}" down -v || true
-        "${smoke[@]}" down -v || true
-        "${m2[@]}" down -v || true
+        # All three, even when one fails.
+        local failed=0
+        "${app[@]}" down -v || failed=$?
+        "${smoke[@]}" down -v || failed=$?
+        "${m2[@]}" down -v || failed=$?
+        return "$failed"
     } >/dev/null 2>&1
-    trap take_down EXIT
+    trap 'take_down || true' EXIT
     take_down
     "${app[@]}" build
     [ "$(docker image inspect -f '{{{{.Config.User}}' "$BUDGET_IMAGE")" = nonroot ] || { echo "e2e: the image must run as nonroot" >&2; exit 1; }
