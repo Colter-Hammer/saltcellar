@@ -6,7 +6,7 @@ Meant for agents, whose context pays for every line of output; people can keep u
     check-quiet [check|check-fast]
 
 Recipes run side by side, except where `waits_for` says one waits for others. Lines come out in the
-order the recipes finish. Ctrl-C (or SIGTERM, or a closed terminal) stops all of them; a second one
+order the recipes finish. Ctrl-C (or SIGTERM, or a closed terminal) stops all of them; Ctrl-C after that
 kills them. Standard library only.
 """
 
@@ -51,7 +51,10 @@ def dependencies(target: str) -> list[str]:
 
 
 def tail(log: Path) -> str:
-    lines = log.read_text(errors="replace").removesuffix("\n").split("\n")
+    text = log.read_bytes().decode(errors="replace")  # keeps a progress line's \r inside its line
+    if not text:
+        return ""
+    lines = text.removesuffix("\n").split("\n")
     return "".join(f"      {line}\n" for line in lines[max(0, len(lines) - TAIL) :])
 
 
@@ -67,9 +70,10 @@ def signal_group(process: subprocess.Popen[bytes], number: int) -> bool:
 class Runner:
     def __init__(self) -> None:
         # These are only ever taken by `sigtimedwait`, so none can arrive halfway through starting a recipe.
-        self.stops = {signal.SIGINT, signal.SIGTERM}
+        self.stops = {signal.SIGINT, signal.SIGTERM, signal.SIGQUIT}
         if signal.getsignal(signal.SIGHUP) != signal.SIG_IGN:  # as it is under nohup
             self.stops.add(signal.SIGHUP)
+        signal.signal(signal.SIGCHLD, signal.SIG_DFL)  # inherited as ignored, it would never arrive
         self.mask = signal.pthread_sigmask(signal.SIG_BLOCK, self.stops | {signal.SIGCHLD})
         self.running: dict[str, tuple[subprocess.Popen[bytes], float]] = {}
 
@@ -109,7 +113,8 @@ class Runner:
         ended: set[int] = set()
         deadline = time.monotonic() + STOP_SECONDS
         while left and time.monotonic() < deadline:
-            if signal.sigtimedwait(self.stops, 0.1):
+            # Only Ctrl-C: a closing terminal sends SIGHUP twice, and `just` passes on a SIGTERM we also got.
+            if signal.sigtimedwait({signal.SIGINT}, 0.1):
                 break
             for process in left:
                 # The recipe has cleaned up and gone, but a shell's background jobs ignore SIGINT.

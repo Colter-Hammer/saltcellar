@@ -44,22 +44,32 @@ class CheckQuiet(unittest.TestCase):
         just.write_text(JUST)
         just.chmod(0o755)
 
-    def start(self, recipes: list[str], **scripts: str) -> subprocess.Popen[str]:
+    def start(self, recipes: list[str], **scripts: str) -> subprocess.Popen[bytes]:
         dump = {"recipes": {"check-fast": {"dependencies": [{"recipe": recipe} for recipe in recipes]}}}
         (self.dir / "recipes.json").write_text(json.dumps(dump))
         for recipe, script in scripts.items():
             (self.dir / f"{recipe.replace('_', '-')}.sh").write_text(script)
         process = subprocess.Popen(
-            [sys.executable, SCRIPT, "check-fast"], cwd=self.dir, stdout=subprocess.PIPE, text=True,
+            [sys.executable, SCRIPT, "check-fast"], cwd=self.dir, stdout=subprocess.PIPE,
             env={**os.environ, "PATH": f"{self.dir / 'bin'}:{os.environ['PATH']}", "CHECK_QUIET_LINES": "3"},
         )
-        self.addCleanup(process.kill)
+        self.addCleanup(self.stop, process)
         return process
+
+    def stop(self, process: subprocess.Popen[bytes]) -> None:
+        """Let it stop its recipes; killing it would leave them running."""
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.communicate()
 
     def run_all(self, recipes: list[str], **scripts: str) -> tuple[int, list[str]]:
         process = self.start(recipes, **scripts)
         out, _ = process.communicate(timeout=60)
-        return process.returncode, out.splitlines()
+        return process.returncode, out.decode().removesuffix("\n").split("\n")
 
     def events(self) -> list[str]:
         return (self.dir / "events").read_text().splitlines()
@@ -96,41 +106,49 @@ class CheckQuiet(unittest.TestCase):
         self.assertEqual(code, 0)
 
     def test_a_failure_shows_its_last_lines_unmixed(self) -> None:
-        fail = "for i in 1 2 3 4 5; do echo {0} $i; done; printf '{0} \\xff end'; false"
+        fail = "for i in 1 2 3 4 5; do printf \"10%%\\r{0} $i\\n\"; done; printf '{0} \\xff end'; false"
         names = ["fmt", "deny", "layering", "web-lint"]
         code, out = self.run_all([*names, "e2e"], **{n.replace("-", "_"): fail.format(n) for n in names})
         self.assertEqual(code, 1)
         for name in names:
             at = next(i for i, line in enumerate(out) if line.startswith(f"FAIL  {name} ("))
             self.assertTrue(out[at].endswith(f"s), full log: target/check-quiet/{name}.log"), out[at])
-            self.assertEqual(out[at + 1 : at + 4], [f"      {name} 4", f"      {name} 5", f"      {name} \ufffd end"])
+            self.assertEqual(out[at + 1 : at + 4], [f"      10%\r{name} 4", f"      10%\r{name} 5", f"      {name} \ufffd end"])
             log = (self.dir / f"target/check-quiet/{name}.log").read_bytes()
             self.assertEqual(log.count(b"\n"), 5)
         self.assertEqual(len(out), 4 * len(names) + 2)  # and e2e still ran
         self.assertTrue(out[-1].startswith("check-quiet: 4 failed: "))
         self.assertEqual(set(out[-1].split()[3:]), set(names))
 
+    def test_a_failure_without_output_is_one_line(self) -> None:
+        _, out = self.run_all(["fmt"], fmt="false")
+        self.assertEqual(len(out), 2, out)
+
     def test_a_signal_stops_every_recipe_and_what_it_started(self) -> None:
-        for number in [signal.SIGINT, signal.SIGTERM, signal.SIGHUP]:
+        for number in [signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT]:
             with self.subTest(number.name):
-                for old in [*self.dir.glob("*.pid"), *self.dir.glob("cleaned")]:
+                for old in [*self.dir.glob("*.pid"), *self.dir.glob("*.ready"), *self.dir.glob("cleaned")]:
                     old.unlink()
-                hang = "sleep 300 & echo $! >{0}.part; mv {0}.part {0}.pid; wait"
+                # Only builtins once it's ready: bash drops a SIGINT that a command it is running survives.
+                hang = "sleep 300 & echo $! >{0}.pid; : >{0}.ready; wait"
                 process = self.start(
                     ["fmt", "clippy", "test"],
                     fmt="trap 'sleep 0.3; touch cleaned' EXIT; " + hang.format("fmt"),
                     clippy=hang.format("clippy"),
                 )
                 deadline = time.monotonic() + 30
-                while len(pids := list(self.dir.glob("*.pid"))) < 2:
+                while len(list(self.dir.glob("*.ready"))) < 2:
                     self.assertLess(time.monotonic(), deadline, "the recipes didn't start")
                     time.sleep(0.02)
                 process.send_signal(number)
+                if number != signal.SIGINT:  # a second one of these isn't a request to kill
+                    time.sleep(0.1)
+                    process.send_signal(number)
                 out, _ = process.communicate(timeout=30)
                 self.assertEqual(process.returncode, 128 + number)
-                self.assertIn("check-quiet: stopped, with 3 unfinished", out)
+                self.assertIn(b"check-quiet: stopped, with 3 unfinished", out)
                 self.assertTrue((self.dir / "cleaned").exists(), "didn't wait for a recipe's cleanup")
-                for pid in pids:
+                for pid in self.dir.glob("*.pid"):
                     with self.assertRaises(ProcessLookupError):
                         os.kill(int(pid.read_text()), 0)
                 self.assertNotIn("start test", self.events())
