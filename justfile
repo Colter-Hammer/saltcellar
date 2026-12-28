@@ -147,20 +147,34 @@ e2e:
     set -euo pipefail
     export BUDGET_IMAGE=saltcellar:e2e
     port="${E2E_PORT:-8180}" smoke_port="${E2E_SMOKE_PORT:-8181}" bridge_port="${E2E_BRIDGE_PORT:-8182}"
-    export E2E_BRIDGE_PORT="$bridge_port" E2E_SECRET_KEY=unused
-    app=(docker compose -p saltcellar-e2e -f compose.yaml -f compose.e2e.yaml) smoke=(docker compose -p saltcellar-e2e-smoke)
     m2_port="${E2E_M2_PORT:-8183}" m2_bridge_port="${E2E_M2_BRIDGE_PORT:-8184}"
-    m2=(docker compose -p saltcellar-e2e-m2 -f compose.yaml -f compose.e2e.yaml)
-    trap '"${app[@]}" down -v >/dev/null 2>&1; "${smoke[@]}" down -v >/dev/null 2>&1; "${m2[@]}" down -v >/dev/null 2>&1' EXIT
-    "${app[@]}" down -v >/dev/null 2>&1
-    "${smoke[@]}" down -v >/dev/null 2>&1
-    "${m2[@]}" down -v >/dev/null 2>&1
     # The main install claims a fake SimpleFIN Bridge beside it (compose.e2e.yaml), with a throwaway key.
-    E2E_SECRET_KEY="$(openssl rand -base64 32)" BUDGET_PORT="$port" "${app[@]}" up -d --build --wait
-    BUDGET_PORT="$smoke_port" "${smoke[@]}" up -d --no-build --wait
+    app=(env BUDGET_PORT="$port" E2E_BRIDGE_PORT="$bridge_port" E2E_SECRET_KEY="$(openssl rand -base64 32)"
+        docker compose -p saltcellar-e2e -f compose.yaml -f compose.e2e.yaml)
+    smoke=(env BUDGET_PORT="$smoke_port" docker compose -p saltcellar-e2e-smoke)
     # Milestone 2's smoke install, with a key of its own and a fake Bridge of its own.
-    E2E_SECRET_KEY="$(openssl rand -base64 32)" BUDGET_PORT="$m2_port" E2E_BRIDGE_PORT="$m2_bridge_port" "${m2[@]}" up -d --no-build --wait
+    m2=(env BUDGET_PORT="$m2_port" E2E_BRIDGE_PORT="$m2_bridge_port" E2E_SECRET_KEY="$(openssl rand -base64 32)"
+        docker compose -p saltcellar-e2e-m2 -f compose.yaml -f compose.e2e.yaml)
+    take_down() {
+        # All three, even when one fails.
+        local failed=0
+        "${app[@]}" down -v || failed=$?
+        "${smoke[@]}" down -v || failed=$?
+        "${m2[@]}" down -v || failed=$?
+        return "$failed"
+    } >/dev/null 2>&1
+    trap 'take_down || true' EXIT
+    take_down
+    "${app[@]}" build
     [ "$(docker image inspect -f '{{{{.Config.User}}' "$BUDGET_IMAGE")" = nonroot ] || { echo "e2e: the image must run as nonroot" >&2; exit 1; }
+    # All three start before the first wait. Not as background jobs: Ctrl-C would take the installs down
+    # while a job is still putting one up.
+    "${app[@]}" up -d --no-build
+    "${smoke[@]}" up -d --no-build
+    "${m2[@]}" up -d --no-build
+    "${app[@]}" up -d --no-build --wait
+    "${smoke[@]}" up -d --no-build --wait
+    "${m2[@]}" up -d --no-build --wait
     E2E_BASE_URL="http://localhost:$port" E2E_APP_LOGS="docker compose -p saltcellar-e2e logs --no-color budget" E2E_APP_EXEC="docker compose -p saltcellar-e2e exec -T budget budget" \
     E2E_SMOKE_BASE_URL="http://localhost:$smoke_port" E2E_SMOKE_APP_LOGS="docker compose -p saltcellar-e2e-smoke logs --no-color budget" \
     E2E_BRIDGE_URL="http://localhost:$bridge_port" \

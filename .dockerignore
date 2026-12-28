@@ -14,5 +14,7 @@ web/node_modules/
 web/dist/
 web/coverage/
 web/e2e/
+# The login the e2e tests save, new on every run.
+web/playwright/
 web/test-results/
 web/playwright-report/
