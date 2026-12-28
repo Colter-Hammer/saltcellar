@@ -6,7 +6,7 @@ Meant for agents, whose context pays for every line of output; people can keep u
     check-quiet [check|check-fast]
 
 Recipes run side by side, except where `waits_for` says one waits for others. Lines come out in the
-order the recipes finish. Ctrl-C (or SIGTERM, or a closed terminal) stops all of them; Ctrl-C after that
+order the recipes finish. Ctrl-C (or SIGTERM, or closing the shell's terminal) stops all of them; Ctrl-C after that
 kills them. Standard library only.
 """
 

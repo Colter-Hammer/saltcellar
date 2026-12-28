@@ -52,6 +52,7 @@ class CheckQuiet(unittest.TestCase):
         process = subprocess.Popen(
             [sys.executable, SCRIPT, "check-fast"], cwd=self.dir, stdout=subprocess.PIPE,
             env={**os.environ, "PATH": f"{self.dir / 'bin'}:{os.environ['PATH']}", "CHECK_QUIET_LINES": "3"},
+            preexec_fn=lambda: signal.signal(signal.SIGHUP, signal.SIG_DFL),  # ignored under nohup
         )
         self.addCleanup(self.stop, process)
         return process
