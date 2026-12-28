@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM budget_targets WHERE budget_id = ? AND effective_from > ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "78ea308c06e5d65a86e1787af22d212e5c8bdbcc448bbc98e115b1eb8c0b05d6"
+}

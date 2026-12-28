@@ -119,6 +119,46 @@ fn there_is_no_window_past_the_end_of_the_calendar() {
 }
 
 #[test]
+fn an_archived_budget_keeps_the_window_under_way_and_no_later_one() {
+    let quarterly = repeating("2027-02", 3);
+    let archived = Some(month("2027-06"));
+    let at = |m| quarterly.window_until(month(m), archived);
+    assert_eq!(at("2027-04"), Some(window("2027-02", "2027-04")));
+    // June's window started in May and stays whole.
+    assert_eq!(at("2027-07"), Some(window("2027-05", "2027-07")));
+    assert_eq!(at("2027-08"), None);
+    assert_eq!(
+        quarterly.window_until(month("2027-08"), None),
+        quarterly.window(month("2027-08"))
+    );
+    // Archived before it started: no window at all.
+    assert_eq!(
+        quarterly.window_until(month("2027-02"), Some(month("2027-01"))),
+        None
+    );
+}
+
+#[test]
+fn schedules_overlap_when_they_share_a_month() {
+    let once = |anchor, period| Schedule {
+        repeats: false,
+        ..repeating(anchor, period)
+    };
+    let both_ways = |a: Schedule, b: Schedule| {
+        assert_eq!(a.overlaps(b), b.overlaps(a));
+        a.overlaps(b)
+    };
+    assert!(both_ways(repeating("2027-01", 1), repeating("2030-05", 3)));
+    // A one-time budget ending the month before a repeating one starts.
+    assert!(!both_ways(once("2027-01", 3), repeating("2027-04", 1)));
+    assert!(both_ways(once("2027-01", 3), repeating("2027-03", 1)));
+    assert!(!both_ways(once("2027-01", 2), once("2027-03", 2)));
+    assert!(both_ways(once("2027-01", 3), once("2027-03", 2)));
+    // A one-time budget inside a repeating one's windows.
+    assert!(both_ways(once("2028-01", 1), repeating("2027-01", 1)));
+}
+
+#[test]
 fn an_override_changes_only_its_own_window() {
     let targets = [(month("2027-01"), money(400))];
     let overrides = [(month("2027-12"), money(600))];

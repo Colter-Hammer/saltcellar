@@ -227,7 +227,7 @@ pub async fn change_group(
         (status = 204, description = "The group is deleted."),
         (status = 401, description = "`login_required`: no live session.", body = ErrorEnvelope),
         (status = 404, description = "`not_found`: there's no such group.", body = ErrorEnvelope),
-        (status = 409, description = "`group_not_empty`: it still holds categories, hidden ones included.", body = ErrorEnvelope),
+        (status = 409, description = "`group_not_empty`: it still holds categories, hidden ones included. `category_budgeted`: it has a budget.", body = ErrorEnvelope),
     ),
 )]
 pub async fn delete_group(
@@ -306,7 +306,7 @@ pub async fn change_category(
         (status = 204, description = "The category is deleted."),
         (status = 401, description = "`login_required`: no live session.", body = ErrorEnvelope),
         (status = 404, description = "`not_found`: there's no such category.", body = ErrorEnvelope),
-        (status = 409, description = "`category_in_use`: transactions or split lines use it.", body = ErrorEnvelope),
+        (status = 409, description = "`category_in_use`: transactions or split lines use it. `category_budgeted`: it has a budget.", body = ErrorEnvelope),
     ),
 )]
 pub async fn delete_category(
@@ -342,7 +342,7 @@ pub struct CategoryOrder {
     responses(
         (status = 204, description = "The order is saved."),
         (status = 401, description = "`login_required`: no live session.", body = ErrorEnvelope),
-        (status = 409, description = "`categories_changed`: the order doesn't list every group and category exactly once; `name_taken`: a moved category's name is taken in its new group.", body = ErrorEnvelope),
+        (status = 409, description = "`categories_changed`: the order doesn't list every group and category exactly once; `name_taken`: a moved category's name is taken in its new group; `category_budgeted`: a budgeted category would move to an income group.", body = ErrorEnvelope),
     ),
 )]
 pub async fn order(
@@ -433,6 +433,11 @@ impl From<Refused> for ApiError {
                 StatusCode::CONFLICT,
                 "category_in_use",
                 "Transactions or rules use this category, so it can't be deleted. Hide it instead.",
+            ),
+            db::CategoryError::Budgeted => ApiError::new(
+                StatusCode::CONFLICT,
+                "category_budgeted",
+                "There's a budget for it. Remove the budget first.",
             ),
             db::CategoryError::Order(_) => ApiError::new(
                 StatusCode::CONFLICT,

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO budget_targets (budget_id, effective_from, target_minor)\n                 VALUES (?, ?, ?)\n                 ON CONFLICT DO UPDATE SET target_minor = excluded.target_minor",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "a584798694ebd3654000776e9f972c5f4b1d8d4a7baff37debae8d2907c7fb2c"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO budget_targets (budget_id, effective_from, target_minor) VALUES (?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "3ec5e99e91acd15876184b101d4cf59ca96a73b8103d83ce9289324f7066cb91"
+}

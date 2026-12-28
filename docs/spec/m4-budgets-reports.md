@@ -14,6 +14,11 @@ A **budget** is a spending target for a category or a category group over a peri
 - **Repeating** (default) or **one-time** (exactly one window, e.g. new tires).
 - **Target changes apply forward** from the window chosen; earlier windows keep their old target. A **one-off override** changes a single window ("December: Gifts $600").
 - Budgets are on expense groups and categories only *(agent)*.
+- A group or category has at most one active budget covering any window; an overlapping one is refused, naming the budget there. A one-time budget may sit in a window no other covers *(agent)*.
+- **Removing** a budget archives it: the window under way then stays whole, no later one exists, and earlier ones keep their targets. A new budget may then cover the same months; where two of one group or category do, the newest counts *(agent)*.
+- **From now on** replaces the targets set to start later and the chosen window's override; later overrides stay. A removed budget can't be changed *(agent)*.
+- The cap warning comes with every save, for the first month of the window saved (a new budget's first window). Removed budgets don't count toward it *(agent)*.
+- A group or category with an active budget can't be deleted, nor its category moved to an income group. Removed budgets are deleted with what they were for *(agent)*.
 
 **What counts as spent** in a window: the category's lines from `v_category_lines` dated inside the window, sign flipped so spending is positive. Pending rows count right away; refunds reduce spending; split lines count in their own categories; transfer legs and Transfer candidates don't count; uncategorized rows show as a temporary **Uncategorized** line.
 

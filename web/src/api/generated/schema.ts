@@ -229,6 +229,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/budgets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /api/v1/budgets`: every budget with its target history, and where it stands in one month. */
+        get: operations["getBudgets"];
+        put?: never;
+        /** `POST /api/v1/budgets`: adds a budget for an expense group or category. */
+        post: operations["addBudget"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/budgets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * `PUT /api/v1/budgets/{id}`: changes the target, from one window on or for that window only.
+         *     Earlier windows keep theirs. **From now on** replaces targets set to start later and the named
+         *     window's override.
+         */
+        put: operations["changeBudget"];
+        post?: never;
+        /**
+         * `DELETE /api/v1/budgets/{id}`: removes a budget. Past months keep it: its windows up to the one
+         *     under way stay, and no later one exists.
+         */
+        delete: operations["removeBudget"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/categories": {
         parameters: {
             query?: never;
@@ -2036,6 +2079,87 @@ export interface components {
          * @enum {string}
          */
         BankLinkState: "ok" | "balances_only" | "stale" | "needs_attention" | "needs_reconnecting";
+        Budget: {
+            /** @description The month it was removed in; null while active. No window starts after it. */
+            archived_month?: string | null;
+            /**
+             * Format: int64
+             * @description Set for a category's budget, null for a group's.
+             */
+            category_id?: number | null;
+            /**
+             * Format: int64
+             * @description The group it caps, or the one its category is in.
+             */
+            group_id: number;
+            /** Format: int64 */
+            id: number;
+            /** @description Each changes its one window, oldest first. */
+            overrides: components["schemas"]["BudgetAmount"][];
+            /**
+             * Format: int32
+             * @description 1 is monthly.
+             */
+            period_months: number;
+            /** @description False for a one-time budget, which has one window. */
+            repeats: boolean;
+            /** @description The first month of the first window, `YYYY-MM`. */
+            start_month: string;
+            /**
+             * Format: int64
+             * @description That window's target; null with `window`.
+             */
+            target_minor?: number | null;
+            /** @description Each applies from its window on, oldest first. */
+            targets: components["schemas"]["BudgetAmount"][];
+            window?: components["schemas"]["BudgetWindow"] | null;
+        };
+        /** @description A target and the window it was set on. */
+        BudgetAmount: {
+            /** Format: int64 */
+            target_minor: number;
+            /** @description The window's first month, `YYYY-MM`. */
+            window_start: string;
+        };
+        BudgetChange: {
+            applies_to: components["schemas"]["BudgetScope"];
+            /**
+             * Format: int64
+             * @description Zero or more, in minor units.
+             */
+            target_minor: number;
+            /** @description The first month of one of the budget's windows, `YYYY-MM`. */
+            window_start: string;
+        };
+        BudgetList: {
+            /** @description Every budget, removed ones included, oldest first. */
+            budgets: components["schemas"]["Budget"][];
+            /** @description Among active budgets, that month. */
+            cap_warnings: components["schemas"]["CapWarning"][];
+            /** @description The month the windows, targets and warnings are for, `YYYY-MM`. */
+            month: string;
+        };
+        /**
+         * @description Which windows a new target is for.
+         * @enum {string}
+         */
+        BudgetScope: "from_now_on" | "this_window";
+        /** @description One window of a budget: whole months, `YYYY-MM`, both ends included. */
+        BudgetWindow: {
+            first: string;
+            last: string;
+        };
+        /** @description A group whose monthly category targets add up to more than its own. It never blocks a save. */
+        CapWarning: {
+            /** Format: int64 */
+            categories_target_minor: number;
+            /** Format: int64 */
+            group_id: number;
+            /** Format: int64 */
+            group_target_minor: number;
+            /** @description The month judged, `YYYY-MM`. */
+            month: string;
+        };
         Category: {
             hidden: boolean;
             /** Format: int64 */
@@ -2575,6 +2699,29 @@ export interface components {
             role: components["schemas"]["AccountRole"];
             type: components["schemas"]["AccountType"];
         };
+        NewBudget: {
+            /**
+             * Format: int64
+             * @description Give this or `group_id`, not both.
+             */
+            category_id?: number | null;
+            /** Format: int64 */
+            group_id?: number | null;
+            /**
+             * Format: int32
+             * @description 1 is monthly.
+             */
+            period_months: number;
+            /** @description False for a one-time budget. */
+            repeats: boolean;
+            /** @description The first month of the first window, `YYYY-MM`. */
+            start_month: string;
+            /**
+             * Format: int64
+             * @description Zero or more, in minor units.
+             */
+            target_minor: number;
+        };
         NewCategory: {
             /** Format: int64 */
             group_id: number;
@@ -2927,6 +3074,11 @@ export interface components {
             /** @description The account's name in the app. */
             name: string;
             ok: boolean;
+        };
+        SavedBudget: {
+            cap_warning?: components["schemas"]["CapWarning"] | null;
+            /** Format: int64 */
+            id: number;
         };
         /** @description A flagged transaction, as `GET /api/v1/history-recheck` listed it. */
         SeenSlip: {
@@ -3941,6 +4093,218 @@ export interface operations {
             };
         };
     };
+    getBudgets: {
+        parameters: {
+            query?: {
+                /** @description `YYYY-MM`; left out, the current month in the household's timezone. */
+                month?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every budget. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetList"];
+                };
+            };
+            /** @description `invalid_filter`: `month` isn't `YYYY-MM`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `login_required`: no live session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    addBudget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewBudget"];
+            };
+        };
+        responses: {
+            /** @description The budget's id, and the cap warning if there is one. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedBudget"];
+                };
+            };
+            /** @description `invalid_body`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `login_required`: no live session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `budget_overlap`: an active budget for it covers some of the same months. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `validation_failed`: `category_id` or `group_id` (neither or both, none such, or income), `target_minor` (below zero), `period_months` (zero, or a window past the end of the calendar) or `start_month`. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    changeBudget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The budget. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BudgetChange"];
+            };
+        };
+        responses: {
+            /** @description Changed; the cap warning if there is one. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedBudget"];
+                };
+            };
+            /** @description `invalid_body`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `login_required`: no live session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `not_found`. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `budget_archived`: it was removed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `validation_failed`: `window_start` (not the first month of one of its windows) or `target_minor` (below zero). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    removeBudget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The budget. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed, or it was already. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `login_required`: no live session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `not_found`. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     getCategories: {
         parameters: {
             query?: never;
@@ -4050,7 +4414,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description `categories_changed`: the order doesn't list every group and category exactly once; `name_taken`: a moved category's name is taken in its new group. */
+            /** @description `categories_changed`: the order doesn't list every group and category exactly once; `name_taken`: a moved category's name is taken in its new group; `category_budgeted`: a budgeted category would move to an income group. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4134,7 +4498,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description `category_in_use`: transactions or split lines use it. */
+            /** @description `category_in_use`: transactions or split lines use it. `category_budgeted`: it has a budget. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4305,7 +4669,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description `group_not_empty`: it still holds categories, hidden ones included. */
+            /** @description `group_not_empty`: it still holds categories, hidden ones included. `category_budgeted`: it has a budget. */
             409: {
                 headers: {
                     [name: string]: unknown;

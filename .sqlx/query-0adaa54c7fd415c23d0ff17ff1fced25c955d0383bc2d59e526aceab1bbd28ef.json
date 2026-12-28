@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO budget_overrides (budget_id, window_start, target_minor)\n                 VALUES (?, ?, ?)\n                 ON CONFLICT DO UPDATE SET target_minor = excluded.target_minor",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "0adaa54c7fd415c23d0ff17ff1fced25c955d0383bc2d59e526aceab1bbd28ef"
+}

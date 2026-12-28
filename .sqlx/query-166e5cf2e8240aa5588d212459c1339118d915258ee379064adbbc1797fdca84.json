@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM budget_overrides WHERE budget_id = ? AND window_start = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "166e5cf2e8240aa5588d212459c1339118d915258ee379064adbbc1797fdca84"
+}

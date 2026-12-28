@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.name AS \"name!: String\", g.kind AS \"kind!: String\"\n             FROM categories c JOIN category_groups g ON g.id = c.group_id WHERE c.id = ?1\n           UNION ALL\n           SELECT name, kind FROM category_groups WHERE id = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "name!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "categories",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "kind!: String",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "category_groups",
+            "name": "kind"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "2ec585beab444b8ff86a3953abc2eb926a4a828b558fd55e756864045f798461"
+}
