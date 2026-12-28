@@ -25,16 +25,17 @@ dev-api:
     BUDGET_DATA_DIR="${BUDGET_DATA_DIR:-data}" BUDGET_LISTEN="${BUDGET_LISTEN:-127.0.0.1:8080}" cargo run --locked --bin budget
 
 # Every check CI runs.
-check: leak-guard file-rule gitleaks fmt clippy deny layering test coverage sqlx-offline migrations api-contract web-typecheck web-lint web-format web-knip web-test web-coverage web-build e2e
+check: leak-guard file-rule gitleaks fmt clippy deny layering check-quiet-test test coverage sqlx-offline migrations api-contract web-typecheck web-lint web-format web-knip web-test web-coverage web-build e2e
 
 # Every check except the app-image e2e, which CI's e2e job runs on every PR.
-check-fast: leak-guard file-rule gitleaks fmt clippy deny layering test coverage sqlx-offline migrations api-contract web-typecheck web-lint web-format web-knip web-test web-coverage web-build
+check-fast: leak-guard file-rule gitleaks fmt clippy deny layering check-quiet-test test coverage sqlx-offline migrations api-contract web-typecheck web-lint web-format web-knip web-test web-coverage web-build
 
-# `check`, one line per check; a failing one shows its last lines and the full log path. For agents.
+# `check`, side by side, one line per check; a failing one shows its last lines and the full log path. For agents.
+# A recipe that can't run beside another needs a line in scripts/check-quiet's `waits_for`.
 check-quiet:
     scripts/check-quiet check
 
-# `check-fast`, one line per check. For agents, before pushing.
+# `check-fast`, side by side, one line per check. For agents, before pushing.
 check-quiet-fast:
     scripts/check-quiet check-fast
 
@@ -66,6 +67,10 @@ deny:
 # `domain` doesn't depend on axum, sqlx or tokio.
 layering:
     python3 scripts/layering.py
+
+# check-quiet runs every recipe once, prints whole lines and leaves nothing running when it's stopped.
+check-quiet-test:
+    python3 scripts/check_quiet_test.py
 
 # Every Rust test.
 test:

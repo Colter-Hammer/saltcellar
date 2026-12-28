@@ -1,30 +1,164 @@
-#!/usr/bin/env bash
-# `just check-quiet [check-fast]`: every recipe `just check` (or `check-fast`) runs, one line each, and only a failing recipe's
-# last lines. The full output of each goes to target/check-quiet/<recipe>.log. Meant for agents,
-# whose context pays for every line of output; people can keep using `just check`.
-set -uo pipefail
+#!/usr/bin/env python3
+"""`just check-quiet` and `check-quiet-fast`: every recipe `just check` (or `check-fast`) runs, one line each,
+and only a failing recipe's last lines. The full output of each goes to target/check-quiet/<recipe>.log.
+Meant for agents, whose context pays for every line of output; people can keep using `just check`.
 
-target=${1:-check}
+    check-quiet [check|check-fast]
 
-logs=target/check-quiet
-mkdir -p "$logs"
-mapfile -t recipes < <(just --dump --dump-format json |
-  python3 -c "import json, sys; print(*(d['recipe'] for d in json.load(sys.stdin)['recipes'][sys.argv[1]]['dependencies']), sep='\n')" "$target")
+Recipes run side by side, except where `waits_for` says one waits for others. Lines come out in the
+order the recipes finish. Ctrl-C (or SIGTERM, or a closed terminal) stops all of them; a second one
+kills them. Standard library only.
+"""
 
-failed=()
-for recipe in "${recipes[@]}"; do
-  start=$SECONDS
-  if just "$recipe" >"$logs/$recipe.log" 2>&1; then
-    echo "ok    $recipe ($((SECONDS - start))s)"
-  else
-    echo "FAIL  $recipe ($((SECONDS - start))s), full log: $logs/$recipe.log"
-    tail -n "${CHECK_QUIET_LINES:-40}" "$logs/$recipe.log" | sed 's/^/      /'
-    failed+=("$recipe")
-  fi
-done
+from __future__ import annotations
 
-if [[ ${#failed[@]} -gt 0 ]]; then
-  echo "check-quiet: ${#failed[@]} failed: ${failed[*]}"
-  exit 1
-fi
-echo "check-quiet: all ${#recipes[@]} passed"
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+LOGS = Path("target/check-quiet")
+TAIL = int(os.environ.get("CHECK_QUIET_LINES", "40"))
+STOP_SECONDS = 60  # e2e takes its containers down when it's stopped
+
+# They share target/ and its lock, so side by side they'd only wait for each other.
+CARGO = {"clippy", "test", "coverage", "sqlx-offline", "api-contract"}
+# Both run web/checks/lint.test.ts, which writes throwaway files with errors in them under web/src.
+WEB_TESTS = {"web-test", "web-coverage"}
+# Its tests are timing-sensitive, so it gets the CPU to itself.
+LAST = "e2e"
+
+
+def waits_for(recipe: str, recipes: list[str]) -> set[str]:
+    """The recipes that have to finish before `recipe` starts. None, for one this script doesn't know."""
+    earlier = set(recipes[: recipes.index(recipe)])
+    if recipe == LAST:
+        return set(recipes) - {LAST}
+    if recipe in CARGO:
+        return earlier & CARGO
+    if recipe in WEB_TESTS:
+        readers = {other for other in recipes if other.startswith("web-")} - WEB_TESTS
+        return readers | (earlier & WEB_TESTS)
+    return set()
+
+
+def dependencies(target: str) -> list[str]:
+    dump = subprocess.run(["just", "--dump", "--dump-format", "json"], stdout=subprocess.PIPE, check=True)
+    return list(dict.fromkeys(d["recipe"] for d in json.loads(dump.stdout)["recipes"][target]["dependencies"]))
+
+
+def tail(log: Path) -> str:
+    lines = log.read_text(errors="replace").removesuffix("\n").split("\n")
+    return "".join(f"      {line}\n" for line in lines[max(0, len(lines) - TAIL) :])
+
+
+def signal_group(process: subprocess.Popen[bytes], number: int) -> bool:
+    """Signal a recipe and everything it started; False when none of it is left."""
+    try:
+        os.killpg(process.pid, number)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+class Runner:
+    def __init__(self) -> None:
+        # These are only ever taken by `sigtimedwait`, so none can arrive halfway through starting a recipe.
+        self.stops = {signal.SIGINT, signal.SIGTERM}
+        if signal.getsignal(signal.SIGHUP) != signal.SIG_IGN:  # as it is under nohup
+            self.stops.add(signal.SIGHUP)
+        self.mask = signal.pthread_sigmask(signal.SIG_BLOCK, self.stops | {signal.SIGCHLD})
+        self.running: dict[str, tuple[subprocess.Popen[bytes], float]] = {}
+
+    def reset_signals(self) -> None:
+        # A shell's background job ignores SIGINT, and its children inherit that.
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
+        signal.pthread_sigmask(signal.SIG_SETMASK, self.mask)
+
+    def start(self, recipe: str) -> None:
+        with (LOGS / f"{recipe}.log").open("wb") as log:
+            process = subprocess.Popen(
+                ["just", recipe], stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                start_new_session=True, preexec_fn=self.reset_signals,
+            )
+        self.running[recipe] = (process, time.monotonic())
+
+    def finished(self) -> list[tuple[str, int, int]]:
+        """(recipe, exit code, seconds) of each one that has ended since the last call."""
+        ended = []
+        for recipe, (process, started) in list(self.running.items()):
+            code = process.poll()
+            if code is not None:
+                del self.running[recipe]
+                ended.append((recipe, code, int(time.monotonic() - started)))
+        return ended
+
+    def wait(self) -> int | None:
+        """Until a recipe ends (None) or a signal says to stop (its number)."""
+        number = signal.sigwait(self.stops | {signal.SIGCHLD})
+        return None if number == signal.SIGCHLD else number
+
+    def stop(self) -> None:
+        """What Ctrl-C in a terminal does, to each running recipe; then end what that leaves behind."""
+        left = [process for process, _ in self.running.values()]
+        for process in left:
+            signal_group(process, signal.SIGINT)
+        ended: set[int] = set()
+        deadline = time.monotonic() + STOP_SECONDS
+        while left and time.monotonic() < deadline:
+            if signal.sigtimedwait(self.stops, 0.1):
+                break
+            for process in left:
+                # The recipe has cleaned up and gone, but a shell's background jobs ignore SIGINT.
+                if process.poll() is not None and process.pid not in ended:
+                    ended.add(process.pid)
+                    signal_group(process, signal.SIGTERM)
+            left = [process for process in left if signal_group(process, 0)]
+        for process in left:
+            signal_group(process, signal.SIGKILL)
+            process.wait()
+        self.running.clear()
+
+
+def run(runner: Runner, recipes: list[str]) -> int:
+    waiting = list(recipes)
+    unfinished = set(recipes)
+    failed = []
+    while unfinished:
+        for recipe in [r for r in waiting if not waits_for(r, recipes) & unfinished]:
+            waiting.remove(recipe)
+            runner.start(recipe)
+        stopped_by = runner.wait()
+        for recipe, code, seconds in runner.finished():
+            unfinished.remove(recipe)
+            if code == 0:
+                print(f"ok    {recipe} ({seconds}s)", flush=True)
+            else:
+                log = LOGS / f"{recipe}.log"
+                print(f"FAIL  {recipe} ({seconds}s), full log: {log}\n{tail(log)}", end="", flush=True)
+                failed.append(recipe)
+        if stopped_by:
+            print(f"check-quiet: stopped, with {len(unfinished)} unfinished", flush=True)
+            return 128 + stopped_by
+    if failed:
+        print(f"check-quiet: {len(failed)} failed: {' '.join(failed)}")
+        return 1
+    print(f"check-quiet: all {len(recipes)} passed")
+    return 0
+
+
+def main() -> int:
+    recipes = dependencies(sys.argv[1] if len(sys.argv) > 1 else "check")
+    LOGS.mkdir(parents=True, exist_ok=True)
+    runner = Runner()
+    try:
+        return run(runner, recipes)
+    finally:
+        runner.stop()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
