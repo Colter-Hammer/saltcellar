@@ -106,8 +106,18 @@ test('import, review, split, confirm a transfer and see the next one categorized
 
   // Nothing is left waiting, and the split kept its two lines.
   await page.goto('/review')
-  await expect(page.getByRole('article')).toHaveCount(0)
+  await expect(page.getByText('Nothing to review.')).toBeVisible()
   await page.goto('/transactions?q=Zztop')
   await expect(rows).toHaveCount(1)
-  await expect(rows.first()).toContainText('Split')
+  await expect(rows.first()).toContainText('Split · 2 categories')
+  await rows.first().getByRole('link').click()
+  await page.getByRole('complementary').getByRole('button', { name: 'Edit split' }).click()
+  await expect(sheet.getByLabel('Line 1 category').locator('option:checked')).toHaveText(
+    'Groceries',
+  )
+  await expect(sheet.getByLabel('Line 1 amount')).toHaveValue('40.00')
+  await expect(sheet.getByLabel('Line 2 category').locator('option:checked')).toHaveText(
+    'Household',
+  )
+  await expect(sheet.getByLabel('Line 2 amount')).toHaveValue('24.00')
 })
