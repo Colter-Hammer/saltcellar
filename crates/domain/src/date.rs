@@ -6,7 +6,7 @@ use std::str::FromStr;
 /// "Today" is a date in the household timezone; turning an instant into a `Date` happens at the
 /// edges, never here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Date(jiff::civil::Date);
+pub struct Date(pub(crate) jiff::civil::Date);
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DateError {
