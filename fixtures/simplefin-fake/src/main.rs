@@ -56,6 +56,28 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Args, String> {
     })
 }
 
+/// Ctrl-C, or SIGTERM from `docker stop`. Watches for both from this call on, not from the first poll.
+#[cfg(unix)]
+fn stop_signal() -> std::io::Result<impl Future<Output = ()>> {
+    use tokio::signal::unix::{SignalKind, signal};
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    let mut terminate = signal(SignalKind::terminate())?;
+    Ok(async move {
+        tokio::select! {
+            _ = interrupt.recv() => {}
+            _ = terminate.recv() => {}
+        }
+    })
+}
+
+/// Ctrl-C.
+#[cfg(not(unix))]
+fn stop_signal() -> std::io::Result<impl Future<Output = ()>> {
+    Ok(async {
+        let _ = tokio::signal::ctrl_c().await;
+    })
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
     let Args {
@@ -71,6 +93,13 @@ async fn main() -> ExitCode {
         }
     };
 
+    let stopped = match stop_signal() {
+        Ok(stopped) => stopped,
+        Err(error) => {
+            eprintln!("simplefin-fake: can't watch for the signals that stop it: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
     let server = match FakeServer::start_as(listen, public_host, scenario).await {
         Ok(server) => server,
         Err(error) => {
@@ -96,6 +125,6 @@ async fn main() -> ExitCode {
         "More: POST /_fake/token (a new token), /_fake/next-day, /_fake/scenario/<name>, /_fake/currency/<code>"
     );
     let _ = out.flush();
-    let _ = tokio::signal::ctrl_c().await;
+    stopped.await;
     ExitCode::SUCCESS
 }
