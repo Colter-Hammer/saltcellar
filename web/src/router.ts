@@ -7,6 +7,7 @@ import AccuracyView from '@/views/AccuracyView.vue'
 import AccountsView from '@/views/AccountsView.vue'
 import AccountView from '@/views/AccountView.vue'
 import BankConnectionView from '@/views/BankConnectionView.vue'
+import BudgetsView from '@/views/BudgetsView.vue'
 import CategoriesView from '@/views/CategoriesView.vue'
 import FileImportView from '@/views/FileImportView.vue'
 import HistoryRecheckView from '@/views/HistoryRecheckView.vue'
@@ -92,6 +93,11 @@ export function createAppRouter(history: RouterHistory): Router {
         path: '/settings/profile',
         component: ProfileView,
         meta: { title: 'Profile', tab: 'more' },
+      },
+      {
+        path: '/settings/budgets',
+        component: BudgetsView,
+        meta: { title: 'Budgets', tab: 'more' },
       },
       {
         path: '/settings/rules',
