@@ -384,8 +384,7 @@ pub fn router(state: AppState) -> Router {
         .route("/tags", get(transactions::tags))
         .merge(payees::routes())
         .merge(rules::routes().merge(budgets::routes()))
-        .route("/reports/spending", get(spending::show))
-        .merge(rule_suggestions::routes())
+        .merge(rule_suggestions::routes().merge(spending::routes()))
         .merge(history_recheck::routes())
         .route("/categorizer-accuracy", get(accuracy::get))
         .route(
