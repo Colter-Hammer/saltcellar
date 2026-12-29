@@ -1,9 +1,10 @@
 <script setup lang="ts">
-// The Budget screen (docs/spec/m4-budgets-reports.md#budget-screen): the month's total, each group
-// with its cap bar and its categories' limits under it, and the spending no monthly budget covers.
-// The month is in the address, the current one left out, and only the current one shows the
-// "today" ticks *(agent)*. A budget's name opens its edit form over its whole row, except a removed
-// one's, which can't be changed. A spent amount opens the transactions that add up to it.
+// The Budget screen (docs/spec/m4-budgets-reports.md#budget-screen): the month's total, the budgets
+// in one of two views, and the spending no monthly budget covers. Nested bars list each group with
+// its cap bar and its categories' limits under it; sorted by risk puts the group bars on top and
+// the category budgets under their status. The view is remembered on the device. The month is in
+// the address, the current one left out, and only the current one shows the "today" ticks
+// *(agent)*. A spent amount opens the transactions that add up to it.
 import { ChevronLeft, ChevronRight, Wallet } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
@@ -11,8 +12,8 @@ import { type SavedBudget, useBudgetActuals, useBudgets } from '@/api/budgets'
 import { useCategories } from '@/api/categories'
 import { useHousehold } from '@/api/household'
 import BudgetBar from '@/components/BudgetBar.vue'
+import BudgetRow from '@/components/BudgetRow.vue'
 import BudgetSheet from '@/components/BudgetSheet.vue'
-import GroupMark from '@/components/GroupMark.vue'
 import Money from '@/components/Money.vue'
 import {
   addMonths,
@@ -23,9 +24,17 @@ import {
   type MonthWindow,
   periodText,
 } from '@/lib/budgets'
-import { budgetedGroups, leftOut, monthChoices, readMonth, spentLink } from '@/lib/budgetScreen'
+import {
+  budgetedGroups,
+  byRisk,
+  leftOut,
+  monthChoices,
+  readMonth,
+  spentLink,
+} from '@/lib/budgetScreen'
 import { formatMoney, useFormatting } from '@/lib/format'
 import { todayIn } from '@/lib/manual'
+import { read, write } from '@/lib/storage'
 
 const route = useRoute()
 const router = useRouter()
@@ -124,7 +133,39 @@ const others = computed(() => {
   ].filter((line) => line.minor !== 0)
 })
 
+const views = [
+  { id: 'nested', label: 'Nested bars' },
+  { id: 'risk', label: 'Sorted by risk' },
+] as const
+type View = (typeof views)[number]['id']
+const VIEW_KEY = 'saltcellar.budget-view'
+const view = ref<View>(read(VIEW_KEY) === 'risk' ? 'risk' : 'nested')
+function arrange(chosen: View) {
+  view.value = chosen
+  write(VIEW_KEY, chosen)
+}
+
+/** Every category budget of the month, by status. */
+const sections = computed(() =>
+  byRisk(
+    groups.value.flatMap((group) =>
+      group.categories.map((category) => ({
+        ...category,
+        groupId: group.group_id,
+        groupName: group.name,
+        progress: category.budget.progress,
+      })),
+    ),
+  ),
+)
+const caps = computed(() =>
+  groups.value.flatMap((group) => (group.budget ? [{ ...group, budget: group.budget }] : [])),
+)
+
 const openFor = ref<BudgetFor>()
+const root = ref<HTMLElement>()
+/** The button that last opened the form, and its budget. */
+let opener: { element: Element | null; id: number } | undefined
 const said = ref('')
 watch(month, () => {
   said.value = ''
@@ -132,6 +173,18 @@ watch(month, () => {
 function open(target: BudgetFor) {
   said.value = ''
   openFor.value = target
+  opener =
+    target.kind === 'budget'
+      ? { element: globalThis.document.activeElement, id: target.id }
+      : undefined
+}
+/** A save can move its row to another section; focus follows it there. */
+function returnFocus(event: Event) {
+  if (!opener || opener.element?.isConnected) return
+  const row = root.value?.querySelector<HTMLElement>(`[data-budget="${String(opener.id)}"]`)
+  if (!row) return
+  event.preventDefault()
+  row.focus()
 }
 function saved(result: SavedBudget) {
   const warning = result.cap_warning
@@ -141,14 +194,11 @@ function saved(result: SavedBudget) {
     : 'Saved.'
 }
 
-const rowButton =
-  '-my-2 inline-flex min-h-11 min-w-0 items-center text-left break-words after:absolute after:inset-0 after:z-[1] lg:my-0 lg:min-h-0'
 const arrow = 'inline-flex size-11 shrink-0 items-center justify-center rounded-md border'
-const tag = 'rounded border px-1 text-xs whitespace-nowrap text-muted-foreground'
 </script>
 
 <template>
-  <div class="flex flex-col gap-3 p-4 lg:max-w-2xl lg:px-6">
+  <div ref="root" class="flex flex-col gap-3 p-4 lg:max-w-2xl lg:px-6">
     <div v-if="month" class="flex flex-wrap items-center gap-2">
       <button type="button" :class="arrow" aria-label="Previous month" @click="step(-1)">
         <ChevronLeft class="size-4" aria-hidden="true" />
@@ -204,80 +254,114 @@ const tag = 'rounded border px-1 text-xs whitespace-nowrap text-muted-foreground
         </button>
       </div>
 
-      <ul v-else aria-label="Budget groups" class="flex flex-col gap-3">
-        <li v-for="group in groups" :key="group.group_id" class="rounded-xl border">
-          <div class="relative flex flex-col gap-1 p-3">
-            <h2 class="flex flex-wrap items-center gap-x-1.5 font-semibold">
-              <GroupMark :group="group.group_id" />
-              <button
-                v-if="group.budget && !removed.has(group.budget.budget_id)"
-                type="button"
-                :class="rowButton"
-                @click="open({ kind: 'budget', id: group.budget.budget_id })"
-              >
-                {{ group.name }}
-              </button>
-              <span v-else class="min-w-0 break-words">{{ group.name }}</span>
-              <span v-if="group.hidden" :class="tag">Hidden</span>
-              <span v-if="group.budget && removed.has(group.budget.budget_id)" :class="tag">
-                Removed
-              </span>
-            </h2>
-            <p v-if="group.window" class="text-sm text-muted-foreground">{{ group.window }}</p>
-            <BudgetBar
-              v-if="group.budget"
+      <template v-else>
+        <div role="group" aria-label="View" class="flex gap-1 self-start rounded-lg border p-1">
+          <button
+            v-for="choice in views"
+            :key="choice.id"
+            type="button"
+            class="min-h-11 rounded-md px-3 text-sm lg:min-h-8"
+            :class="view === choice.id && 'bg-primary font-medium text-primary-foreground'"
+            :aria-pressed="view === choice.id"
+            @click="arrange(choice.id)"
+          >
+            {{ choice.label }}
+          </button>
+        </div>
+
+        <ul v-if="view === 'nested'" aria-label="Budget groups" class="flex flex-col gap-3">
+          <li v-for="group in groups" :key="group.group_id" class="rounded-xl border">
+            <BudgetRow
               :name="group.name"
-              :progress="group.budget.progress"
+              heading="h2"
+              :mark="group.group_id"
+              :hidden="group.hidden"
+              :budget="group.budget?.budget_id"
+              :removed="!!group.budget && removed.has(group.budget.budget_id)"
+              :window="group.window"
+              :progress="group.budget?.progress"
               :tick="onCurrent"
               :spent-to="group.spentTo"
-            />
-            <p v-else class="text-sm">
-              <RouterLink
-                :to="group.spentTo"
-                class="relative z-10 -my-2 inline-flex min-h-11 items-center underline underline-offset-4 lg:my-0 lg:min-h-0"
-                :aria-label="`${formatMoney(group.month_spent_minor, formatting)} spent on ${group.name}: show transactions`"
-              >
-                <Money :minor="group.month_spent_minor" />
-              </RouterLink>
-              <span class="text-muted-foreground"> spent, no group budget</span>
-            </p>
-          </div>
-          <ul
-            v-if="group.categories.length > 0"
-            :aria-label="`${group.name} categories`"
-            class="divide-y border-t pl-4"
-          >
-            <li
-              v-for="category in group.categories"
-              :key="category.category_id"
-              class="relative flex flex-col gap-1 border-l p-3"
+              @open="group.budget && open({ kind: 'budget', id: group.budget.budget_id })"
             >
-              <h3 class="flex flex-wrap items-center gap-x-1.5">
-                <button
-                  v-if="!removed.has(category.budget.budget_id)"
-                  type="button"
-                  :class="rowButton"
-                  @click="open({ kind: 'budget', id: category.budget.budget_id })"
+              <p class="text-sm">
+                <RouterLink
+                  :to="group.spentTo"
+                  class="relative z-10 -my-2 inline-flex min-h-11 items-center underline underline-offset-4 lg:my-0 lg:min-h-0"
+                  :aria-label="`${formatMoney(group.month_spent_minor, formatting)} spent on ${group.name}: show transactions`"
                 >
-                  {{ category.name }}
-                </button>
-                <span v-else class="min-w-0 break-words">{{ category.name }}</span>
-                <span v-if="category.hidden" :class="tag">Hidden</span>
-                <span v-if="removed.has(category.budget.budget_id)" :class="tag">Removed</span>
-              </h3>
-              <p v-if="category.window" class="text-sm text-muted-foreground">
-                {{ category.window }}
+                  <Money :minor="group.month_spent_minor" />
+                </RouterLink>
+                <span class="text-muted-foreground"> spent, no group budget</span>
               </p>
-              <BudgetBar
-                :name="category.name"
-                :progress="category.budget.progress"
-                :tick="onCurrent"
-                :spent-to="category.spentTo"
-              />
-            </li>
-          </ul>
-        </li>
-      </ul>
+            </BudgetRow>
+            <ul
+              v-if="group.categories.length > 0"
+              :aria-label="`${group.name} categories`"
+              class="divide-y border-t pl-4"
+            >
+              <li v-for="category in group.categories" :key="category.category_id" class="border-l">
+                <BudgetRow
+                  :name="category.name"
+                  heading="h3"
+                  :hidden="category.hidden"
+                  :budget="category.budget.budget_id"
+                  :removed="removed.has(category.budget.budget_id)"
+                  :window="category.window"
+                  :progress="category.budget.progress"
+                  :tick="onCurrent"
+                  :spent-to="category.spentTo"
+                  @open="open({ kind: 'budget', id: category.budget.budget_id })"
+                />
+              </li>
+            </ul>
+          </li>
+        </ul>
+
+        <template v-else>
+          <section v-if="caps.length > 0" aria-label="Group budgets" class="rounded-xl border">
+            <h2 class="sr-only">Group budgets</h2>
+            <ul class="divide-y">
+              <li v-for="group in caps" :key="group.group_id">
+                <BudgetRow
+                  :name="group.name"
+                  heading="h3"
+                  :mark="group.group_id"
+                  :hidden="group.hidden"
+                  :budget="group.budget.budget_id"
+                  :removed="removed.has(group.budget.budget_id)"
+                  :window="group.window"
+                  :progress="group.budget.progress"
+                  :tick="onCurrent"
+                  :spent-to="group.spentTo"
+                  @open="open({ kind: 'budget', id: group.budget.budget_id })"
+                />
+              </li>
+            </ul>
+          </section>
+          <section v-for="section in sections" :key="section.status" :aria-label="section.label">
+            <h2 class="mb-1 font-semibold">{{ section.label }}</h2>
+            <ul class="divide-y rounded-xl border">
+              <li v-for="row in section.rows" :key="row.category_id">
+                <BudgetRow
+                  :name="row.name"
+                  heading="h3"
+                  :mark="row.groupId"
+                  :under="row.groupName"
+                  :hidden="row.hidden"
+                  :budget="row.budget.budget_id"
+                  :removed="removed.has(row.budget.budget_id)"
+                  :window="row.window"
+                  :progress="row.progress"
+                  :tick="onCurrent"
+                  :spent-to="row.spentTo"
+                  @open="open({ kind: 'budget', id: row.budget.budget_id })"
+                />
+              </li>
+            </ul>
+          </section>
+        </template>
+      </template>
 
       <ul v-if="others.length > 0" aria-label="Other spending" class="divide-y rounded-xl border">
         <li v-for="line in others" :key="line.label" class="flex items-center gap-3 px-3 py-1">
@@ -297,6 +381,12 @@ const tag = 'rounded border px-1 text-xs whitespace-nowrap text-muted-foreground
       </ul>
     </template>
 
-    <BudgetSheet :open-for="openFor" :month="month" @close="openFor = undefined" @saved="saved" />
+    <BudgetSheet
+      :open-for="openFor"
+      :month="month"
+      @close="openFor = undefined"
+      @saved="saved"
+      @return-focus="returnFocus"
+    />
   </div>
 </template>

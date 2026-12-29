@@ -49,6 +49,7 @@ A month picker moves between windows, so the same screen is the budget-vs-actual
 - The month's total is above the groups; below them, **Uncategorized**, **Not budgeted** and **Only in budgets over several months**, each while it isn't zero *(agent)*.
 - A group is listed when it or one of its categories has a budget in the month, hidden ones included and marked **Hidden**. Without a group budget it shows what it spent and no bar. A removed budget shows **Removed** and opens no form *(agent)*.
 - A bar near its limit and ahead of pace says both *(agent)*.
+- Sorted by risk, the strip holds the group budgets and the sections hold the category budgets, each row naming its group; a group without a budget has no line there. Over is ordered by the amount over, the other sections by how far the spent share is ahead of the time passed; ties keep the nested order. Empty sections are left out, and the chosen view is remembered on the device *(agent)*.
 - A spent amount opens Transactions for its window with **Counts in budgets** on, so excluded rows, transfers and tracking accounts are left out; a note says why the rows needn't add up at a glance (a split row shows its whole amount; money in counts against spending). A group's link also leaves out the categories its monthly cap leaves out. The total, **Not budgeted** and multi-month figures have no link, as no one filter picks what they span *(agent)*.
 
 ## Overview

@@ -4,6 +4,7 @@
 import { effectScope, ref, watch } from 'vue'
 import { useProfile } from '@/api/profile'
 import { paletteOrDefault } from './palettes'
+import { read, write } from '@/lib/storage'
 
 export type Mode = 'light' | 'dark' | 'system'
 
@@ -24,22 +25,6 @@ function modeKey(username: string): string {
 
 function asMode(value: string | null): Mode {
   return value === 'light' || value === 'dark' ? value : 'system'
-}
-
-function read(key: string): string | null {
-  try {
-    return localStorage.getItem(key)
-  } catch {
-    return null
-  }
-}
-
-function write(key: string, value: string): void {
-  try {
-    localStorage.setItem(key, value)
-  } catch {
-    // Private browsing can refuse storage: the choice then lasts until reload.
-  }
 }
 
 const DARK_QUERY = '(prefers-color-scheme: dark)'

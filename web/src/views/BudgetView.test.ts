@@ -122,6 +122,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
+  localStorage.clear()
 })
 
 async function show(path = '/budget') {
@@ -241,5 +242,102 @@ describe('the Budget screen', () => {
     answer = (month) => ({ ...actuals(month), groups: [], total: null })
     const { view } = await show('/budget?month=2026-01')
     expect(view.text()).toContain('No budgets in Jan 2026.')
+  })
+
+  const press = async (view: Awaited<ReturnType<typeof show>>['view'], label: string) => {
+    await view
+      .findAll('[aria-label="View"] button')
+      .find((b) => b.text() === label)
+      ?.trigger('click')
+    await flushPromises()
+  }
+  const metersIn = (view: Awaited<ReturnType<typeof show>>['view'], section: string) =>
+    view
+      .findAll(`section[aria-label="${section}"] [role="meter"]`)
+      .map((m) => m.attributes('aria-label'))
+
+  it('sorts by risk: group bars on top, then each category budget under its status', async () => {
+    const { view } = await show()
+    const all = () =>
+      view
+        .findAll('[role="meter"]')
+        .map((m) => m.attributes('aria-label'))
+        .sort()
+    const nested = all()
+
+    await press(view, 'Sorted by risk')
+    expect(all()).toEqual(nested)
+    expect(metersIn(view, 'Group budgets')).toEqual(['Food budget'])
+    expect(metersIn(view, 'Over')).toEqual(['Groceries budget'])
+    expect(metersIn(view, 'On track')).toEqual(['Water budget'])
+    expect(view.find('section[aria-label="Ahead of pace"]').exists()).toBe(false)
+    expect(view.get('section[aria-label="On track"]').text()).toContain('Food')
+    expect(view.text()).toContain('Every 3 months · Feb')
+  })
+
+  it('remembers the view, and keeps it through the month picker', async () => {
+    const first = await show()
+    await press(first.view, 'Sorted by risk')
+    first.view.unmount()
+
+    const { view } = await show()
+    expect(view.find('section[aria-label="Over"]').exists()).toBe(true)
+    await view.get('button[aria-label="Previous month"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(asked.at(-1)).toBe('2027-02')
+    expect(view.find('section[aria-label="Over"]').exists()).toBe(true)
+
+    await press(view, 'Nested bars')
+    expect(view.find('[aria-label="Budget groups"]').exists()).toBe(true)
+  })
+
+  it('opens the edit form from a row sorted by risk', async () => {
+    const own = { window_start: '2027-01', target_minor: 40000 }
+    budgets = [budget(1), budget(2, { category_id: 7, targets: [own] })]
+    localStorage.setItem('saltcellar.budget-view', 'risk')
+    const { view } = await show()
+    await view
+      .findAll('button')
+      .find((b) => b.text() === 'Groceries')
+      ?.trigger('click')
+    await flushPromises()
+    const dialog = new DOMWrapper(document.body).get('[role="dialog"]')
+    expect((dialog.get('#budget-amount').element as HTMLInputElement).value).toBe('400.00')
+  })
+
+  it('follows a row a save moved to another section', async () => {
+    localStorage.setItem('saltcellar.budget-view', 'risk')
+    const { view } = await show()
+    const groceries = () => view.findAll('button').find((b) => b.text() === 'Groceries')
+    const button = groceries()?.element as HTMLButtonElement
+    button.focus()
+    await groceries()?.trigger('click')
+    await flushPromises()
+
+    answer = (month) => {
+      const next = actuals(month)
+      const row = next.groups[0]?.categories[0]
+      if (row) row.budget.progress = progress(41200, 50000)
+      return next
+    }
+    const dialog = () => new DOMWrapper(document.body).find('[role="dialog"]')
+    await dialog().get('#budget-amount').setValue('500')
+    await dialog().get('input[value="from_now_on"]').setValue()
+    await dialog().get('form').trigger('submit')
+    await vi.waitFor(() => {
+      expect(dialog().exists()).toBe(false)
+      expect(metersIn(view, 'On track')).toContain('Groceries budget')
+      expect(document.activeElement).toBe(groceries()?.element)
+    })
+    expect(document.activeElement).not.toBe(button)
+  })
+
+  it('opens no form for a removed budget sorted by risk', async () => {
+    budgets = [budget(1), budget(2, { category_id: 7, archived_month: '2027-03' })]
+    localStorage.setItem('saltcellar.budget-view', 'risk')
+    const { view } = await show()
+    expect(view.findAll('button').map((b) => b.text())).not.toContain('Groceries')
+    expect(view.get('section[aria-label="Over"]').text()).toContain('Removed')
   })
 })

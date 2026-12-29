@@ -82,3 +82,37 @@ export function filled({ spent_minor: spent, target_minor: target }: BudgetProgr
   if (target <= 0) return spent > target ? 1 : 0
   return Math.min(1, Math.max(0, spent / target))
 }
+
+/** The sorted-by-risk view's sections, worst first. */
+const SECTIONS = [
+  { status: 'over', label: 'Over' },
+  { status: 'ahead_of_pace', label: 'Ahead of pace' },
+  { status: 'on_track', label: 'On track' },
+] as const
+
+/**
+ * How far into its section a budget is: the amount over, else the points its spent share is ahead
+ * of the time passed, which is below zero when behind *(agent)*.
+ */
+function risk({
+  status,
+  spent_minor: spent,
+  target_minor: target,
+  elapsed_share: passed,
+}: BudgetProgress): number {
+  if (status === 'over') return spent - target
+  return (target > 0 ? spent / target : 0) - passed
+}
+
+/**
+ * `rows` by status, the furthest over or ahead first and ties as given; empty sections are left
+ * out.
+ */
+export function byRisk<Row extends { progress: BudgetProgress }>(rows: Row[]) {
+  return SECTIONS.map((section) => ({
+    ...section,
+    rows: rows
+      .filter((row) => row.progress.status === section.status)
+      .sort((a, b) => risk(b.progress) - risk(a.progress)),
+  })).filter((section) => section.rows.length > 0)
+}
