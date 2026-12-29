@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT category_id AS \"category_id?: i64\", -SUM(amount_minor) AS \"spent!: i64\"\n           FROM v_category_lines WHERE date BETWEEN ? AND ?\n           GROUP BY category_id",
+  "query": "SELECT category_id AS \"category_id?: i64\", substr(date, 1, 7) AS \"month!: String\",\n                  -SUM(amount_minor) AS \"spent!: i64\"\n           FROM v_category_lines WHERE date BETWEEN ? AND ?\n           GROUP BY 1, 2",
   "describe": {
     "columns": [
       {
@@ -15,8 +15,14 @@
         }
       },
       {
-        "name": "spent!: i64",
+        "name": "month!: String",
         "ordinal": 1,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "spent!: i64",
+        "ordinal": 2,
         "type_info": "Integer",
         "origin": "Expression"
       }
@@ -26,8 +32,9 @@
     },
     "nullable": [
       true,
+      true,
       false
     ]
   },
-  "hash": "f7971e0f11b7a75f0e3e4eee243b79ac04f342a135e5577a2f7fa55f9f6e29d1"
+  "hash": "9af249de8f7c05291b5ea3f03161bb591728f0d354a20f6d385747679da109d5"
 }

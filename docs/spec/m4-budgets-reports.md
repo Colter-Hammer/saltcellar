@@ -90,5 +90,9 @@ The period is in the address, the report's default left out; changing it adds no
 - **Spending** = lines in expense-group categories plus Uncategorized, sign flipped.
 - **Saved** = net money moved from budgeted into tracking accounts (`v_saved_lines`); money coming back out is negative Saved, never income.
 - **Left over** = Income − Spending − Saved.
+- Cash flow takes days `from` to `to` like the Spending report and lists every month they touch, counting only days inside the range, up to 600 months *(agent)*.
+- A transfer whose legs fall in different months counts once, in the month the money left the from account; a transfer with one leg counts in that leg's month *(agent)*.
+- A transfer's leg left out of budgets still counts as Saved *(agent)*.
+- Income is broken down by category, and Spending by group plus Uncategorized *(agent)*.
 
 Keep the data these reports read; later reports (net worth, sinking fund progress, play money remaining, merchants, budget history timeline, drift) build on it.

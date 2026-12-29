@@ -18,7 +18,7 @@ pub fn routes() -> Router<AppState> {
 
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
-pub struct RangeQuery {
+pub(crate) struct RangeQuery {
     /// The first day, `YYYY-MM-DD`.
     from: String,
     /// The last day, `YYYY-MM-DD`, not before `from`.
@@ -26,19 +26,19 @@ pub struct RangeQuery {
 }
 
 #[derive(Serialize, ToSchema)]
-pub struct CategorySpending {
-    category_id: i64,
-    name: String,
-    spent_minor: i64,
+pub(crate) struct CategorySpending {
+    pub(crate) category_id: i64,
+    pub(crate) name: String,
+    pub(crate) spent_minor: i64,
 }
 
 #[derive(Serialize, ToSchema)]
-pub struct GroupSpending {
-    group_id: i64,
-    name: String,
-    spent_minor: i64,
+pub(crate) struct GroupSpending {
+    pub(crate) group_id: i64,
+    pub(crate) name: String,
+    pub(crate) spent_minor: i64,
     /// The categories with a line in the range, in the categories' order.
-    categories: Vec<CategorySpending>,
+    pub(crate) categories: Vec<CategorySpending>,
 }
 
 /// Spending over a range of days. It's positive; refunds and money in can make it negative.
@@ -94,7 +94,9 @@ pub async fn show(
     }))
 }
 
-fn range(query: Result<Query<RangeQuery>, QueryRejection>) -> Result<(Date, Date), ApiError> {
+pub(crate) fn range(
+    query: Result<Query<RangeQuery>, QueryRejection>,
+) -> Result<(Date, Date), ApiError> {
     let invalid = || {
         ApiError::new(
             StatusCode::BAD_REQUEST,
