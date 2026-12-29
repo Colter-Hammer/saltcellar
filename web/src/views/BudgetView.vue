@@ -173,7 +173,10 @@ watch(month, () => {
 function open(target: BudgetFor) {
   said.value = ''
   openFor.value = target
-  opener = target.kind === 'budget' ? { element: document.activeElement, id: target.id } : undefined
+  opener =
+    target.kind === 'budget'
+      ? { element: globalThis.document.activeElement, id: target.id }
+      : undefined
 }
 /** A save can move its row to another section; focus follows it there. */
 function returnFocus(event: Event) {
