@@ -73,6 +73,8 @@ const option = computed(() => {
 })
 
 function pick(event: ECElementEvent) {
+  const native = event.event?.event
+  if (native?.cancelable === true) native.preventDefault()
   const row = slices.value[event.dataIndex]
   if (row !== undefined) emit('pick', row)
 }
@@ -80,7 +82,7 @@ function pick(event: ECElementEvent) {
 
 <template>
   <div class="flex h-full flex-col">
-    <div aria-hidden="true" data-testid="spending-donut" class="min-h-0 flex-1 cursor-pointer">
+    <div aria-hidden="true" data-testid="spending-donut" class="min-h-0 flex-1">
       <VChart class="size-full" :option="option" :theme="theme" autoresize @click="pick" />
     </div>
     <p v-if="hasRefund" class="pt-1 text-sm text-muted-foreground">

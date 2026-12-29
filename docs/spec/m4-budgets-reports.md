@@ -78,6 +78,7 @@ The period is in the address, the report's default left out; changing it adds no
   - Uncategorized’s slice is the muted text color, `--muted-foreground` *(agent)*.
   - Rows with net money in have no slice; while the donut shows with one, a line under it reads `Anything with net money in has no slice.` *(agent)*.
   - Tiny slices are drawn at least 3 degrees wide *(agent)*.
+  - On phones, ECharts’ wider touch target near the ring is kept, to make thin slices easier to tap *(agent)*.
   - The donut has no tooltip or legend: the ranked list is the legend *(agent)*.
 - **Budget vs. actual:** the Budget screen with its month picker (above).
 - **Trends:** pick groups; 12-month lines with each group's average as a dashed line; a table of each month against the average.

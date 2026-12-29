@@ -25,6 +25,20 @@ async function get<T>(page: Page, path: string): Promise<T> {
 const listed = (page: Page, payee: string) =>
   page.getByRole('main').getByRole('link', { name: new RegExp(payee, 'i') })
 
+/** The colour of the donut canvas at a page point. */
+async function samplePixel(page: Page, point: { x: number; y: number }): Promise<number[]> {
+  return page.evaluate(({ x, y }) => {
+    const canvas = document.querySelector('[data-testid="spending-donut"] canvas')
+    if (!(canvas instanceof HTMLCanvasElement)) throw new Error('no donut canvas')
+    const context = canvas.getContext('2d')
+    if (context === null) throw new Error('no canvas context')
+    const rect = canvas.getBoundingClientRect()
+    const px = Math.floor((x - rect.left) * (canvas.width / rect.width))
+    const py = Math.floor((y - rect.top) * (canvas.height / rect.height))
+    return [...context.getImageData(px, py, 1, 1).data]
+  }, point)
+}
+
 test('from the report through a group and a category to the transactions', async ({
   page,
   browser,
@@ -46,6 +60,7 @@ test('from the report through a group and a category to the transactions', async
     return { name, category, categoryId }
   }
   const food = await group('Fake report group', 'Fake report category')
+  const bigger = await group('Fake bigger group', 'Fake bigger category')
   const refunds = await group('Fake refund group', 'Fake refund category')
 
   await newAccount(page, 'Fake report account')
@@ -54,12 +69,17 @@ test('from the report through a group and a category to the transactions', async
     `${monthsAgo(2)}-02,DEMO REPORT EARLIER,-30.00`,
     `${monthsAgo(3)}-02,DEMO REPORT TOO OLD,-99.00`,
     `${month}-01,DEMO REPORT REFUND,45.00`,
+    `${month}-01,DEMO REPORT BIGGER,-50.00`,
   ])
   const { transactions } = await get<{
     transactions: { id: number; raw_description: string }[]
   }>(page, 'transactions?q=DEMO+REPORT')
+  const categoryFor: Record<string, number> = {
+    'DEMO REPORT REFUND': refunds.categoryId,
+    'DEMO REPORT BIGGER': bigger.categoryId,
+  }
   for (const { id, raw_description } of transactions) {
-    const { categoryId } = raw_description === 'DEMO REPORT REFUND' ? refunds : food
+    const categoryId = categoryFor[raw_description] ?? food.categoryId
     const url = `/api/v1/transactions/${String(id)}/category`
     expect((await page.request.put(url, { data: { category_id: categoryId } })).ok()).toBe(true)
   }
@@ -87,13 +107,25 @@ test('from the report through a group and a category to the transactions', async
   const total = slices.reduce((sum, { minor }) => sum + minor, 0)
   const biggest = slices[0]
   if (biggest === undefined || total === 0) throw new Error('no slice to click')
-  const angle = ((-90 + (biggest.minor / total) * 180) * Math.PI) / 180
+  const minAngle = (3 * Math.PI) / 180
+  const rawAngles = slices.map(({ minor }) => (minor / total) * Math.PI * 2)
+  const tiny = rawAngles.map((radians) => radians < minAngle)
+  const tinyCount = tiny.filter((isTiny) => isTiny).length
+  const normalTotal = slices.reduce(
+    (sum, { minor }, index) => sum + (tiny[index] === true ? 0 : minor),
+    0,
+  )
+  const biggestAngle =
+    tiny[0] === true
+      ? minAngle
+      : (biggest.minor / normalTotal) * (Math.PI * 2 - tinyCount * minAngle)
+  const angle = -Math.PI / 2 + biggestAngle / 2
 
   for (const [screen, isPhone] of [
     [page, false],
     [phone, true],
   ] as const) {
-    await screen.emulateMedia({ reducedMotion: 'reduce' })
+    await screen.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' })
     await screen.goto('/transactions')
     if (isPhone) {
       await screen
@@ -128,27 +160,49 @@ test('from the report through a group and a category to the transactions', async
     )
     await expect(screen.getByText('Anything with net money in has no slice.')).toBeVisible()
     const rowHref = await groups
-      .getByRole('link', { name: new RegExp(food.name) })
+      .getByRole('listitem')
+      .filter({ has: groups.getByText(biggest.name, { exact: true }) })
+      .getByRole('link')
       .getAttribute('href')
-    if (rowHref === null) throw new Error('the group row has no link')
+    if (rowHref === null) throw new Error('the clicked group row has no link')
     const canvas = screen.getByTestId('spending-donut').locator('canvas')
     await expect(canvas).toBeVisible()
     const box = await canvas.boundingBox()
     if (box === null) throw new Error('the donut canvas has no box')
     const radius = Math.min(box.width, box.height) * 0.375
-    await screen.mouse.click(
-      box.x + box.width / 2 + Math.cos(angle) * radius,
-      box.y + box.height / 2 + Math.sin(angle) * radius,
-    )
+    const point = {
+      x: box.x + box.width / 2 + Math.cos(angle) * radius,
+      y: box.y + box.height / 2 + Math.sin(angle) * radius,
+    }
+    await expect(screen.locator('html')).not.toHaveClass(/\bdark\b/)
+    await expect.poll(async () => (await samplePixel(screen, point))[3] ?? 0).toBeGreaterThan(0)
+    const lightPixel = await samplePixel(screen, point)
+    await screen.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
+    await expect(screen.locator('html')).toHaveClass(/\bdark\b/)
+    await expect
+      .poll(async () => (await samplePixel(screen, point)).join(','))
+      .not.toBe(lightPixel.join(','))
+    if (isPhone) await screen.touchscreen.tap(point.x, point.y)
+    else await screen.mouse.click(point.x, point.y)
     await expect
       .poll(() => {
         const current = new URL(screen.url())
         return current.pathname + current.search
       })
       .toBe(rowHref)
+    if (isPhone) {
+      await screen.waitForTimeout(350)
+      await expect
+        .poll(() => {
+          const current = new URL(screen.url())
+          return current.pathname + current.search
+        })
+        .toBe(rowHref)
+    }
     await screen.goBack()
     await expect(screen).toHaveURL(/\/reports\/spending\?period=last_3_months$/)
     await expect(groups).toBeVisible()
+    await expect(screen.getByTestId('spending-donut')).toBeVisible()
     if (isPhone) expect(await smallTargets(screen)).toEqual([])
 
     await groups.getByRole('link', { name: new RegExp(food.name) }).click()

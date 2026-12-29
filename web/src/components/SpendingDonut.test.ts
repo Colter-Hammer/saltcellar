@@ -94,12 +94,14 @@ function tokenValue(token: string, dark: boolean, palette: string): string {
 }
 
 let computedCalls: number
+let probeStyles: string[]
 let cleanups: (() => void)[]
 let listeners: Set<(event: MediaQueryListEvent) => void>
 let reduced: boolean
 
 beforeEach(() => {
   computedCalls = 0
+  probeStyles = []
   cleanups = []
   listeners = new Set()
   reduced = false
@@ -111,11 +113,21 @@ beforeEach(() => {
       return { color: '', fontFamily: 'Inter Variable, sans-serif' } as CSSStyleDeclaration
     }
     const css = (element as HTMLElement).style.color
-    const token = /var\((--[^)]+)\)/.exec(css)?.[1] ?? ''
+    probeStyles.push(css)
+    const shifted =
+      /oklch\(from var\((--cat-\d+)\) calc\(l \+ (\d+) \* var\(--cat-cycle-shift\)\) c h\)/.exec(
+        css,
+      )
+    const token = shifted?.[1] ?? /var\((--[^)]+)\)/.exec(css)?.[1] ?? ''
     const dark = document.documentElement.classList.contains('dark')
     const palette = document.documentElement.dataset.palette ?? 'deep-blue'
+    const channels = tokenValue(token, dark, palette).split(' ').map(Number)
+    if (shifted !== null) {
+      const round = Number(shifted[2] ?? '0')
+      channels[0] = (channels[0] ?? 0) + round * (dark ? 0.08 : -0.08)
+    }
     return {
-      color: `color(srgb ${tokenValue(token, dark, palette)})`,
+      color: `color(srgb ${channels.map((channel) => channel.toFixed(2)).join(' ')})`,
       fontFamily: '',
     } as CSSStyleDeclaration
   })
@@ -136,6 +148,7 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
   document.documentElement.removeAttribute('data-palette')
   document.documentElement.classList.remove('dark')
@@ -176,13 +189,26 @@ function sliceColors(wrapper: VueWrapper): string[] {
   return (option(wrapper).series[0]?.data ?? []).map((slice) => slice.itemStyle.color)
 }
 
-interface StubVm {
-  $emit: (event: 'click', payload: { dataIndex: number }) => void
+interface NativeLike {
+  cancelable: boolean
+  preventDefault: () => void
 }
 
-function clickSlice(wrapper: VueWrapper, dataIndex: number) {
+interface StubClick {
+  dataIndex?: number
+  event?: { event: NativeLike }
+}
+
+interface StubVm {
+  $emit: (event: 'click', payload: StubClick) => void
+}
+
+function clickSlice(wrapper: VueWrapper, dataIndex?: number, native?: NativeLike) {
+  const payload: StubClick = {}
+  if (dataIndex !== undefined) payload.dataIndex = dataIndex
+  if (native !== undefined) payload.event = { event: native }
   const vm = chart(wrapper).vm as unknown as StubVm
-  vm.$emit('click', { dataIndex })
+  vm.$emit('click', payload)
 }
 
 function setReduced(value: boolean) {
@@ -247,6 +273,7 @@ describe('SpendingDonut', () => {
     expect(applied.legend).toEqual({ textStyle: { color: 'rgb(15, 23, 33)' } })
     expect(chart(wrapper).props('autoresize')).toBe(true)
     const hidden = wrapper.get('[aria-hidden="true"]')
+    expect(hidden.classes()).not.toContain('cursor-pointer')
     expect(hidden.find('div').exists()).toBe(true)
     expect(hidden.find('a, button, input, select, textarea, [tabindex]').exists()).toBe(false)
   })
@@ -276,7 +303,52 @@ describe('SpendingDonut', () => {
     expect(wrapper.emitted('pick')).toEqual([[second]])
   })
 
+  it('prevents the native event’s compatibility click on a slice hit', () => {
+    const preventDefault = vi.fn()
+    const hit = mountDonut()
+    clickSlice(hit.wrapper, 0, { cancelable: true, preventDefault })
+    expect(preventDefault).toHaveBeenCalledTimes(1)
+    expect(hit.wrapper.emitted('pick')).toHaveLength(1)
+
+    const uncancelable = vi.fn()
+    clickSlice(hit.wrapper, 0, { cancelable: false, preventDefault: uncancelable })
+    expect(uncancelable).not.toHaveBeenCalled()
+
+    const missing = mountDonut()
+    expect(() => {
+      clickSlice(missing.wrapper, 0)
+    }).not.toThrow()
+    expect(missing.wrapper.emitted('pick')).toHaveLength(1)
+  })
+
+  it('ignores a click without a data index or with one out of range', () => {
+    const { wrapper } = mountDonut()
+    clickSlice(wrapper)
+    clickSlice(wrapper, 99)
+    expect(wrapper.emitted('pick')).toBeUndefined()
+  })
+
+  it('resolves a shifted group color through the resolver as its full string', () => {
+    const manyGroups: CategoryGroup[] = Array.from({ length: 13 }, (_, index) => ({
+      id: index + 1,
+      name: `Group ${String(index + 1)}`,
+      kind: 'expense',
+      hidden: false,
+      icon: null,
+      categories: [],
+    }))
+    const { wrapper } = mountDonut({
+      groups: manyGroups,
+      rows: [{ id: 13, name: 'Thirteenth', minor: 5000, share: 1 }],
+    })
+    expect(probeStyles).toContain(
+      'color-mix(in srgb, oklch(from var(--cat-1) calc(l + 1 * var(--cat-cycle-shift)) c h) 100%, transparent)',
+    )
+    expect(option(wrapper).series[0]?.data[0]?.itemStyle.color).toBe('rgb(33, 10, 102)')
+  })
+
   it('recomputes the theme and slice colors on a palette or dark change, and stops after unmount', async () => {
+    const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect')
     const { wrapper, unmount } = mountDonut()
     expect(theme(wrapper).color[0]).toBe('rgb(54, 10, 102)')
     expect(sliceColors(wrapper)).toEqual(['rgb(54, 10, 102)', 'rgb(84, 94, 110)'])
@@ -294,6 +366,7 @@ describe('SpendingDonut', () => {
 
     const calls = computedCalls
     unmount()
+    expect(disconnect).toHaveBeenCalledTimes(1)
     document.documentElement.classList.remove('dark')
     document.documentElement.dataset.palette = 'sage'
     await flushPromises()

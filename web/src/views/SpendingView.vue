@@ -3,7 +3,7 @@
 // ranked, Uncategorized among them. A group opens its categories and a category its transactions.
 // The period and the open group are in the address *(agent)*.
 import { ChevronLeft, ChevronRight } from '@lucide/vue'
-import { computed, defineAsyncComponent } from 'vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useCategories } from '@/api/categories'
 import { useHousehold } from '@/api/household'
@@ -24,7 +24,13 @@ import {
   type SpendingRow,
 } from '@/lib/spending'
 
-const SpendingDonut = defineAsyncComponent(() => import('@/components/SpendingDonut.vue'))
+const donutFailed = ref(false)
+const SpendingDonut = defineAsyncComponent({
+  loader: () => import('@/components/SpendingDonut.vue'),
+  onError: () => {
+    donutFailed.value = true
+  },
+})
 
 const route = useRoute()
 const router = useRouter()
@@ -83,7 +89,9 @@ const total = computed(() =>
 const slices = computed(() => positiveRows(rows.value))
 const donutShown = computed(() => groupId.value === undefined && slices.value.length > 0)
 const categoryGroups = computed(() => categories.data.value?.groups)
-const categoriesFailed = computed(() => categories.isError.value)
+const categoriesFailed = computed(
+  () => categories.isError.value && categoryGroups.value === undefined,
+)
 function visit(row: SpendingRow) {
   void router.push(linkFor(row))
 }
@@ -122,7 +130,11 @@ const span = computed(() => {
         <p class="text-sm text-muted-foreground">{{ span }}</p>
       </section>
 
-      <div v-if="donutShown && !categoriesFailed" data-testid="spending-donut-slot" class="h-56">
+      <div
+        v-if="donutShown && !categoriesFailed && !donutFailed"
+        data-testid="spending-donut-slot"
+        class="h-56"
+      >
         <SpendingDonut v-if="categoryGroups" :rows="rows" :groups="categoryGroups" @pick="visit" />
       </div>
 

@@ -4,6 +4,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import SpendingView from './SpendingView.vue'
 
+const donutChunk = vi.hoisted(() => ({ fail: false }))
+
+vi.mock('vue', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('vue')>()
+  return {
+    ...actual,
+    defineAsyncComponent: (source: Parameters<typeof actual.defineAsyncComponent>[0]) => {
+      if (!donutChunk.fail) return actual.defineAsyncComponent(source)
+      const options = typeof source === 'function' ? { loader: source } : source
+      return actual.defineAsyncComponent({
+        ...options,
+        loader: () => Promise.reject(new Error('The donut chunk failed to load.')),
+      })
+    },
+  }
+})
+
 vi.mock('vue-echarts', async () => {
   const { defineComponent, h } = await import('vue')
   return {
@@ -60,6 +77,7 @@ beforeEach(() => {
   answer = report
   groups = []
   categoriesMode = 'ok'
+  donutChunk.fail = false
   vi.stubGlobal('matchMedia', () => ({
     matches: false,
     addEventListener: () => undefined,
@@ -108,7 +126,7 @@ async function open(path: string) {
   await flushPromises()
   await vi.dynamicImportSettled()
   await flushPromises()
-  return { router, wrapper }
+  return { router, wrapper, queryClient }
 }
 
 type Wrapper = Awaited<ReturnType<typeof open>>['wrapper']
@@ -293,6 +311,17 @@ describe('the Spending report', () => {
     expect(positive.wrapper.text()).not.toContain('Anything with net money in has no slice.')
   })
 
+  it('keeps the donut when a background refetch of categories fails', async () => {
+    const { wrapper, queryClient } = await open('/reports/spending')
+    expect(chart(wrapper).exists()).toBe(true)
+    categoriesMode = 'fail'
+    await queryClient.refetchQueries({ queryKey: ['categories'] }).catch(() => undefined)
+    await flushPromises()
+    expect(queryClient.getQueryState(['categories'])?.status).toBe('error')
+    expect(chart(wrapper).exists()).toBe(true)
+    expect(wrapper.find('[data-testid="spending-donut-slot"]').exists()).toBe(true)
+  })
+
   it('shows the list while categories are pending and when they fail', async () => {
     categoriesMode = 'pending'
     const pending = await open('/reports/spending')
@@ -313,5 +342,17 @@ describe('the Spending report', () => {
     ])
     expect(failed.wrapper.find('[data-testid="spending-donut-slot"]').exists()).toBe(false)
     expect(failed.wrapper.findComponent({ name: 'VChartStub' }).exists()).toBe(false)
+  })
+
+  it('hides the donut slot when its chunk fails to load', async () => {
+    donutChunk.fail = true
+    const { wrapper } = await open('/reports/spending')
+    expect(rows(wrapper)).toEqual([
+      'Food$300.0075%',
+      'Uncategorized$100.0025%',
+      'Fun−$20.00Net money in',
+    ])
+    expect(wrapper.find('[data-testid="spending-donut-slot"]').exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'VChartStub' }).exists()).toBe(false)
   })
 })
