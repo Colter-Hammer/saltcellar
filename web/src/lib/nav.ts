@@ -12,10 +12,11 @@ import {
   ListChecks,
   Menu,
   Settings,
+  Wallet,
 } from '@lucide/vue'
 import type { Component } from 'vue'
 
-export type Tab = 'transactions' | 'review' | 'accounts' | 'more'
+export type Tab = 'transactions' | 'review' | 'budget' | 'accounts' | 'more'
 
 export interface NavItem {
   to: string
@@ -27,6 +28,7 @@ export interface NavItem {
 export const tabs: readonly (NavItem & { tab: Tab })[] = [
   { tab: 'transactions', to: '/transactions', label: 'Transactions', icon: List },
   { tab: 'review', to: '/review', label: 'Review', icon: Inbox },
+  { tab: 'budget', to: '/budget', label: 'Budget', icon: Wallet },
   { tab: 'accounts', to: '/accounts', label: 'Accounts', icon: Landmark },
   { tab: 'more', to: '/more', label: 'More', icon: Menu },
 ]

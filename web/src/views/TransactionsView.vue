@@ -16,6 +16,7 @@ import { Plus } from '@lucide/vue'
 import { FlexRender, tableFeatures, useTable, type ColumnDef } from '@tanstack/vue-table'
 import { computed, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { useCategories } from '@/api/categories'
 import { ApiError } from '@/api/client'
 import { useHistoryRecheck } from '@/api/historyRecheck'
 import { useHousehold } from '@/api/household'
@@ -39,6 +40,7 @@ import { blankFields, type EntryErrors, todayIn } from '@/lib/manual'
 import { flagBadge } from '@/lib/syncFlags'
 import {
   categoryLabel,
+  countedNote,
   isUncategorized,
   groupByDate,
   isFiltered,
@@ -95,6 +97,10 @@ function close() {
 function restored(id: number) {
   void router.push({ path: `/transactions/${String(id)}` })
 }
+
+// Why a list a spent amount opened can look unlike the figure.
+const categories = useCategories()
+const note = computed(() => countedNote(filter.value, categories.data.value?.groups ?? []))
 
 // Manual entry.
 const household = useHousehold()
@@ -289,6 +295,8 @@ onBeforeUnmount(() => {
         <Plus class="size-4" aria-hidden="true" />
       </button>
     </div>
+
+    <p v-if="note" role="note" class="text-sm text-muted-foreground">{{ note }}</p>
 
     <p v-if="markSlips" class="text-sm">
       <span v-if="recheck.isError.value" role="alert" class="text-destructive">

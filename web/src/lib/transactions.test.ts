@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { TransactionRow } from '@/api/transactions'
 import {
   categoryLabel,
+  countedNote,
   dateRangeLabel,
   groupByDate,
   isFiltered,
@@ -139,5 +140,40 @@ describe('dateRangeLabel', () => {
     expect(dateRangeLabel({ from: '2026-01-01' }, day)).toBe('From <2026-01-01>')
     expect(dateRangeLabel({ to: '2026-01-31' }, day)).toBe('Until <2026-01-31>')
     expect(dateRangeLabel({ q: 'x' }, day)).toBeNull()
+  })
+})
+
+describe('the note on what counts in budgets', () => {
+  const groups = [
+    {
+      id: 1,
+      name: 'Food',
+      categories: [
+        { id: 7, name: 'Groceries' },
+        { id: 8, name: 'Water' },
+      ],
+    },
+  ]
+
+  it('is only on a list narrowed to it', () => {
+    expect(countedNote({ category: '7' }, groups)).toBeNull()
+  })
+
+  it('says why the rows needn’t add up at a glance, and what the group leaves out', () => {
+    const note = countedNote({ counted: 'true', group: '1', except: '8' }, groups)
+    expect(note).toContain('only its lines in Food count')
+    expect(note).toContain('Left out, as budgeted over several months: Water.')
+    expect(countedNote({ counted: 'true', category: '7' }, groups)).toContain('in Groceries')
+  })
+
+  it('speaks of split lines only while a category or group is picked', () => {
+    expect(countedNote({ counted: 'true' }, groups)).not.toContain('split')
+    expect(countedNote({ counted: 'true', group: '1' }, [])).toContain('in that category or group')
+  })
+
+  it('says nothing of splits for uncategorized rows, which have none', () => {
+    expect(countedNote({ counted: 'true', category: 'uncategorized' }, groups)).not.toContain(
+      'split',
+    )
   })
 })

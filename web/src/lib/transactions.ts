@@ -65,6 +65,9 @@ export function sourceLabel(source: Transaction['source']): string {
  * the same way, `/transactions?account=3&from=2026-01-01`, so a link reproduces the view *(agent)*.
  * `category` is an id or `uncategorized`; `undecided`, `needs_a_look`, `auto_categorized` and
  * `imported_uncategorized` are `true` when set.
+ * `group` is a category group's id and `except` the ids of its categories left out, separated by
+ * commas; `counted` (`true`) keeps only what counts in budgets. A spent amount on the Budget
+ * screen links with these *(agent)*.
  * `payee` is an id. `likely_slips` (`true`) isn't sent: it marks the rows History re-check flags
  * *(agent)*.
  * `dropped` (`true`) shows Recently dropped by bank in place of the list *(agent)*.
@@ -74,6 +77,9 @@ const FILTER_KEYS = [
   'account',
   'payee',
   'category',
+  'group',
+  'except',
+  'counted',
   'from',
   'to',
   'tag',
@@ -114,6 +120,40 @@ export function withFilter(
 /** Whether the search or any filter is set. */
 export function isFiltered(filter: TransactionFilter): boolean {
   return FILTER_KEYS.some((key) => filter[key] !== undefined)
+}
+
+/**
+ * For a list narrowed to what counts in budgets, as a spent amount on the Budget screen opens:
+ * why its rows' amounts needn't add up to the figure at a glance, and which categories the group
+ * leaves out. `null` for any other list *(agent)*.
+ */
+export function countedNote(
+  filter: TransactionFilter,
+  groups: readonly { id: number; name: string; categories: { id: number; name: string }[] }[],
+): string | null {
+  if (filter.counted !== 'true') return null
+  const categories = groups.flatMap((group) => group.categories)
+  const named = (id: string) => categories.find((c) => String(c.id) === id)?.name
+  const note = [
+    'Only what counts in budgets. Excluded rows, transfers and tracking accounts are left out.',
+    'Money in, such as a refund, counts against spending.',
+  ]
+  // With neither picked, all of a split row's lines count; uncategorized rows aren't split.
+  const picked = filter.group ?? filter.category
+  if (picked !== undefined && filter.category !== 'uncategorized') {
+    const within =
+      filter.group === undefined
+        ? named(picked)
+        : groups.find((g) => String(g.id) === filter.group)?.name
+    note.push(
+      `A split transaction shows its whole amount, but only its lines in ${within ?? 'that category or group'} count.`,
+    )
+  }
+  const left = (filter.except ?? '').split(',').flatMap((id) => named(id) ?? [])
+  if (left.length > 0) {
+    note.push(`Left out, as budgeted over several months: ${left.join(', ')}.`)
+  }
+  return note.join(' ')
 }
 
 /**

@@ -42,6 +42,20 @@ function set(key: FilterKey, value: string | undefined) {
   emit('change', withFilter(props.filter, key, value))
 }
 
+const groupName = computed(
+  () => groups.value.find(({ id }) => String(id) === props.filter.group)?.name ?? 'One group',
+)
+/** The categories left out are the group's, so they go with it. */
+function removeGroup() {
+  emit('change', withFilter(withFilter(props.filter, 'group', undefined), 'except', undefined))
+}
+
+/** A category picked takes the group's place. */
+function pickCategory(value: string) {
+  const without = withFilter(withFilter(props.filter, 'group', undefined), 'except', undefined)
+  emit('change', withFilter(without, 'category', value))
+}
+
 /** The slips marked are the payee's, so they go with it. */
 function removePayee() {
   emit(
@@ -128,6 +142,27 @@ const on = 'border-primary bg-primary/10 font-medium'
           {{ account.name }}
         </option>
       </select>
+      <button
+        v-if="filter.group !== undefined"
+        type="button"
+        :aria-label="`Remove group filter: ${groupName}`"
+        class="inline-flex max-w-full items-center gap-1 rounded-full border border-primary bg-primary/10 px-3 py-1 font-medium"
+        @click="removeGroup"
+      >
+        <GroupMark :group="Number(filter.group)" />
+        <span class="truncate">{{ groupName }}</span>
+        <X class="size-4 shrink-0" aria-hidden="true" />
+      </button>
+      <button
+        v-if="filter.counted === 'true'"
+        type="button"
+        aria-label="Remove filter: Counts in budgets"
+        class="inline-flex items-center gap-1 rounded-full border border-primary bg-primary/10 px-3 py-1 font-medium"
+        @click="set('counted', undefined)"
+      >
+        Counts in budgets
+        <X class="size-4 shrink-0" aria-hidden="true" />
+      </button>
       <span class="inline-flex items-center gap-1.5">
         <GroupMark
           v-if="filter.category !== undefined && filter.category !== 'uncategorized'"
@@ -137,7 +172,7 @@ const on = 'border-primary bg-primary/10 font-medium'
           aria-label="Category"
           :value="filter.category ?? ''"
           :class="[chip, filter.category !== undefined && on]"
-          @change="set('category', picked($event))"
+          @change="pickCategory(picked($event))"
         >
           <option value="">Any category</option>
           <option value="uncategorized">Uncategorized</option>

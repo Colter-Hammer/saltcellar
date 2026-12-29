@@ -4581,6 +4581,34 @@
             }
           },
           {
+            "name": "group",
+            "in": "query",
+            "description": "A category group's id: rows with a category of the group, on the row or a split line.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "except",
+            "in": "query",
+            "description": "With `group`: ids of its categories to leave out, separated by commas.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "counted",
+            "in": "query",
+            "description": "`true` for only the rows with a line that counts in budgets: not excluded, on a budgeted\naccount and not a transfer. With `category` or `group`, a line that matches them.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "from",
             "in": "query",
             "description": "On or after this day, `YYYY-MM-DD`.",
@@ -4666,7 +4694,7 @@
             }
           },
           "400": {
-            "description": "`invalid_page`: `after` isn't a cursor this API wrote, or `limit` is out of range. `invalid_filter`: `account`, `payee`, `category`, `from`, `to`, `tag`, `undecided`, `actual_category`, `needs_a_look`, `auto_categorized` or `imported_uncategorized` can't be read.",
+            "description": "`invalid_page`: `after` isn't a cursor this API wrote, or `limit` is out of range. `invalid_filter`: `account`, `payee`, `category`, `group`, `except`, `counted`, `from`, `to`, `tag`, `undecided`, `actual_category`, `needs_a_look`, `auto_categorized` or `imported_uncategorized` can't be read.",
             "content": {
               "application/json": {
                 "schema": {

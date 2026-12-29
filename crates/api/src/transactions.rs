@@ -175,6 +175,15 @@ pub struct PageQuery {
     payee: Option<String>,
     /// A category's id (split rows count in each of their lines' categories), or `uncategorized`.
     category: Option<String>,
+    /// A category group's id: rows with a category of the group, on the row or a split line.
+    #[param(value_type = Option<i64>)]
+    group: Option<String>,
+    /// With `group`: ids of its categories to leave out, separated by commas.
+    except: Option<String>,
+    /// `true` for only the rows with a line that counts in budgets: not excluded, on a budgeted
+    /// account and not a transfer. With `category` or `group`, a line that matches them.
+    #[param(value_type = Option<bool>)]
+    counted: Option<String>,
     /// On or after this day, `YYYY-MM-DD`.
     from: Option<String>,
     /// On or before this day, `YYYY-MM-DD`.
@@ -245,6 +254,15 @@ impl PageQuery {
         if self.actual_category.is_some() && self.undecided.as_deref() != Some("true") {
             return Err(invalid_filter());
         }
+        if self.except.is_some() && self.group.is_none() {
+            return Err(invalid_filter());
+        }
+        let except = self
+            .except
+            .iter()
+            .flat_map(|ids| ids.split(','))
+            .map(|id| read_id(Some(id)).and_then(|id| id.ok_or_else(invalid_filter)))
+            .collect::<Result<_, _>>()?;
         let undecided = read_flag(self.undecided.as_deref())?;
         let needs_a_look = read_flag(self.needs_a_look.as_deref())?;
         let mut filter = db::Filter {
@@ -252,6 +270,9 @@ impl PageQuery {
             account_id: read_id(self.account.as_deref())?,
             payee_id: read_id(self.payee.as_deref())?,
             category,
+            group_id: read_id(self.group.as_deref())?,
+            except,
+            counted: read_flag(self.counted.as_deref())?,
             from: read_day(self.from.as_deref())?,
             to: read_day(self.to.as_deref())?,
             tag_id: read_id(self.tag.as_deref())?,
@@ -289,7 +310,7 @@ pub(crate) fn edit_routes() -> Router<AppState> {
     params(PageQuery),
     responses(
         (status = 200, description = "A page of transactions.", body = TransactionPage),
-        (status = 400, description = "`invalid_page`: `after` isn't a cursor this API wrote, or `limit` is out of range. `invalid_filter`: `account`, `payee`, `category`, `from`, `to`, `tag`, `undecided`, `actual_category`, `needs_a_look`, `auto_categorized` or `imported_uncategorized` can't be read.", body = ErrorEnvelope),
+        (status = 400, description = "`invalid_page`: `after` isn't a cursor this API wrote, or `limit` is out of range. `invalid_filter`: `account`, `payee`, `category`, `group`, `except`, `counted`, `from`, `to`, `tag`, `undecided`, `actual_category`, `needs_a_look`, `auto_categorized` or `imported_uncategorized` can't be read.", body = ErrorEnvelope),
         (status = 401, description = "`login_required`: no live session.", body = ErrorEnvelope),
     ),
 )]

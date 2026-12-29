@@ -702,6 +702,7 @@ describe('the app shell', () => {
     expect(links(wrapper, 'Tabs').map((a) => a.text())).toEqual([
       'Transactions',
       'Review',
+      'Budget',
       'Accounts',
       'More',
     ])
@@ -712,6 +713,7 @@ describe('the app shell', () => {
     expect(links(wrapper, 'Sidebar').map((a) => a.text())).toEqual([
       'Transactions',
       'Review',
+      'Budget',
       'Accounts',
       'Transfers',
       'Categories',
@@ -2335,6 +2337,39 @@ describe('Transactions', () => {
     expect(router.currentRoute.value.fullPath).toBe('/transactions')
     expect(wrapper.get<HTMLInputElement>('input[type="search"]').element.value).toBe('')
     expect(wrapper.findAll('table tbody tr')).toHaveLength(2)
+  })
+
+  it('opens what a spent amount links to, says why, and lets each part go', async () => {
+    server.groups = [
+      {
+        id: 1,
+        name: 'Food',
+        kind: 'expense',
+        hidden: false,
+        categories: [
+          { id: 1, name: 'Groceries', hidden: false },
+          { id: 2, name: 'Water', hidden: false },
+        ],
+      },
+    ]
+    const { router, wrapper } = await open('/transactions?group=1&except=2&counted=true')
+    expect(server.listedWith).toEqual({ group: '1', except: '2', counted: 'true' })
+    expect(wrapper.get('[role="note"]').text()).toContain('several months: Water.')
+
+    await wrapper.get('select[aria-label="Category"]').setValue('1')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ category: '1', counted: 'true' })
+
+    await router.replace('/transactions?group=1&except=2&counted=true')
+    await flushPromises()
+    await wrapper.get('button[aria-label="Remove group filter: Food"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ counted: 'true' })
+
+    await wrapper.get('button[aria-label="Remove filter: Counts in budgets"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({})
+    expect(wrapper.find('[role="note"]').exists()).toBe(false)
   })
 
   it('searches once typing stops', async () => {

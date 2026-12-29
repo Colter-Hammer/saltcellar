@@ -14,7 +14,7 @@ type ListQuery = NonNullable<operations['getTransactions']['parameters']['query'
  * rows, nor is `dropped`: it shows Recently dropped by bank instead of the list.
  */
 function listQuery(filter: TransactionFilter): ListQuery {
-  const { account, payee, tag, undecided, needs_a_look } = filter
+  const { account, payee, tag, undecided, needs_a_look, group, except, counted } = filter
   const { auto_categorized, imported_uncategorized } = filter
   const text = (['q', 'category', 'from', 'to'] as const).flatMap((key) => {
     const value = filter[key]
@@ -23,6 +23,9 @@ function listQuery(filter: TransactionFilter): ListQuery {
   return {
     ...(Object.fromEntries(text) as Pick<ListQuery, 'q' | 'category' | 'from' | 'to'>),
     ...(account !== undefined && { account: Number(account) }),
+    ...(group !== undefined && { group: Number(group) }),
+    ...(except !== undefined && { except }),
+    ...(counted !== undefined && { counted: counted === 'true' }),
     ...(payee !== undefined && { payee: Number(payee) }),
     ...(tag !== undefined && { tag: Number(tag) }),
     ...(undecided !== undefined && { undecided: undecided === 'true' }),

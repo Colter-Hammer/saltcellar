@@ -7388,6 +7388,15 @@ export interface operations {
                 payee?: number;
                 /** @description A category's id (split rows count in each of their lines' categories), or `uncategorized`. */
                 category?: string;
+                /** @description A category group's id: rows with a category of the group, on the row or a split line. */
+                group?: number;
+                /** @description With `group`: ids of its categories to leave out, separated by commas. */
+                except?: string;
+                /**
+                 * @description `true` for only the rows with a line that counts in budgets: not excluded, on a budgeted
+                 *     account and not a transfer. With `category` or `group`, a line that matches them.
+                 */
+                counted?: boolean;
                 /** @description On or after this day, `YYYY-MM-DD`. */
                 from?: string;
                 /** @description On or before this day, `YYYY-MM-DD`. */
@@ -7423,7 +7432,7 @@ export interface operations {
                     "application/json": components["schemas"]["TransactionPage"];
                 };
             };
-            /** @description `invalid_page`: `after` isn't a cursor this API wrote, or `limit` is out of range. `invalid_filter`: `account`, `payee`, `category`, `from`, `to`, `tag`, `undecided`, `actual_category`, `needs_a_look`, `auto_categorized` or `imported_uncategorized` can't be read. */
+            /** @description `invalid_page`: `after` isn't a cursor this API wrote, or `limit` is out of range. `invalid_filter`: `account`, `payee`, `category`, `group`, `except`, `counted`, `from`, `to`, `tag`, `undecided`, `actual_category`, `needs_a_look`, `auto_categorized` or `imported_uncategorized` can't be read. */
             400: {
                 headers: {
                     [name: string]: unknown;

@@ -7,6 +7,7 @@ import AccuracyView from '@/views/AccuracyView.vue'
 import AccountsView from '@/views/AccountsView.vue'
 import AccountView from '@/views/AccountView.vue'
 import BankConnectionView from '@/views/BankConnectionView.vue'
+import BudgetView from '@/views/BudgetView.vue'
 import BudgetsView from '@/views/BudgetsView.vue'
 import CategoriesView from '@/views/CategoriesView.vue'
 import FileImportView from '@/views/FileImportView.vue'
@@ -49,6 +50,7 @@ export function createAppRouter(history: RouterHistory): Router {
         meta: { title: 'Transactions', tab: 'transactions' },
       },
       { path: '/review', component: ReviewView, meta: { title: 'Review', tab: 'review' } },
+      { path: '/budget', component: BudgetView, meta: { title: 'Budget', tab: 'budget' } },
       { path: '/accounts', component: AccountsView, meta: { title: 'Accounts', tab: 'accounts' } },
       {
         path: '/accounts/:id(\\d+)',

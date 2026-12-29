@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
+import { computed, type MaybeRefOrGetter, toValue } from 'vue'
 import { call, client } from './client'
 import type { components } from './generated/schema'
 
@@ -7,6 +8,8 @@ export type NewBudget = components['schemas']['NewBudget']
 export type BudgetChange = components['schemas']['BudgetChange']
 export type BudgetScope = components['schemas']['BudgetScope']
 export type SavedBudget = components['schemas']['SavedBudget']
+export type BudgetProgress = components['schemas']['BudgetProgress']
+export type GroupActual = components['schemas']['GroupActual']
 
 /** Every budget query's key starts with this, so a change reloads them all. */
 const BUDGETS = ['budgets']
@@ -16,6 +19,25 @@ export function useBudgets() {
   return useQuery({
     queryKey: BUDGETS,
     queryFn: () => call(client.GET('/api/v1/budgets')),
+  })
+}
+
+/**
+ * `GET /api/v1/budgets/actuals`: what was spent against each budget of `month`, `YYYY-MM`. Not
+ * until there's a month to ask for.
+ */
+export function useBudgetActuals(month: MaybeRefOrGetter<string | undefined>) {
+  return useQuery({
+    queryKey: computed(() => [...BUDGETS, 'actuals', toValue(month)]),
+    enabled: computed(() => toValue(month) !== undefined),
+    queryFn: () => {
+      const asked = toValue(month)
+      return call(
+        client.GET('/api/v1/budgets/actuals', {
+          params: { query: asked === undefined ? {} : { month: asked } },
+        }),
+      )
+    },
   })
 }
 

@@ -45,6 +45,12 @@ Two views of the same screen, switchable, **nested bars by default**:
 
 A month picker moves between windows, so the same screen is the budget-vs-actual history *(agent)*. Tapping a row opens its edit sheet; tapping the spent amount opens Transactions filtered to that category and window.
 
+- The month is in the address, left out for the current one; the picker lists three years back to one ahead. Only the current month shows the "today" ticks *(agent)*.
+- The month's total is above the groups; below them, **Uncategorized**, **Not budgeted** and **Only in budgets over several months**, each while it isn't zero *(agent)*.
+- A group is listed when it or one of its categories has a budget in the month, hidden ones included and marked **Hidden**. Without a group budget it shows what it spent and no bar. A removed budget shows **Removed** and opens no form *(agent)*.
+- A bar near its limit and ahead of pace says both *(agent)*.
+- A spent amount opens Transactions for its window with **Counts in budgets** on, so excluded rows, transfers and tracking accounts are left out; a note says why the rows needn't add up at a glance (a split row shows its whole amount; money in counts against spending). A group's link also leaves out the categories its monthly cap leaves out. The total, **Not budgeted** and multi-month figures have no link, as no one filter picks what they span *(agent)*.
+
 ## Overview
 
 The landing screen from this milestone on. **Glance cards**, each linking to its screen:
