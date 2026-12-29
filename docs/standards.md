@@ -11,7 +11,7 @@ Where: **hook** = local `lefthook` hook (`pre-commit`, `commit-msg`, `pre-push`)
 | Changes reach `main` by pull request only: no direct pushes, no force-pushes, no deletion, no bypass for admins. | GitHub branch protection on `main` | GitHub |
 | Every CI job passes on a branch that is up to date with `main`. | Branch protection requires each job in `ci.yml` and `pr-title.yml` | GitHub |
 | `just check` runs exactly what CI runs. | CI job `just-check` runs the recipe on every push to `main` (skipped on PRs, where the per-check jobs run the same checks) | CI |
-| `just check-quiet` and `check-quiet-fast` run every recipe of `just check` and `check-fast` once, side by side where they can, and leave nothing running when stopped. | `scripts/check_quiet_test.py`, on stand-in recipes | check, CI `check-quiet-test` |
+| `just check-quiet` and `check-quiet-fast` run every recipe of `just check` and `check-fast` once, side by side where they can, and leave nothing running when stopped. Without the frontend's packages they stop at once and say how to install them. | `scripts/check_quiet_test.py`, on stand-in recipes | check, CI `check-quiet-test` |
 | A hung job fails soon instead of running to GitHub's 6-hour limit: every job sets `timeout-minutes`, well above its usual time. | `.github/workflows/`; caught in review | CI |
 | PR titles are Conventional Commits; PRs are squash-merged with the title as the commit subject. | CI job `pr-title` (`.github/workflows/pr-title.yml`); squash is the only merge method | CI, GitHub |
 | Dependencies stay current: grouped weekly updates, lockfile maintenance on, actions pinned by digest. | Renovate (`renovate.json`) | GitHub |

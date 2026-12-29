@@ -16,6 +16,12 @@ export function setupCode(log: string): string {
   return code
 }
 
+/** `minor` as the app shows it: the household that setup.spec.ts sets up counts in euros, not dollars. */
+export const money = (minor: number) =>
+  new Intl.NumberFormat('en-US', { style: 'currency', currency: 'EUR' })
+    .format(minor / 100)
+    .replace('-', '−')
+
 /** Runs the `budget` binary in the app's container with `args`, through E2E_APP_EXEC. */
 export function budget(...args: string[]): {
   status: number | null

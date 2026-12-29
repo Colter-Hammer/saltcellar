@@ -125,6 +125,17 @@ class CheckQuiet(unittest.TestCase):
         _, out = self.run_all(["fmt"], fmt="false")
         self.assertEqual(len(out), 2, out)
 
+    def test_missing_frontend_packages_stop_it_at_once(self) -> None:
+        (self.dir / "web").mkdir()
+        (self.dir / "web/package.json").touch()
+        code, out = self.run_all(["fmt", "web-lint"])
+        self.assertEqual(code, 1)
+        self.assertEqual(len(out), 1)
+        self.assertIn("npm --prefix web ci", out[0])
+        self.assertFalse((self.dir / "events").exists(), "a recipe ran")
+        (self.dir / "web/node_modules").mkdir()
+        self.assertEqual(self.run_all(["fmt", "web-lint"])[0], 0)
+
     def test_a_signal_stops_every_recipe_and_what_it_started(self) -> None:
         for number in [signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT]:
             with self.subTest(number.name):
