@@ -5,6 +5,7 @@
 // else for adding one *(agent)*. It saves, says so to its opener with the server's cap warning,
 // and closes.
 import {
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogOverlay,
@@ -55,20 +56,29 @@ function clear() {
   failure.value = ''
   refused.value = undefined
 }
-watch(() => props.openFor, clear)
+/** Counts the openings, so a save that lands late leaves a later one's form alone. */
+const opening = ref(0)
+watch(
+  () => props.openFor,
+  () => {
+    opening.value += 1
+    clear()
+  },
+)
 
 async function save(request: () => Promise<SavedBudget>) {
-  clear()
+  const mine = opening.value
   let saved: SavedBudget
   try {
     saved = await request()
   } catch (error) {
+    if (mine !== opening.value) return
     refused.value = error instanceof ApiError ? error.fields : undefined
     failure.value = error instanceof Error ? error.message : String(error)
     return
   }
   emit('saved', saved)
-  emit('close')
+  if (mine === opening.value) emit('close')
 }
 const add = (budget: NewBudget) => save(() => edits.add.mutateAsync(budget))
 const change = (id: number, body: BudgetChange) =>
@@ -86,13 +96,16 @@ function onOpen(open: boolean) {
       <DialogContent
         class="fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] flex-col gap-3 overflow-y-auto rounded-t-2xl border bg-background p-4 pb-[max(1rem,env(safe-area-inset-bottom))] lg:inset-auto lg:top-1/2 lg:left-1/2 lg:w-full lg:max-w-2xl lg:-translate-x-1/2 lg:-translate-y-1/2 lg:rounded-2xl"
       >
-        <DialogTitle class="font-semibold">Budget</DialogTitle>
+        <div class="flex items-center justify-between gap-2">
+          <DialogTitle class="font-semibold">Budget</DialogTitle>
+          <DialogClose class="rounded-md px-2 py-1 text-sm hover:bg-accent">Close</DialogClose>
+        </div>
         <DialogDescription class="sr-only">
           A spending target for a group or a category.
         </DialogDescription>
-        <p v-if="loadFailure" role="alert" class="text-destructive">{{ loadFailure }}</p>
         <BudgetForm
-          v-else-if="openFor && month && budgets.data.value && categories.data.value"
+          v-if="openFor && month && budgets.data.value && categories.data.value"
+          :key="opening"
           :open-for="openFor"
           :groups="categories.data.value.groups"
           :budgets="budgets.data.value.budgets"
@@ -101,10 +114,12 @@ function onOpen(open: boolean) {
           :saving="edits.add.isPending.value || edits.change.isPending.value"
           :failure="failure"
           :refused="refused"
+          @submit="clear"
           @add="add"
           @change="change"
           @cancel="emit('close')"
         />
+        <p v-else-if="loadFailure" role="alert" class="text-destructive">{{ loadFailure }}</p>
         <p v-else role="status" class="text-muted-foreground">Loading…</p>
       </DialogContent>
     </DialogPortal>

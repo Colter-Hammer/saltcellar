@@ -5,7 +5,7 @@
 // since only the amount can change. Beside it, the group's cap against its category limits as
 // they'd be after saving, with a warning that never blocks the save *(agent)*.
 import { TriangleAlert } from '@lucide/vue'
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import type { Budget, BudgetChange, BudgetScope, NewBudget } from '@/api/budgets'
 import type { CategoryGroup } from '@/api/categories'
 import FormField from '@/components/FormField.vue'
@@ -48,6 +48,8 @@ const props = defineProps<{
   refused?: BudgetErrors | undefined
 }>()
 const emit = defineEmits<{
+  /** Save was pressed, whether or not there's anything to send. */
+  submit: []
   add: [budget: NewBudget]
   change: [id: number, change: BudgetChange]
   cancel: []
@@ -92,10 +94,20 @@ const typed = ref<BudgetErrors>({})
 const errors = computed<BudgetErrors>(() => ({ ...props.refused, ...typed.value }))
 watch(
   () => props.refused,
-  () => {
+  (refused) => {
+    // Cleared as a save starts, which says nothing about what's typed.
+    if (!refused) return
     typed.value = {}
+    void focusInvalid()
   },
 )
+
+const form = useTemplateRef<HTMLFormElement>('form')
+/** Takes the reader, and the screen, to the first field that's wrong. */
+async function focusInvalid() {
+  await nextTick()
+  form.value?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+}
 
 // Hidden groups and categories aren't offered, unless the form was opened for one.
 const offered = computed(() =>
@@ -174,6 +186,7 @@ const cap = computed(() => {
 
 function submit() {
   typed.value = {}
+  emit('submit')
   if (edited.value) {
     const read = readChange(
       {
@@ -184,13 +197,18 @@ function submit() {
       },
       props.formatting,
     )
-    if ('errors' in read) typed.value = read.errors
+    if ('errors' in read) refuse(read.errors)
     else emit('change', edited.value.id, read.change)
     return
   }
   const read = readNew(fields.value, props.formatting)
-  if ('errors' in read) typed.value = read.errors
+  if ('errors' in read) refuse(read.errors)
   else emit('add', read.budget)
+}
+
+function refuse(found: BudgetErrors) {
+  typed.value = found
+  void focusInvalid()
 }
 
 const select = 'w-full rounded-md border bg-background px-3 py-2'
@@ -206,6 +224,7 @@ const choice = 'flex min-h-row-touch items-center gap-2 text-sm lg:min-h-8'
   </p>
   <form
     v-else
+    ref="form"
     :aria-label="edited ? 'Change budget' : 'New budget'"
     class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,15rem)]"
     novalidate
@@ -250,10 +269,18 @@ const choice = 'flex min-h-row-touch items-center gap-2 text-sm lg:min-h-8'
 
       <div v-if="edited && !oneTime" class="flex flex-col gap-1.5">
         <label for="budget-window" class="text-sm font-medium">Window</label>
-        <select id="budget-window" v-model="windowStart" :class="select">
+        <select
+          id="budget-window"
+          v-model="windowStart"
+          :class="select"
+          :aria-invalid="errors.window_start ? true : undefined"
+          :aria-describedby="errors.window_start ? 'budget-window-error' : undefined"
+        >
           <option v-for="w in choices" :key="w.value" :value="w.value">{{ w.label }}</option>
         </select>
-        <p v-if="errors.window_start" class="text-sm text-destructive">{{ errors.window_start }}</p>
+        <p v-if="errors.window_start" id="budget-window-error" class="text-sm text-destructive">
+          {{ errors.window_start }}
+        </p>
       </div>
 
       <FormField
@@ -294,12 +321,20 @@ const choice = 'flex min-h-row-touch items-center gap-2 text-sm lg:min-h-8'
 
         <div class="flex flex-col gap-1.5">
           <label for="budget-start" class="text-sm font-medium">First window starts</label>
-          <select id="budget-start" v-model="fields.startMonth" :class="select">
+          <select
+            id="budget-start"
+            v-model="fields.startMonth"
+            :class="select"
+            :aria-invalid="errors.start_month ? true : undefined"
+            :aria-describedby="errors.start_month ? 'budget-start-error' : undefined"
+          >
             <option v-for="m in startMonths" :key="m" :value="m">
               {{ formatMonth(m, locale) }}
             </option>
           </select>
-          <p v-if="errors.start_month" class="text-sm text-destructive">{{ errors.start_month }}</p>
+          <p v-if="errors.start_month" id="budget-start-error" class="text-sm text-destructive">
+            {{ errors.start_month }}
+          </p>
         </div>
 
         <fieldset class="flex flex-col gap-1">
@@ -322,10 +357,20 @@ const choice = 'flex min-h-row-touch items-center gap-2 text-sm lg:min-h-8'
         </p>
       </template>
 
-      <fieldset v-else-if="!oneTime" class="flex flex-col gap-1">
+      <fieldset
+        v-else-if="!oneTime"
+        class="flex flex-col gap-1"
+        :aria-describedby="errors.applies_to ? 'budget-scope-error' : undefined"
+      >
         <legend class="mb-1 text-sm font-medium">Change it</legend>
         <label :class="choice">
-          <input v-model="scope" type="radio" name="budget-scope" value="from_now_on" />
+          <input
+            v-model="scope"
+            type="radio"
+            name="budget-scope"
+            value="from_now_on"
+            :aria-invalid="errors.applies_to ? true : undefined"
+          />
           From now on
         </label>
         <label :class="choice">
@@ -335,7 +380,12 @@ const choice = 'flex min-h-row-touch items-center gap-2 text-sm lg:min-h-8'
         <p v-if="scope === 'from_now_on'" class="text-sm text-muted-foreground">
           Replaces amounts set to start later. Single windows changed after this one keep theirs.
         </p>
-        <p v-if="errors.applies_to" role="alert" class="text-sm text-destructive">
+        <p
+          v-if="errors.applies_to"
+          id="budget-scope-error"
+          role="alert"
+          class="text-sm text-destructive"
+        >
           {{ errors.applies_to }}
         </p>
       </fieldset>

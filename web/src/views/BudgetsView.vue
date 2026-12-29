@@ -139,9 +139,7 @@ async function remove(id: number, name: string) {
 <template>
   <div class="flex flex-col gap-3 p-4 lg:max-w-2xl lg:px-6">
     <div class="flex items-center justify-between gap-3">
-      <p class="text-sm text-muted-foreground">
-        Spending targets. Removing one keeps it for past months.
-      </p>
+      <p class="text-sm text-muted-foreground">Spending targets. Removing one keeps its history.</p>
       <button
         v-if="loaded"
         type="button"
@@ -212,7 +210,7 @@ async function remove(id: number, name: string) {
           class="flex flex-col gap-2 rounded-md border border-destructive p-3 text-sm"
         >
           <p :id="`remove-budget-${String(row.id)}`" class="break-words">
-            Remove the {{ row.name }} budget? Past months keep it.
+            Remove the {{ row.name }} budget? It stays for past months and the window under way.
           </p>
           <p v-if="edits.remove.isError.value" role="alert" class="text-destructive">
             {{ edits.remove.error.value?.message }}

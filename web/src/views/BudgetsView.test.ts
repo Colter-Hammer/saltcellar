@@ -41,6 +41,7 @@ let budgets: Budget[]
 let warnings: object[]
 let sent: { method: string; path: string; body: unknown }[]
 let answer: (method: string) => Response
+let server: (request: Request) => Promise<Response>
 
 enableAutoUnmount(afterEach)
 
@@ -55,7 +56,7 @@ beforeEach(() => {
       : Response.json({ id: 1, cap_warning: null }, { status: method === 'POST' ? 201 : 200 })
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (request: Request) => {
+    (server = vi.fn(async (request: Request) => {
       const { pathname } = new URL(request.url)
       if (request.method !== 'GET') {
         const text = await request.text()
@@ -74,7 +75,7 @@ beforeEach(() => {
         return Response.json({ currency: 'USD', timezone: 'UTC' })
       }
       return Response.json({ display_locale: 'en-US', week_start: null })
-    }),
+    })),
   )
 })
 
@@ -304,7 +305,9 @@ describe('Settings › Budgets', () => {
     budgets = [budget(1, 10000)]
     const view = await show()
     await click('Remove Food, Whole group')
-    expect(view.get('[role="alertdialog"]').text()).toContain('Past months keep it.')
+    expect(view.get('[role="alertdialog"]').text()).toContain(
+      'past months and the window under way',
+    )
     await click('Cancel')
     expect(view.find('[role="alertdialog"]').exists()).toBe(false)
 
@@ -327,8 +330,9 @@ describe('Settings › Budgets', () => {
 })
 
 describe('the form opened elsewhere', () => {
+  let sheetView: ReturnType<typeof mount>
   async function open(openFor: BudgetFor) {
-    mount(BudgetSheet, {
+    sheetView = mount(BudgetSheet, {
       props: { openFor, month: '2027-04' },
       global: { plugins: plugins() as never },
       attachTo: document.body,
@@ -351,11 +355,83 @@ describe('the form opened elsewhere', () => {
     expect((sheet.get('#budget-start').element as HTMLSelectElement).value).toBe('2027-04')
   })
 
+  it('can be closed when there’s nothing to fill in', async () => {
+    await open({ kind: 'budget', id: 5 })
+    await click('Close')
+    expect(sheetView.emitted('close')).toHaveLength(1)
+  })
+
   it.each([
     [1, 'This budget was removed.'],
     [5, "There's no such budget."],
   ])('says budget %i can’t be changed', async (id, why) => {
     budgets = [budget(1, 1, { archived_month: '2027-01' })]
     expect((await open({ kind: 'budget', id })).text()).toContain(why)
+  })
+})
+
+describe('a save that fails or lands late', () => {
+  const typeNew = async () => {
+    await click('Add budget')
+    await dialog().get('#budget-subject').setValue('group:1')
+    await dialog().get('#budget-amount').setValue('42')
+  }
+  const amount = () => (dialog().get('#budget-amount').element as HTMLInputElement).value
+
+  it('keeps what was typed when the save and the reload both fail', async () => {
+    await show()
+    await typeNew()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new TypeError('offline'))),
+    )
+    await submit()
+    await vi.waitFor(() => {
+      expect(dialog().text()).toContain("Can't reach the server.")
+    })
+    expect(amount()).toBe('42')
+  })
+
+  it.each([201, 422])(
+    'leaves a later form alone when an earlier save lands (%i)',
+    async (status) => {
+      let land: () => void = () => undefined
+      const late = new Promise<void>((resolve) => (land = resolve))
+      vi.stubGlobal('fetch', async (request: Request) => {
+        if (request.method === 'POST') await late
+        return server(request)
+      })
+      answer = () =>
+        Response.json(
+          status === 201
+            ? { id: 1, cap_warning: null }
+            : { error: { code: 'validation_failed', message: 'Too late.', fields: {} } },
+          { status },
+        )
+      await show()
+      await typeNew()
+      await submit()
+      await click('Close')
+      await typeNew()
+      land()
+      await flushPromises()
+      await flushPromises()
+      expect(amount()).toBe('42')
+      expect(dialog().text()).not.toContain('Too late.')
+    },
+  )
+
+  it('drops the server’s last word on the next save, and goes to what’s wrong', async () => {
+    answer = () =>
+      Response.json({ error: { code: 'budget_overlap', message: 'Taken.' } }, { status: 409 })
+    await show()
+    await typeNew()
+    await submit()
+    expect(dialog().text()).toContain('Taken.')
+    await dialog().get('#budget-amount').setValue('')
+    await submit()
+    expect(dialog().text()).not.toContain('Taken.')
+    expect(dialog().text()).toContain('Enter zero or more')
+    expect(document.activeElement?.id).toBe('budget-amount')
   })
 })
