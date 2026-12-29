@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { SpendingReport } from '@/api/reports'
-import { categoryRows, formatShare, groupRows, readGroup } from './spending'
+import {
+  categoryRows,
+  formatShare,
+  groupRows,
+  positiveRows,
+  readGroup,
+  type SpendingRow,
+} from './spending'
 
 const group = (group_id: number, name: string, ...amounts: number[]) => ({
   group_id,
@@ -49,6 +56,20 @@ describe('the ranked rows', () => {
       [11, 0.75],
       [10, 0.25],
     ])
+  })
+})
+
+describe('the donut’s slices', () => {
+  it('keep only the rows that spent something, in order', () => {
+    const rows: SpendingRow[] = [
+      { id: 2, name: 'Home', minor: 600, share: 0.6 },
+      { id: null, name: 'Uncategorized', minor: 300, share: 0.3 },
+      { id: 1, name: 'Nothing', minor: 0, share: null },
+      { id: 3, name: 'Fun', minor: -900, share: null },
+    ]
+    expect(positiveRows(rows)).toEqual([rows[0], rows[1]])
+    expect(positiveRows(rows).map((row) => row.id)).toEqual([2, null])
+    expect(positiveRows([])).toEqual([])
   })
 })
 

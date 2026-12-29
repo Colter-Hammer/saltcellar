@@ -3,7 +3,7 @@
 // ranked, Uncategorized among them. A group opens its categories and a category its transactions.
 // The period and the open group are in the address *(agent)*.
 import { ChevronLeft, ChevronRight } from '@lucide/vue'
-import { computed } from 'vue'
+import { computed, defineAsyncComponent, defineComponent, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useCategories } from '@/api/categories'
 import { useHousehold } from '@/api/household'
@@ -15,7 +15,27 @@ import { spentBetween } from '@/lib/budgetScreen'
 import { formatDate, useFormatting } from '@/lib/format'
 import { todayIn } from '@/lib/manual'
 import { type PeriodChoice, periodDays, periodQuery, readPeriod } from '@/lib/period'
-import { categoryRows, formatShare, groupRows, readGroup, type SpendingRow } from '@/lib/spending'
+import {
+  categoryRows,
+  formatShare,
+  groupRows,
+  positiveRows,
+  readGroup,
+  type SpendingRow,
+} from '@/lib/spending'
+
+type SpendingDonutComponent = (typeof import('@/components/SpendingDonut.vue'))['default']
+
+const donutFailed = ref(false)
+const EmptyDonut = defineComponent({ render: () => null }) as unknown as SpendingDonutComponent
+const SpendingDonut = defineAsyncComponent<SpendingDonutComponent>(async () => {
+  try {
+    return (await import('@/components/SpendingDonut.vue')).default
+  } catch {
+    donutFailed.value = true
+    return EmptyDonut
+  }
+})
 
 const route = useRoute()
 const router = useRouter()
@@ -71,6 +91,15 @@ const rows = computed(() => {
 const total = computed(() =>
   groupId.value === undefined ? data.value?.total_minor : (group.value?.spent_minor ?? 0),
 )
+const slices = computed(() => positiveRows(rows.value))
+const donutShown = computed(() => groupId.value === undefined && slices.value.length > 0)
+const categoryGroups = computed(() => categories.data.value?.groups)
+const categoriesFailed = computed(
+  () => categories.isError.value && categoryGroups.value === undefined,
+)
+function visit(row: SpendingRow) {
+  void router.push(linkFor(row))
+}
 const span = computed(() => {
   const range = days.value
   if (range === undefined) return ''
@@ -105,6 +134,14 @@ const span = computed(() => {
         <p class="text-2xl"><Money :minor="total ?? 0" /></p>
         <p class="text-sm text-muted-foreground">{{ span }}</p>
       </section>
+
+      <div
+        v-if="donutShown && !categoriesFailed && !donutFailed"
+        data-testid="spending-donut-slot"
+        class="h-56"
+      >
+        <SpendingDonut v-if="categoryGroups" :rows="rows" :groups="categoryGroups" @pick="visit" />
+      </div>
 
       <p v-if="rows.length === 0" class="rounded-xl border p-8 text-center">
         {{ groupId === undefined ? 'No spending in this period.' : 'No spending in this group.' }}

@@ -74,6 +74,12 @@ The period is in the address, the report's default left out; changing it adds no
   - The ranked list counts expense-group and uncategorized lines, so its rows add up to the total shown. A group's share is of what the rows that spent something add up to; a row with more money in than out shows **Net money in** instead of a share, and the others stay whole. A group's categories take shares of the group the same way *(agent)*.
   - Groups and categories with no line in the period aren't listed; hidden ones with lines are *(agent)*.
   - The open group is in the address with the period. A category, and Uncategorized, open Transactions for the period with **Counts in budgets** on *(agent)*.
+  - The donut shows only on the top level, never inside an open group *(agent)*.
+  - Uncategorized’s slice is the muted text color, `--muted-foreground` *(agent)*.
+  - Rows with net money in have no slice; while the donut shows with one, a line under it reads `Anything with net money in has no slice.` *(agent)*.
+  - Tiny slices are drawn at least 3 degrees wide *(agent)*.
+  - On phones, ECharts’ wider touch target near the ring is kept, to make thin slices easier to tap *(agent)*.
+  - The donut has no tooltip or legend: the ranked list is the legend *(agent)*.
 - **Budget vs. actual:** the Budget screen with its month picker (above).
 - **Trends:** pick groups; 12-month lines with each group's average as a dashed line; a table of each month against the average.
 - **Cash flow:** monthly bars for **Income**, **Spending** and **Saved**, with a **Left over** line, and a monthly breakdown table.
