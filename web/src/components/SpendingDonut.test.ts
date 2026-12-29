@@ -252,6 +252,7 @@ describe('SpendingDonut', () => {
       cursor: 'pointer',
       label: { show: false },
       labelLine: { show: false },
+      emphasis: { disabled: true },
       itemStyle: { borderColor: 'rgb(250, 252, 255)', borderWidth: 2 },
     })
     const applied = theme(wrapper)

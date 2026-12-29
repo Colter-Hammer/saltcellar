@@ -39,6 +39,41 @@ async function samplePixel(page: Page, point: { x: number; y: number }): Promise
   }, point)
 }
 
+/** Records each distinct main-frame path change through the History API. */
+async function recordPathChanges(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const changes: string[] = []
+    let last = location.pathname + location.search
+    ;(window as unknown as { __pathChanges: string[] }).__pathChanges = changes
+    const record = () => {
+      const path = location.pathname + location.search
+      if (path !== last) {
+        last = path
+        changes.push(path)
+      }
+    }
+    const push = history.pushState.bind(history)
+    history.pushState = (data: unknown, unused: string, url?: string | URL | null) => {
+      push(data, unused, url)
+      record()
+    }
+    const replace = history.replaceState.bind(history)
+    history.replaceState = (data: unknown, unused: string, url?: string | URL | null) => {
+      replace(data, unused, url)
+      record()
+    }
+  })
+}
+
+async function pathChanges(page: Page): Promise<string[]> {
+  return page.evaluate(() => (window as unknown as { __pathChanges: string[] }).__pathChanges)
+}
+
+function currentPath(page: Page): string {
+  const current = new URL(page.url())
+  return current.pathname + current.search
+}
+
 test('from the report through a group and a category to the transactions', async ({
   page,
   browser,
@@ -159,11 +194,9 @@ test('from the report through a group and a category to the transactions', async
       `${money(-4500)}Net money in`,
     )
     await expect(screen.getByText('Anything with net money in has no slice.')).toBeVisible()
-    const rowHref = await groups
-      .getByRole('listitem')
-      .filter({ has: groups.getByText(biggest.name, { exact: true }) })
-      .getByRole('link')
-      .getAttribute('href')
+    const firstRow = groups.getByRole('listitem').first()
+    await expect(firstRow).toContainText(biggest.name)
+    const rowHref = await firstRow.getByRole('link').getAttribute('href')
     if (rowHref === null) throw new Error('the clicked group row has no link')
     const canvas = screen.getByTestId('spending-donut').locator('canvas')
     await expect(canvas).toBeVisible()
@@ -180,25 +213,32 @@ test('from the report through a group and a category to the transactions', async
     await screen.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
     await expect(screen.locator('html')).toHaveClass(/\bdark\b/)
     await expect
-      .poll(async () => (await samplePixel(screen, point)).join(','))
-      .not.toBe(lightPixel.join(','))
+      .poll(async () => {
+        const pixel = await samplePixel(screen, point)
+        return pixel[3] !== 0 && pixel.join(',') !== lightPixel.join(',')
+      })
+      .toBe(true)
+    await recordPathChanges(screen)
     if (isPhone) await screen.touchscreen.tap(point.x, point.y)
     else await screen.mouse.click(point.x, point.y)
-    await expect
-      .poll(() => {
-        const current = new URL(screen.url())
-        return current.pathname + current.search
-      })
-      .toBe(rowHref)
-    if (isPhone) {
-      await screen.waitForTimeout(350)
-      await expect
-        .poll(() => {
-          const current = new URL(screen.url())
-          return current.pathname + current.search
-        })
-        .toBe(rowHref)
+    await expect.poll(() => currentPath(screen)).toBe(rowHref)
+    if (rowHref.startsWith('/reports/spending')) {
+      await expect(screen.getByRole('link', { name: 'All groups' })).toBeVisible()
+    } else {
+      await expect(screen.getByRole('heading', { level: 1 })).toHaveText('Transactions')
     }
+    await screen.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              resolve()
+            })
+          })
+        }),
+    )
+    await expect.poll(() => currentPath(screen)).toBe(rowHref)
+    expect(await pathChanges(screen)).toEqual([rowHref])
     await screen.goBack()
     await expect(screen).toHaveURL(/\/reports\/spending\?period=last_3_months$/)
     await expect(groups).toBeVisible()

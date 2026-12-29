@@ -1,25 +1,9 @@
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Component } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import SpendingView from './SpendingView.vue'
-
-const donutChunk = vi.hoisted(() => ({ fail: false }))
-
-vi.mock('vue', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('vue')>()
-  return {
-    ...actual,
-    defineAsyncComponent: (source: Parameters<typeof actual.defineAsyncComponent>[0]) => {
-      if (!donutChunk.fail) return actual.defineAsyncComponent(source)
-      const options = typeof source === 'function' ? { loader: source } : source
-      return actual.defineAsyncComponent({
-        ...options,
-        loader: () => Promise.reject(new Error('The donut chunk failed to load.')),
-      })
-    },
-  }
-})
 
 vi.mock('vue-echarts', async () => {
   const { defineComponent, h } = await import('vue')
@@ -77,7 +61,6 @@ beforeEach(() => {
   answer = report
   groups = []
   categoriesMode = 'ok'
-  donutChunk.fail = false
   vi.stubGlobal('matchMedia', () => ({
     matches: false,
     addEventListener: () => undefined,
@@ -109,11 +92,11 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-async function open(path: string) {
+async function open(path: string, view: Component = SpendingView) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/reports/spending', component: SpendingView },
+      { path: '/reports/spending', component: view },
       { path: '/transactions', component: { template: '<div />' } },
     ],
   })
@@ -345,14 +328,23 @@ describe('the Spending report', () => {
   })
 
   it('hides the donut slot when its chunk fails to load', async () => {
-    donutChunk.fail = true
-    const { wrapper } = await open('/reports/spending')
-    expect(rows(wrapper)).toEqual([
-      'Food$300.0075%',
-      'Uncategorized$100.0025%',
-      'Fun−$20.00Net money in',
-    ])
-    expect(wrapper.find('[data-testid="spending-donut-slot"]').exists()).toBe(false)
-    expect(wrapper.findComponent({ name: 'VChartStub' }).exists()).toBe(false)
+    vi.resetModules()
+    vi.doMock('@/components/SpendingDonut.vue', () => {
+      throw new Error('The donut chunk failed to load.')
+    })
+    try {
+      const { default: BrokenView } = await import('./SpendingView.vue')
+      const { wrapper } = await open('/reports/spending', BrokenView)
+      expect(rows(wrapper)).toEqual([
+        'Food$300.0075%',
+        'Uncategorized$100.0025%',
+        'Fun−$20.00Net money in',
+      ])
+      expect(wrapper.find('[data-testid="spending-donut-slot"]').exists()).toBe(false)
+      expect(wrapper.findComponent({ name: 'VChartStub' }).exists()).toBe(false)
+    } finally {
+      vi.doUnmock('@/components/SpendingDonut.vue')
+      vi.resetModules()
+    }
   })
 })

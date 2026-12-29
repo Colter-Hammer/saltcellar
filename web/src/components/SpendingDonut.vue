@@ -61,7 +61,7 @@ const option = computed(() => {
         cursor: 'pointer',
         label: { show: false },
         labelLine: { show: false },
-        emphasis: { label: { show: false }, labelLine: { show: false }, scale: false },
+        emphasis: { disabled: true },
         itemStyle: {
           borderColor: color('var(--background)'),
           borderWidth: 2,
