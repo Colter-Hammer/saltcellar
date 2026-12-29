@@ -9,6 +9,8 @@ import type { spentLink } from '@/lib/budgetScreen'
 
 defineProps<{
   name: string
+  /** Marks the name's button, to find it again. */
+  budget?: number | undefined
   heading: 'h2' | 'h3'
   /** The group whose color marks the name. */
   mark?: number
@@ -37,7 +39,13 @@ const tag = 'rounded border px-1 text-xs whitespace-nowrap text-muted-foreground
       :class="{ 'font-semibold': mark !== undefined && under === undefined }"
     >
       <GroupMark v-if="mark !== undefined" :group="mark" />
-      <button v-if="progress && !removed" type="button" :class="rowButton" @click="$emit('open')">
+      <button
+        v-if="progress && !removed"
+        type="button"
+        :class="rowButton"
+        :data-budget="budget"
+        @click="$emit('open')"
+      >
         {{ name }}
       </button>
       <span v-else class="min-w-0 break-words">{{ name }}</span>

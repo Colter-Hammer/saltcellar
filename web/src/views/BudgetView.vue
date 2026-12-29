@@ -138,7 +138,7 @@ const views = [
   { id: 'risk', label: 'Sorted by risk' },
 ] as const
 type View = (typeof views)[number]['id']
-const VIEW_KEY = 'budget-view'
+const VIEW_KEY = 'saltcellar.budget-view'
 const view = ref<View>(read(VIEW_KEY) === 'risk' ? 'risk' : 'nested')
 function arrange(chosen: View) {
   view.value = chosen
@@ -163,6 +163,9 @@ const caps = computed(() =>
 )
 
 const openFor = ref<BudgetFor>()
+const root = ref<HTMLElement>()
+/** The button that last opened the form, and its budget. */
+let opener: { element: Element | null; id: number } | undefined
 const said = ref('')
 watch(month, () => {
   said.value = ''
@@ -170,6 +173,15 @@ watch(month, () => {
 function open(target: BudgetFor) {
   said.value = ''
   openFor.value = target
+  opener = target.kind === 'budget' ? { element: document.activeElement, id: target.id } : undefined
+}
+/** A save can move its row to another section; focus follows it there. */
+function returnFocus(event: Event) {
+  if (!opener || opener.element?.isConnected) return
+  const row = root.value?.querySelector<HTMLElement>(`[data-budget="${String(opener.id)}"]`)
+  if (!row) return
+  event.preventDefault()
+  row.focus()
 }
 function saved(result: SavedBudget) {
   const warning = result.cap_warning
@@ -183,7 +195,7 @@ const arrow = 'inline-flex size-11 shrink-0 items-center justify-center rounded-
 </script>
 
 <template>
-  <div class="flex flex-col gap-3 p-4 lg:max-w-2xl lg:px-6">
+  <div ref="root" class="flex flex-col gap-3 p-4 lg:max-w-2xl lg:px-6">
     <div v-if="month" class="flex flex-wrap items-center gap-2">
       <button type="button" :class="arrow" aria-label="Previous month" @click="step(-1)">
         <ChevronLeft class="size-4" aria-hidden="true" />
@@ -261,6 +273,7 @@ const arrow = 'inline-flex size-11 shrink-0 items-center justify-center rounded-
               heading="h2"
               :mark="group.group_id"
               :hidden="group.hidden"
+              :budget="group.budget?.budget_id"
               :removed="!!group.budget && removed.has(group.budget.budget_id)"
               :window="group.window"
               :progress="group.budget?.progress"
@@ -289,6 +302,7 @@ const arrow = 'inline-flex size-11 shrink-0 items-center justify-center rounded-
                   :name="category.name"
                   heading="h3"
                   :hidden="category.hidden"
+                  :budget="category.budget.budget_id"
                   :removed="removed.has(category.budget.budget_id)"
                   :window="category.window"
                   :progress="category.budget.progress"
@@ -311,6 +325,7 @@ const arrow = 'inline-flex size-11 shrink-0 items-center justify-center rounded-
                   heading="h3"
                   :mark="group.group_id"
                   :hidden="group.hidden"
+                  :budget="group.budget.budget_id"
                   :removed="removed.has(group.budget.budget_id)"
                   :window="group.window"
                   :progress="group.budget.progress"
@@ -331,6 +346,7 @@ const arrow = 'inline-flex size-11 shrink-0 items-center justify-center rounded-
                   :mark="row.groupId"
                   :under="row.groupName"
                   :hidden="row.hidden"
+                  :budget="row.budget.budget_id"
                   :removed="removed.has(row.budget.budget_id)"
                   :window="row.window"
                   :progress="row.progress"
@@ -362,6 +378,12 @@ const arrow = 'inline-flex size-11 shrink-0 items-center justify-center rounded-
       </ul>
     </template>
 
-    <BudgetSheet :open-for="openFor" :month="month" @close="openFor = undefined" @saved="saved" />
+    <BudgetSheet
+      :open-for="openFor"
+      :month="month"
+      @close="openFor = undefined"
+      @saved="saved"
+      @return-focus="returnFocus"
+    />
   </div>
 </template>

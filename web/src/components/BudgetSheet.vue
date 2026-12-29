@@ -34,7 +34,12 @@ const props = defineProps<{
   /** The month on screen, `YYYY-MM`; left out, the current one. */
   month?: string | undefined
 }>()
-const emit = defineEmits<{ close: []; saved: [saved: SavedBudget] }>()
+const emit = defineEmits<{
+  close: []
+  saved: [saved: SavedBudget]
+  /** Focus is about to go back to whatever opened the sheet; prevent it to put it elsewhere. */
+  returnFocus: [event: Event]
+}>()
 
 const budgets = useBudgets()
 const categories = useCategories()
@@ -95,6 +100,7 @@ function onOpen(open: boolean) {
       <DialogOverlay class="fixed inset-0 z-50 bg-black/40" />
       <DialogContent
         class="fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] flex-col gap-3 overflow-y-auto rounded-t-2xl border bg-background p-4 pb-[max(1rem,env(safe-area-inset-bottom))] lg:inset-auto lg:top-1/2 lg:left-1/2 lg:w-full lg:max-w-2xl lg:-translate-x-1/2 lg:-translate-y-1/2 lg:rounded-2xl"
+        @close-auto-focus="emit('returnFocus', $event)"
       >
         <div class="flex items-center justify-between gap-2">
           <DialogTitle class="font-semibold">Budget</DialogTitle>
