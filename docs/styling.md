@@ -13,6 +13,10 @@ The rules for anything that draws on screen. The full system, with every token v
 - **Motion** uses `--duration` and is off under `prefers-reduced-motion`.
 - **Icons** are Lucide. Empty states are an icon and text.
 
+## Charts
+
+Charts are drawn with Apache ECharts through `vue-echarts`, loaded lazily by the screen that shows them. One theme file, `web/src/theme/echarts.ts`, builds every chart's theme from the design tokens and resolves token colors for options, since ECharts can't parse `var()` or `oklch()`. The theme and resolved colors follow a palette or light/dark change on `<html>` live. Animation is off when `prefers-reduced-motion` is set.
+
 ## Adding a palette
 
 1. Copy a file in `web/src/styles/palettes/` to `<id>.css` and set every color token for light and dark.

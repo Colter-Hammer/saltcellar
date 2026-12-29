@@ -76,10 +76,24 @@ test('from the report through a group and a category to the transactions', async
       storageState: STORAGE_STATE,
     })
   ).newPage()
+  const slices = [
+    ...report.groups.map(({ name, spent_minor }) => ({ name, minor: spent_minor })),
+    ...(report.uncategorized_minor == null
+      ? []
+      : [{ name: 'Uncategorized', minor: report.uncategorized_minor }]),
+  ]
+    .filter(({ minor }) => minor > 0)
+    .sort((a, b) => b.minor - a.minor)
+  const total = slices.reduce((sum, { minor }) => sum + minor, 0)
+  const biggest = slices[0]
+  if (biggest === undefined || total === 0) throw new Error('no slice to click')
+  const angle = ((-90 + (biggest.minor / total) * 180) * Math.PI) / 180
+
   for (const [screen, isPhone] of [
     [page, false],
     [phone, true],
   ] as const) {
+    await screen.emulateMedia({ reducedMotion: 'reduce' })
     await screen.goto('/transactions')
     if (isPhone) {
       await screen
@@ -112,6 +126,29 @@ test('from the report through a group and a category to the transactions', async
     await expect(groups.getByRole('link', { name: new RegExp(refunds.name) })).toContainText(
       `${money(-4500)}Net money in`,
     )
+    await expect(screen.getByText('Anything with net money in has no slice.')).toBeVisible()
+    const rowHref = await groups
+      .getByRole('link', { name: new RegExp(food.name) })
+      .getAttribute('href')
+    if (rowHref === null) throw new Error('the group row has no link')
+    const canvas = screen.getByTestId('spending-donut').locator('canvas')
+    await expect(canvas).toBeVisible()
+    const box = await canvas.boundingBox()
+    if (box === null) throw new Error('the donut canvas has no box')
+    const radius = Math.min(box.width, box.height) * 0.375
+    await screen.mouse.click(
+      box.x + box.width / 2 + Math.cos(angle) * radius,
+      box.y + box.height / 2 + Math.sin(angle) * radius,
+    )
+    await expect
+      .poll(() => {
+        const current = new URL(screen.url())
+        return current.pathname + current.search
+      })
+      .toBe(rowHref)
+    await screen.goBack()
+    await expect(screen).toHaveURL(/\/reports\/spending\?period=last_3_months$/)
+    await expect(groups).toBeVisible()
     if (isPhone) expect(await smallTargets(screen)).toEqual([])
 
     await groups.getByRole('link', { name: new RegExp(food.name) }).click()

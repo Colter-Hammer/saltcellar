@@ -4,6 +4,26 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import SpendingView from './SpendingView.vue'
 
+vi.mock('vue-echarts', async () => {
+  const { defineComponent, h } = await import('vue')
+  return {
+    default: defineComponent({
+      name: 'VChartStub',
+      props: {
+        option: { type: Object, default: null },
+        theme: { type: Object, default: null },
+        autoresize: Boolean,
+      },
+      emits: ['click'],
+      setup: () => () => h('div'),
+    }),
+  }
+})
+
+interface ChartOption {
+  series: { data: { name: string; value: number }[] }[]
+}
+
 const report = {
   groups: [
     {
@@ -29,6 +49,7 @@ const report = {
 let asked: string[]
 let answer: unknown
 let groups: unknown[]
+let categoriesMode: 'ok' | 'pending' | 'fail'
 
 enableAutoUnmount(afterEach)
 
@@ -38,6 +59,12 @@ beforeEach(() => {
   asked = []
   answer = report
   groups = []
+  categoriesMode = 'ok'
+  vi.stubGlobal('matchMedia', () => ({
+    matches: false,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }))
   vi.stubGlobal(
     'fetch',
     vi.fn((request: Request) => {
@@ -50,6 +77,8 @@ beforeEach(() => {
         return Promise.resolve(Response.json({ currency: 'USD', timezone: 'Pacific/Auckland' }))
       }
       if (url.pathname === '/api/v1/categories') {
+        if (categoriesMode === 'pending') return new Promise<Response>(() => undefined)
+        if (categoriesMode === 'fail') return Promise.reject(new TypeError('Failed to fetch'))
         return Promise.resolve(Response.json({ groups }))
       }
       return Promise.resolve(Response.json({ locale: 'en-US', week_start: null, palette: null }))
@@ -71,11 +100,13 @@ async function open(path: string) {
     ],
   })
   await router.push(path)
-  const queryClient = new QueryClient()
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const wrapper = mount(
     { template: '<RouterView />' },
     { global: { plugins: [router, [VueQueryPlugin, { queryClient }]] } },
   )
+  await flushPromises()
+  await vi.dynamicImportSettled()
   await flushPromises()
   return { router, wrapper }
 }
@@ -83,6 +114,19 @@ async function open(path: string) {
 type Wrapper = Awaited<ReturnType<typeof open>>['wrapper']
 const rows = (wrapper: Wrapper) => wrapper.findAll('li a').map((a) => a.text().replace(/\s+/g, ' '))
 const total = (wrapper: Wrapper) => wrapper.get('section[aria-label="Total"]').text()
+const chart = (wrapper: Wrapper) => wrapper.findComponent({ name: 'VChartStub' })
+const slices = (wrapper: Wrapper) => {
+  const option = chart(wrapper).props('option') as ChartOption
+  return (option.series[0]?.data ?? []).map(({ name, value }) => [name, value])
+}
+interface StubVm {
+  $emit: (event: 'click', payload: { dataIndex: number }) => void
+}
+
+function clickSlice(wrapper: Wrapper, dataIndex: number) {
+  const vm = chart(wrapper).vm as unknown as StubVm
+  vm.$emit('click', { dataIndex })
+}
 
 describe('the Spending report', () => {
   it('ranks the groups and Uncategorized for this month in the household’s timezone', async () => {
@@ -176,5 +220,98 @@ describe('the Spending report', () => {
     answer = { groups: [], uncategorized_minor: null, total_minor: 0 }
     const empty = await open('/reports/spending')
     expect(empty.wrapper.text()).toContain('No spending in this period.')
+  })
+
+  it('feeds the donut the list’s positive rows, in order', async () => {
+    const { wrapper } = await open('/reports/spending')
+    expect(slices(wrapper)).toEqual([
+      ['Food', 30000],
+      ['Uncategorized', 10000],
+    ])
+    expect(wrapper.get('[data-testid="spending-donut-slot"]').classes()).toContain('h-56')
+  })
+
+  it('opens a slice’s row route when the donut slice is clicked', async () => {
+    const group = await open('/reports/spending')
+    const groupHref = group.wrapper.findAll('li a')[0]?.attributes('href')
+    clickSlice(group.wrapper, 0)
+    await flushPromises()
+    expect(group.router.currentRoute.value.fullPath).toBe(groupHref)
+
+    const uncategorized = await open('/reports/spending')
+    const uncategorizedHref = uncategorized.wrapper.findAll('li a')[1]?.attributes('href')
+    clickSlice(uncategorized.wrapper, 1)
+    await flushPromises()
+    expect(uncategorized.router.currentRoute.value.fullPath).toBe(uncategorizedHref)
+  })
+
+  it('shows no donut inside an open group', async () => {
+    const { wrapper } = await open('/reports/spending?group=1')
+    expect(wrapper.findComponent({ name: 'VChartStub' }).exists()).toBe(false)
+    expect(wrapper.find('[data-testid="spending-donut-slot"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Anything with net money in has no slice.')
+  })
+
+  it('shows no donut, reserved space or refund line without a positive slice', async () => {
+    answer = {
+      groups: [{ group_id: 2, name: 'Fun', spent_minor: -2000, categories: [] }],
+      uncategorized_minor: null,
+      total_minor: -2000,
+    }
+    const negative = await open('/reports/spending')
+    expect(rows(negative.wrapper)).toEqual(['Fun−$20.00Net money in'])
+    expect(negative.wrapper.findComponent({ name: 'VChartStub' }).exists()).toBe(false)
+    expect(negative.wrapper.find('[data-testid="spending-donut-slot"]').exists()).toBe(false)
+    expect(negative.wrapper.text()).not.toContain('Anything with net money in has no slice.')
+
+    answer = { groups: [], uncategorized_minor: null, total_minor: 0 }
+    const empty = await open('/reports/spending')
+    expect(empty.wrapper.text()).toContain('No spending in this period.')
+    expect(empty.wrapper.findComponent({ name: 'VChartStub' }).exists()).toBe(false)
+    expect(empty.wrapper.find('[data-testid="spending-donut-slot"]').exists()).toBe(false)
+    expect(empty.wrapper.text()).not.toContain('Anything with net money in has no slice.')
+  })
+
+  it('shows the refund line only when a row has net money in', async () => {
+    const mixed = await open('/reports/spending')
+    const line = mixed.wrapper
+      .findAll('p')
+      .find((p) => p.text() === 'Anything with net money in has no slice.')
+    expect(line).toBeDefined()
+    expect(line?.classes()).toEqual(expect.arrayContaining(['text-sm', 'text-muted-foreground']))
+    expect(mixed.wrapper.get('[aria-hidden="true"]').text()).not.toContain(
+      'Anything with net money in has no slice.',
+    )
+
+    answer = {
+      groups: [{ group_id: 1, name: 'Food', spent_minor: 30000, categories: [] }],
+      uncategorized_minor: 10000,
+      total_minor: 40000,
+    }
+    const positive = await open('/reports/spending')
+    expect(positive.wrapper.findComponent({ name: 'VChartStub' }).exists()).toBe(true)
+    expect(positive.wrapper.text()).not.toContain('Anything with net money in has no slice.')
+  })
+
+  it('shows the list while categories are pending and when they fail', async () => {
+    categoriesMode = 'pending'
+    const pending = await open('/reports/spending')
+    expect(rows(pending.wrapper)).toEqual([
+      'Food$300.0075%',
+      'Uncategorized$100.0025%',
+      'Fun−$20.00Net money in',
+    ])
+    expect(pending.wrapper.get('[data-testid="spending-donut-slot"]').classes()).toContain('h-56')
+    expect(pending.wrapper.findComponent({ name: 'VChartStub' }).exists()).toBe(false)
+
+    categoriesMode = 'fail'
+    const failed = await open('/reports/spending')
+    expect(rows(failed.wrapper)).toEqual([
+      'Food$300.0075%',
+      'Uncategorized$100.0025%',
+      'Fun−$20.00Net money in',
+    ])
+    expect(failed.wrapper.find('[data-testid="spending-donut-slot"]').exists()).toBe(false)
+    expect(failed.wrapper.findComponent({ name: 'VChartStub' }).exists()).toBe(false)
   })
 })

@@ -47,6 +47,11 @@ export function categoryRows(group: SpendingReport['groups'][number]): SpendingR
   )
 }
 
+/** The rows with money spent, in their order, for the donut's slices. */
+export function positiveRows(rows: readonly SpendingRow[]): SpendingRow[] {
+  return rows.filter((row) => row.minor > 0)
+}
+
 /** A share as a whole percentage; `<1%` for a small one that isn't nothing *(agent)*. */
 export function formatShare(share: number, locale: string): string {
   const percent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 0 })
