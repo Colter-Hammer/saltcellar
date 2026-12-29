@@ -1000,6 +1000,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reports/cash-flow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * `GET /api/v1/reports/cash-flow`: income, spending, saved and left over for each month in a
+         *     range of days.
+         */
+        get: operations["getCashFlowReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reports/spending": {
         parameters: {
             query?: never;
@@ -2259,6 +2279,45 @@ export interface components {
             /** @description The month judged, `YYYY-MM`. */
             month: string;
         };
+        /** @description One month's income, spending, saved and left over. */
+        CashFlowMonth: {
+            /** @description Each income category with a line this month, in the categories' order. */
+            income_categories: components["schemas"]["IncomeCategory"][];
+            /**
+             * Format: int64
+             * @description Lines in income-group categories, in their original sign.
+             */
+            income_minor: number;
+            /**
+             * Format: int64
+             * @description Income − Spending − Saved.
+             */
+            left_over_minor: number;
+            /** @description The month, `YYYY-MM`. */
+            month: string;
+            /**
+             * Format: int64
+             * @description Net money moved from budgeted into tracking accounts; money coming back out is negative.
+             */
+            saved_minor: number;
+            /** @description The spending groups with a line this month, in the categories' order. */
+            spending_groups: components["schemas"]["GroupSpending"][];
+            /**
+             * Format: int64
+             * @description Lines in expense-group categories plus Uncategorized, sign flipped.
+             */
+            spending_minor: number;
+            /**
+             * Format: int64
+             * @description Null if no line this month is without a category.
+             */
+            uncategorized_minor?: number | null;
+        };
+        /** @description Income, spending, saved and left over for each month of a range. */
+        CashFlowReport: {
+            /** @description Every month from the first day's to the last day's, oldest first. */
+            months: components["schemas"]["CashFlowMonth"][];
+        };
         Category: {
             hidden: boolean;
             /** Format: int64 */
@@ -2756,6 +2815,26 @@ export interface components {
              * @description Rows added.
              */
             rows: number;
+        };
+        /** @description One income category's net amount in a month. */
+        IncomeCategory: {
+            /**
+             * Format: int64
+             * @description The month's net amount in the category, in the original sign: money in is positive.
+             */
+            amount_minor: number;
+            /**
+             * Format: int64
+             * @description The category's id.
+             */
+            category_id: number;
+            /**
+             * Format: int64
+             * @description The income group's id.
+             */
+            group_id: number;
+            /** @description The category's name. */
+            name: string;
         };
         /** @description The transactions whose category is right as it is. */
         KeepSlips: {
@@ -6498,6 +6577,49 @@ export interface operations {
             };
             /** @description `too_many_attempts`: too many wrong passwords for this login; wait. */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getCashFlowReport: {
+        parameters: {
+            query: {
+                /** @description The first day, `YYYY-MM-DD`. */
+                from: string;
+                /** @description The last day, `YYYY-MM-DD`, not before `from`. */
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Each month's income, spending, saved and left over. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashFlowReport"];
+                };
+            };
+            /** @description `invalid_filter`: `from` or `to` isn't a date, they're the wrong way round, or the range covers more than 600 months. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `login_required`: no live session. */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

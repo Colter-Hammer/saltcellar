@@ -3441,6 +3441,67 @@
         }
       }
     },
+    "/api/v1/reports/cash-flow": {
+      "get": {
+        "tags": [
+          "cash_flow"
+        ],
+        "summary": "`GET /api/v1/reports/cash-flow`: income, spending, saved and left over for each month in a\nrange of days.",
+        "operationId": "getCashFlowReport",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "The first day, `YYYY-MM-DD`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "The last day, `YYYY-MM-DD`, not before `from`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Each month's income, spending, saved and left over.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CashFlowReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_filter`: `from` or `to` isn't a date, they're the wrong way round, or the range covers more than 600 months.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/reports/spending": {
       "get": {
         "tags": [
@@ -7272,6 +7333,83 @@
           }
         }
       },
+      "CashFlowMonth": {
+        "type": "object",
+        "description": "One month's income, spending, saved and left over.",
+        "required": [
+          "month",
+          "income_minor",
+          "spending_minor",
+          "saved_minor",
+          "left_over_minor",
+          "income_categories",
+          "spending_groups"
+        ],
+        "properties": {
+          "income_categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IncomeCategory"
+            },
+            "description": "Each income category with a line this month, in the categories' order."
+          },
+          "income_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Lines in income-group categories, in their original sign."
+          },
+          "left_over_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Income − Spending − Saved."
+          },
+          "month": {
+            "type": "string",
+            "description": "The month, `YYYY-MM`."
+          },
+          "saved_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Net money moved from budgeted into tracking accounts; money coming back out is negative."
+          },
+          "spending_groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupSpending"
+            },
+            "description": "The spending groups with a line this month, in the categories' order."
+          },
+          "spending_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Lines in expense-group categories plus Uncategorized, sign flipped."
+          },
+          "uncategorized_minor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Null if no line this month is without a category."
+          }
+        }
+      },
+      "CashFlowReport": {
+        "type": "object",
+        "description": "Income, spending, saved and left over for each month of a range.",
+        "required": [
+          "months"
+        ],
+        "properties": {
+          "months": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CashFlowMonth"
+            },
+            "description": "Every month from the first day's to the last day's, oldest first."
+          }
+        }
+      },
       "Category": {
         "type": "object",
         "required": [
@@ -8653,6 +8791,37 @@
             "format": "int64",
             "description": "Rows added.",
             "minimum": 0
+          }
+        }
+      },
+      "IncomeCategory": {
+        "type": "object",
+        "description": "One income category's net amount in a month.",
+        "required": [
+          "category_id",
+          "group_id",
+          "name",
+          "amount_minor"
+        ],
+        "properties": {
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The month's net amount in the category, in the original sign: money in is positive."
+          },
+          "category_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The category's id."
+          },
+          "group_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The income group's id."
+          },
+          "name": {
+            "type": "string",
+            "description": "The category's name."
           }
         }
       },

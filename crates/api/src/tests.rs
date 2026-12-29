@@ -1230,6 +1230,7 @@ mod balances;
 mod bank;
 mod budget_actuals;
 mod budgets;
+mod cash_flow;
 #[path = "tests/categories.rs"]
 mod categories;
 mod connection_accounts;
