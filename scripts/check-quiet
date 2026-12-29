@@ -157,6 +157,9 @@ def run(runner: Runner, recipes: list[str]) -> int:
 
 def main() -> int:
     recipes = dependencies(sys.argv[1] if len(sys.argv) > 1 else "check")
+    if Path("web/package.json").exists() and not Path("web/node_modules").exists():
+        print("check-quiet: web/node_modules is missing, as in any new worktree. Run: npm --prefix web ci")
+        return 1
     LOGS.mkdir(parents=True, exist_ok=True)
     runner = Runner()
     try:

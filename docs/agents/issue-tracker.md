@@ -14,7 +14,7 @@ Implementation issues live on GitHub (`gh issue …`). Planning stays in local m
 
 ## Local mirror
 
-Every GitHub issue keeps a local copy at `.scratch/<feature-slug>/issues/<NN>-<slug>.md` (the spec is `.scratch/<feature-slug>/spec.md`). The local file has a `GitHub: <issue url>` line under its title. GitHub is the live copy; the local file is the full record, so keep it current: when the issue changes state or gets a comment, update the local `Status:` line and append the comment under `## Comments` at the bottom.
+Every GitHub issue keeps a local copy at `.scratch/<feature-slug>/issues/<NN>-<slug>.md` (the spec is `.scratch/<feature-slug>/spec.md`). The local file has a `GitHub: <issue url>` line under its title. GitHub is the live copy; the local file is the full record, so keep it current: when the issue changes state or gets a comment, update the local `Status:` line (`open`, `in-review (PR #N)`, `done (PR #N)`) and append the comment under `## Comments` at the bottom.
 
 ## When a skill says "publish to the issue tracker"
 

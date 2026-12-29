@@ -2,16 +2,12 @@
 // among them, and the way from a group through its category to the transactions. The groups and
 // rows are its own, beside whatever the specs before it spent.
 import { devices, expect, test, type Page } from '@playwright/test'
+import { money } from './app.js'
 import { STORAGE_STATE } from './login-state.js'
 import { smallTargets } from './look.js'
 import { importRows, newAccount } from './review-rows.js'
 
 test.use({ locale: 'en-US' })
-
-const euros = (minor: number) =>
-  new Intl.NumberFormat('en-US', { style: 'currency', currency: 'EUR' })
-    .format(minor / 100)
-    .replace('-', '−')
 
 interface Report {
   groups: { name: string; spent_minor: number }[]
@@ -103,24 +99,24 @@ test('from the report through a group and a category to the transactions', async
     await screen.getByLabel('Period').selectOption('last_3_months')
     await expect(screen).toHaveURL(/\/reports\/spending\?period=last_3_months$/)
     const total = screen.getByRole('region', { name: 'Total' })
-    await expect(total).toContainText(euros(report.total_minor))
+    await expect(total).toContainText(money(report.total_minor))
     const groups = screen.getByRole('list', { name: 'Spending by group' })
     await expect(groups.getByRole('listitem')).toHaveCount(
       report.groups.length + (report.uncategorized_minor === null ? 0 : 1),
     )
     for (const { name, spent_minor } of report.groups) {
       await expect(groups.getByRole('link', { name: new RegExp(name) })).toContainText(
-        euros(spent_minor),
+        money(spent_minor),
       )
     }
     await expect(groups.getByRole('link', { name: new RegExp(refunds.name) })).toContainText(
-      `${euros(-4500)}Net money in`,
+      `${money(-4500)}Net money in`,
     )
     if (isPhone) expect(await smallTargets(screen)).toEqual([])
 
     await groups.getByRole('link', { name: new RegExp(food.name) }).click()
     await expect(screen).toHaveURL(/period=last_3_months&group=\d+$/)
-    await expect(total).toContainText(euros(4200))
+    await expect(total).toContainText(money(4200))
     const categories = screen.getByRole('list', { name: `${food.name} categories` })
     await expect(categories.getByRole('link')).toHaveText([new RegExp(`${food.category}.*100%`)])
     if (isPhone) expect(await smallTargets(screen)).toEqual([])

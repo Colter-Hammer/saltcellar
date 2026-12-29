@@ -24,6 +24,13 @@ dev:
 dev-api:
     BUDGET_DATA_DIR="${BUDGET_DATA_DIR:-data}" BUDGET_LISTEN="${BUDGET_LISTEN:-127.0.0.1:8080}" cargo run --locked --bin budget
 
+# The app with made-up data on a free port, until it's stopped. With a script (`just demo /tmp/shots.ts`), runs that against
+# it instead, for screenshots, and ends; web/scripts/demo.ts says what a script gets.
+demo *script:
+    npm --prefix web run build -- --logLevel warn
+    cargo build --quiet --locked --bin budget
+    node web/scripts/demo.ts {{script}}
+
 # Every check CI runs.
 check: leak-guard file-rule gitleaks fmt clippy deny layering check-quiet-test test coverage sqlx-offline migrations api-contract web-typecheck web-lint web-format web-knip web-test web-coverage web-build e2e
 
@@ -143,9 +150,17 @@ web-build:
 # Bridge, runs milestone 2's smoke test at E2E_M2_PORT (8183) and E2E_M2_BRIDGE_PORT (8184), and a fourth milestone 3's
 # at E2E_M3_PORT (8185).
 # The setup test reads the setup code from its log; the profile test runs `budget reset-password` in it.
-e2e:
+# With specs (`just e2e categories budgets`), only the main install, and on it setup.spec.ts and then each one in turn,
+# without the specs playwright.config.ts puts before them: name first any whose data they need.
+e2e *specs:
     #!/usr/bin/env bash
     set -euo pipefail
+    specs=()
+    for spec in {{specs}}; do
+        spec="$(basename "$spec" .spec.ts)"
+        [ -e "web/e2e/$spec.spec.ts" ] || { echo "e2e: no web/e2e/$spec.spec.ts (the smoke tests only run with all of them)" >&2; exit 1; }
+        specs+=("$spec")
+    done
     export BUDGET_IMAGE=saltcellar:e2e
     port="${E2E_PORT:-8180}" smoke_port="${E2E_SMOKE_PORT:-8181}" bridge_port="${E2E_BRIDGE_PORT:-8182}"
     m2_port="${E2E_M2_PORT:-8183}" m2_bridge_port="${E2E_M2_BRIDGE_PORT:-8184}"
@@ -174,6 +189,15 @@ e2e:
     # All four start before the first wait. Not as background jobs: Ctrl-C would take the installs down
     # while a job is still putting one up.
     "${app[@]}" up -d --no-build
+    if [ "${#specs[@]}" -gt 0 ]; then
+        "${app[@]}" up -d --no-build --wait
+        export E2E_BASE_URL="http://localhost:$port" E2E_BRIDGE_URL="http://localhost:$bridge_port"
+        export E2E_APP_LOGS="docker compose -p saltcellar-e2e logs --no-color budget" E2E_APP_EXEC="docker compose -p saltcellar-e2e exec -T budget budget"
+        for spec in setup "${specs[@]}"; do
+            npm --prefix web run e2e -- --no-deps "e2e/$spec.spec.ts"
+        done
+        exit
+    fi
     "${smoke[@]}" up -d --no-build
     "${m2[@]}" up -d --no-build
     "${m3[@]}" up -d --no-build

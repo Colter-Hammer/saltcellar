@@ -3,16 +3,12 @@
 // lines included. The rows are on an account of its own, under budgets of its own from last month,
 // beside whatever Settings › Budgets left. The household setup chose counts in euros.
 import { devices, expect, test, type Page } from '@playwright/test'
+import { money } from './app.js'
 import { STORAGE_STATE } from './login-state.js'
 import { smallTargets } from './look.js'
 import { importRows, newAccount } from './review-rows.js'
 
 test.use({ locale: 'en-US' })
-
-const euros = (minor: number) =>
-  new Intl.NumberFormat('en-US', { style: 'currency', currency: 'EUR' })
-    .format(minor / 100)
-    .replace('-', '−')
 
 interface Progress {
   target_minor: number
@@ -48,7 +44,7 @@ async function barsMatch(page: Page, month: string) {
     await expect(page.getByRole('meter', { name: `${name} budget`, exact: true })).toHaveAttribute(
       'aria-valuetext',
       new RegExp(
-        `^${euros(progress.spent_minor)} spent of ${euros(progress.target_minor)},`.replace(
+        `^${money(progress.spent_minor)} spent of ${money(progress.target_minor)},`.replace(
           /\./g,
           '\\.',
         ),
