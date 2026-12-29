@@ -8,17 +8,18 @@ use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, put};
 use axum::{Json, Router};
-use domain::budgets::Schedule;
-use domain::{Money, YearMonth};
+use domain::budgets::{Schedule, Window};
+use domain::{Date, Money, YearMonth};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
 use crate::error::{Body, ErrorEnvelope, Id};
-use crate::{ApiError, AppState};
+use crate::{ApiError, AppState, budget_actuals};
 
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/budgets", get(list).post(create))
+        .route("/budgets/actuals", get(budget_actuals::show))
         .route("/budgets/{id}", put(change).delete(archive))
 }
 
@@ -27,6 +28,15 @@ pub fn routes() -> Router<AppState> {
 pub struct BudgetWindow {
     first: String,
     last: String,
+}
+
+impl From<Window> for BudgetWindow {
+    fn from(window: Window) -> Self {
+        BudgetWindow {
+            first: window.first.to_string(),
+            last: window.last.to_string(),
+        }
+    }
 }
 
 /// A target and the window it was set on.
@@ -90,6 +100,25 @@ pub struct MonthQuery {
     month: Option<String>,
 }
 
+/// The month a request asks for; `today`'s if it names none.
+pub fn asked_month(
+    query: Result<Query<MonthQuery>, QueryRejection>,
+    today: Date,
+) -> Result<YearMonth, ApiError> {
+    let invalid = || {
+        ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_filter",
+            "The month has to look like 2027-01.",
+        )
+    };
+    let Query(query) = query.map_err(|_| invalid())?;
+    match query.month {
+        Some(text) => text.parse().map_err(|_| invalid()),
+        None => Ok(YearMonth::of(today)),
+    }
+}
+
 /// `GET /api/v1/budgets`: every budget with its target history, and where it stands in one month.
 #[utoipa::path(
     get,
@@ -106,18 +135,7 @@ pub async fn list(
     State(state): State<AppState>,
     query: Result<Query<MonthQuery>, QueryRejection>,
 ) -> Result<Json<BudgetList>, ApiError> {
-    let invalid = || {
-        ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "invalid_filter",
-            "The month has to look like 2027-01.",
-        )
-    };
-    let Query(query) = query.map_err(|_| invalid())?;
-    let month = match query.month {
-        Some(text) => text.parse().map_err(|_| invalid())?,
-        None => YearMonth::of(state.today().await?),
-    };
+    let month = asked_month(query, state.today().await?)?;
     let budgets = db::budgets(&state.pool).await?;
     let cap_warnings = db::cap_warnings(&budgets, month)
         .into_iter()
@@ -160,13 +178,9 @@ fn listed(budget: &db::Budget, month: YearMonth, counts: bool) -> Budget {
         targets: amounts(&budget.targets),
         overrides: amounts(&budget.overrides),
         window: budget
-            .schedule
-            .window_until(month, budget.archived_month)
+            .window_in(month)
             .filter(|_| counts)
-            .map(|window| BudgetWindow {
-                first: window.first.to_string(),
-                last: window.last.to_string(),
-            }),
+            .map(BudgetWindow::from),
         target_minor: budget.target_in(month).filter(|_| counts).map(Money::minor),
     }
 }

@@ -6,6 +6,7 @@ mod auth;
 mod balances;
 mod bank;
 mod batches;
+mod budget_actuals;
 mod budgets;
 mod categories;
 mod connection_accounts;
@@ -155,7 +156,8 @@ pub use simplefin::{ClaimPolicy, SecretKey};
         budgets::list,
         budgets::create,
         budgets::change,
-        budgets::archive
+        budgets::archive,
+        budget_actuals::show
     ),
     components(schemas(error::ErrorEnvelope))
 )]

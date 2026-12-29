@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use super::{App, send, set_up, with};
 
-async fn call(app: &App, method: &str, uri: &str, body: &Value) -> (StatusCode, Value) {
+pub(super) async fn call(app: &App, method: &str, uri: &str, body: &Value) -> (StatusCode, Value) {
     let request = Request::builder()
         .method(method)
         .uri(uri)
@@ -33,7 +33,7 @@ async fn stocked() -> App {
 }
 
 /// A repeating budget for `subject` (`category_id` or `group_id`).
-fn budget(subject: &str, id: i64, target: i64, period: u32, start: &str) -> Value {
+pub(super) fn budget(subject: &str, id: i64, target: i64, period: u32, start: &str) -> Value {
     json!({
         subject: id,
         "target_minor": target,
@@ -43,13 +43,19 @@ fn budget(subject: &str, id: i64, target: i64, period: u32, start: &str) -> Valu
     })
 }
 
-async fn add(app: &App, body: &Value) -> Value {
+pub(super) async fn add(app: &App, body: &Value) -> Value {
     let (status, body) = call(app, "POST", "/api/v1/budgets", body).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     body
 }
 
-async fn change(app: &App, id: i64, applies_to: &str, window: &str, target: i64) -> Value {
+pub(super) async fn change(
+    app: &App,
+    id: i64,
+    applies_to: &str,
+    window: &str,
+    target: i64,
+) -> Value {
     let body = json!({ "applies_to": applies_to, "window_start": window, "target_minor": target });
     let (status, body) = call(app, "PUT", &format!("/api/v1/budgets/{id}"), &body).await;
     assert_eq!(status, StatusCode::OK, "{body}");

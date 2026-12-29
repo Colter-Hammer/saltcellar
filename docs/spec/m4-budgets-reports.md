@@ -22,6 +22,8 @@ A **budget** is a spending target for a category or a category group over a peri
 
 **What counts as spent** in a window: the category's lines from `v_category_lines` dated inside the window, sign flipped so spending is positive. Pending rows count right away; refunds reduce spending; split lines count in their own categories; transfer legs and Transfer candidates don't count; uncategorized rows show as a temporary **Uncategorized** line.
 
+**A month's totals** (Budget screen and Overview). The month's **total** sets the monthly budgets against the spending they cover: each group's budget, plus the monthly category budgets in groups without a monthly one; without any monthly budget there's no total. Expense spending no budget covers is **Not budgeted**. Spending only multi-month budgets cover is in neither, but has its own figure, so total spent + Not budgeted + multi-month + Uncategorized is all of the month's spending. A group budget over several months takes in everything spent in its group during its window, categories with their own multi-month budgets included: only a monthly cap leaves those out *(agent)*.
+
 **Pace.** Each bar carries a "today" tick at the share of its window that has passed (in the household timezone). Status: **Over** (spent > target), **Ahead of pace** (spent share of target is more than 10 points ahead of the elapsed share *(agent)*), **On track**. The elapsed share counts today: a window's first day is one day's share, its last day all of it *(agent)*. With a target of zero, any spending is **Over**, and nothing spent is **On track** with a plain accent bar *(agent)*.
 
 ### Budget setup

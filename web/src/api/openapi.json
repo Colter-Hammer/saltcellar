@@ -870,6 +870,58 @@
         }
       }
     },
+    "/api/v1/budgets/actuals": {
+      "get": {
+        "tags": [
+          "budget_actuals"
+        ],
+        "summary": "`GET /api/v1/budgets/actuals`: what was spent against each budget of a month.",
+        "operationId": "getBudgetActuals",
+        "parameters": [
+          {
+            "name": "month",
+            "in": "query",
+            "description": "`YYYY-MM`; left out, the current month in the household's timezone.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The month's budgets and spending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetMonth"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_filter`: `month` isn't `YYYY-MM`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/budgets/{id}": {
       "put": {
         "tags": [
@@ -6883,6 +6935,30 @@
           }
         }
       },
+      "BudgetActual": {
+        "type": "object",
+        "description": "One budget in the window the month falls in.",
+        "required": [
+          "budget_id",
+          "period_months",
+          "progress"
+        ],
+        "properties": {
+          "budget_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "period_months": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1 is monthly.",
+            "minimum": 0
+          },
+          "progress": {
+            "$ref": "#/components/schemas/BudgetProgress"
+          }
+        }
+      },
       "BudgetAmount": {
         "type": "object",
         "description": "A target and the window it was set on.",
@@ -6923,6 +6999,15 @@
           }
         }
       },
+      "BudgetColor": {
+        "type": "string",
+        "description": "The bar's color, by the share of the target spent, whatever the date.",
+        "enum": [
+          "accent",
+          "near_limit",
+          "over"
+        ]
+      },
       "BudgetList": {
         "type": "object",
         "required": [
@@ -6951,12 +7036,107 @@
           }
         }
       },
+      "BudgetMonth": {
+        "type": "object",
+        "description": "A month's spending against its budgets. `total`'s spending, `not_budgeted_minor`,\n`multi_month_minor` and `uncategorized_minor` add up to all of the month's spending.",
+        "required": [
+          "month",
+          "groups",
+          "not_budgeted_minor",
+          "multi_month_minor",
+          "uncategorized_minor"
+        ],
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupActual"
+            },
+            "description": "Every spending group in order, hidden ones included."
+          },
+          "month": {
+            "type": "string",
+            "description": "`YYYY-MM`."
+          },
+          "multi_month_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The month's spending that only multi-month budgets cover."
+          },
+          "not_budgeted_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The month's spending in categories that no budget covers."
+          },
+          "total": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BudgetProgress",
+                "description": "The monthly budgets together: each group's, or its categories' where the group has no\nmonthly one. Null in a month without a monthly budget."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "uncategorized_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The month's spending without a category yet. In no group."
+          }
+        }
+      },
+      "BudgetProgress": {
+        "type": "object",
+        "description": "A target against what was spent in one window. Spending is positive; refunds can make it\nnegative.",
+        "required": [
+          "window",
+          "target_minor",
+          "spent_minor",
+          "elapsed_share",
+          "status",
+          "color"
+        ],
+        "properties": {
+          "color": {
+            "$ref": "#/components/schemas/BudgetColor"
+          },
+          "elapsed_share": {
+            "type": "number",
+            "format": "double",
+            "description": "From 0 (the window hasn't started) to 1 (it's over), today counted as passed."
+          },
+          "spent_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "$ref": "#/components/schemas/BudgetStatus"
+          },
+          "target_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "window": {
+            "$ref": "#/components/schemas/BudgetWindow"
+          }
+        }
+      },
       "BudgetScope": {
         "type": "string",
         "description": "Which windows a new target is for.",
         "enum": [
           "from_now_on",
           "this_window"
+        ]
+      },
+      "BudgetStatus": {
+        "type": "string",
+        "description": "How spending compares with the share of the window that has passed.",
+        "enum": [
+          "on_track",
+          "ahead_of_pace",
+          "over"
         ]
       },
       "BudgetWindow": {
@@ -7017,6 +7197,30 @@
           "id": {
             "type": "integer",
             "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "CategoryActual": {
+        "type": "object",
+        "required": [
+          "category_id",
+          "name",
+          "hidden",
+          "budget"
+        ],
+        "properties": {
+          "budget": {
+            "$ref": "#/components/schemas/BudgetActual"
+          },
+          "category_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "hidden": {
+            "type": "boolean"
           },
           "name": {
             "type": "string"
@@ -8069,6 +8273,58 @@
           "transfer",
           "later"
         ]
+      },
+      "GroupActual": {
+        "type": "object",
+        "required": [
+          "group_id",
+          "name",
+          "hidden",
+          "month_spent_minor",
+          "categories"
+        ],
+        "properties": {
+          "budget": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BudgetActual",
+                "description": "Null if the group itself has none. A monthly one spent `month_spent_minor`; a multi-month\none, everything in the group during its window."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CategoryActual"
+            },
+            "description": "The budgeted categories, in order."
+          },
+          "group_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "hidden": {
+            "type": "boolean"
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A Lucide icon name; null shows `folder`."
+          },
+          "month_spent_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The month's spending in the group, budgeted or not. It leaves out categories budgeted over\nmulti-month windows, which are judged in their own."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
       },
       "Health": {
         "type": "object",

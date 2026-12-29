@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
 
-use domain::budgets::{Limit, Schedule, cap_warning, target_for};
+use domain::budgets::{Limit, Schedule, Window, cap_warning, target_for};
 use domain::{Money, YearMonth};
 use sqlx::SqliteConnection;
 
@@ -29,10 +29,16 @@ pub struct Budget {
 }
 
 impl Budget {
+    /// The window `month` falls in, if the budget has one then.
+    #[must_use]
+    pub fn window_in(&self, month: YearMonth) -> Option<Window> {
+        self.schedule.window_until(month, self.archived_month)
+    }
+
     /// The target of the window `month` falls in; `None` if the budget has no window then.
     #[must_use]
     pub fn target_in(&self, month: YearMonth) -> Option<Money> {
-        let window = self.schedule.window_until(month, self.archived_month)?;
+        let window = self.window_in(month)?;
         target_for(window.first, &self.targets, &self.overrides)
     }
 }
@@ -348,7 +354,8 @@ pub fn first_cap_warning(
     })
 }
 
-async fn load(conn: &mut SqliteConnection) -> Result<Vec<Budget>, Error> {
+/// [`budgets`], as part of a wider read or a write.
+pub(crate) async fn load(conn: &mut SqliteConnection) -> Result<Vec<Budget>, Error> {
     let rows = sqlx::query!(
         r#"SELECT b.id AS "id!: i64", b.category_id, b.group_id,
                   coalesce(b.group_id, c.group_id) AS "in_group!: i64",
@@ -429,7 +436,7 @@ fn amounts(rows: Vec<Amount>) -> Result<BTreeMap<i64, Vec<(YearMonth, Money)>>, 
     Ok(by_budget)
 }
 
-fn month(text: &str) -> Result<YearMonth, Error> {
+pub(crate) fn month(text: &str) -> Result<YearMonth, Error> {
     text.parse().map_err(|_| Error::Unreadable {
         what: "a month",
         value: text.to_owned(),

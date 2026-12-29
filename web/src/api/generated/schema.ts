@@ -247,6 +247,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/budgets/actuals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /api/v1/budgets/actuals`: what was spent against each budget of a month. */
+        get: operations["getBudgetActuals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/budgets/{id}": {
         parameters: {
             query?: never;
@@ -2114,6 +2131,17 @@ export interface components {
             targets: components["schemas"]["BudgetAmount"][];
             window?: components["schemas"]["BudgetWindow"] | null;
         };
+        /** @description One budget in the window the month falls in. */
+        BudgetActual: {
+            /** Format: int64 */
+            budget_id: number;
+            /**
+             * Format: int32
+             * @description 1 is monthly.
+             */
+            period_months: number;
+            progress: components["schemas"]["BudgetProgress"];
+        };
         /** @description A target and the window it was set on. */
         BudgetAmount: {
             /** Format: int64 */
@@ -2131,6 +2159,11 @@ export interface components {
             /** @description The first month of one of the budget's windows, `YYYY-MM`. */
             window_start: string;
         };
+        /**
+         * @description The bar's color, by the share of the target spent, whatever the date.
+         * @enum {string}
+         */
+        BudgetColor: "accent" | "near_limit" | "over";
         BudgetList: {
             /** @description Every budget, removed ones included, oldest first. */
             budgets: components["schemas"]["Budget"][];
@@ -2140,10 +2173,59 @@ export interface components {
             month: string;
         };
         /**
+         * @description A month's spending against its budgets. `total`'s spending, `not_budgeted_minor`,
+         *     `multi_month_minor` and `uncategorized_minor` add up to all of the month's spending.
+         */
+        BudgetMonth: {
+            /** @description Every spending group in order, hidden ones included. */
+            groups: components["schemas"]["GroupActual"][];
+            /** @description `YYYY-MM`. */
+            month: string;
+            /**
+             * Format: int64
+             * @description The month's spending that only multi-month budgets cover.
+             */
+            multi_month_minor: number;
+            /**
+             * Format: int64
+             * @description The month's spending in categories that no budget covers.
+             */
+            not_budgeted_minor: number;
+            total?: components["schemas"]["BudgetProgress"] | null;
+            /**
+             * Format: int64
+             * @description The month's spending without a category yet. In no group.
+             */
+            uncategorized_minor: number;
+        };
+        /**
+         * @description A target against what was spent in one window. Spending is positive; refunds can make it
+         *     negative.
+         */
+        BudgetProgress: {
+            color: components["schemas"]["BudgetColor"];
+            /**
+             * Format: double
+             * @description From 0 (the window hasn't started) to 1 (it's over), today counted as passed.
+             */
+            elapsed_share: number;
+            /** Format: int64 */
+            spent_minor: number;
+            status: components["schemas"]["BudgetStatus"];
+            /** Format: int64 */
+            target_minor: number;
+            window: components["schemas"]["BudgetWindow"];
+        };
+        /**
          * @description Which windows a new target is for.
          * @enum {string}
          */
         BudgetScope: "from_now_on" | "this_window";
+        /**
+         * @description How spending compares with the share of the window that has passed.
+         * @enum {string}
+         */
+        BudgetStatus: "on_track" | "ahead_of_pace" | "over";
         /** @description One window of a budget: whole months, `YYYY-MM`, both ends included. */
         BudgetWindow: {
             first: string;
@@ -2164,6 +2246,13 @@ export interface components {
             hidden: boolean;
             /** Format: int64 */
             id: number;
+            name: string;
+        };
+        CategoryActual: {
+            budget: components["schemas"]["BudgetActual"];
+            /** Format: int64 */
+            category_id: number;
+            hidden: boolean;
             name: string;
         };
         /** @description What a change to a category sets; a field left out stays as it is. */
@@ -2535,6 +2624,23 @@ export interface components {
          * @enum {string}
          */
         GoesTo: "category" | "transfer" | "later";
+        GroupActual: {
+            budget?: components["schemas"]["BudgetActual"] | null;
+            /** @description The budgeted categories, in order. */
+            categories: components["schemas"]["CategoryActual"][];
+            /** Format: int64 */
+            group_id: number;
+            hidden: boolean;
+            /** @description A Lucide icon name; null shows `folder`. */
+            icon?: string | null;
+            /**
+             * Format: int64
+             * @description The month's spending in the group, budgeted or not. It leaves out categories budgeted over
+             *     multi-month windows, which are judged in their own.
+             */
+            month_spent_minor: number;
+            name: string;
+        };
         Health: {
             /**
              * @description Always `ok`: any other state is an error response.
@@ -4185,6 +4291,47 @@ export interface operations {
             };
             /** @description `validation_failed`: `category_id` or `group_id` (neither or both, none such, or income), `target_minor` (below zero), `period_months` (zero, or a window past the end of the calendar) or `start_month`. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getBudgetActuals: {
+        parameters: {
+            query?: {
+                /** @description `YYYY-MM`; left out, the current month in the household's timezone. */
+                month?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The month's budgets and spending. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetMonth"];
+                };
+            };
+            /** @description `invalid_filter`: `month` isn't `YYYY-MM`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `login_required`: no live session. */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
