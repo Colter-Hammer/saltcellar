@@ -375,3 +375,112 @@ async fn a_removed_budget_whose_category_is_now_income_counts_nowhere() {
     assert_eq!(body["total"], Value::Null);
     assert_eq!(body["not_budgeted_minor"], 0);
 }
+
+/// The ids `GET /api/v1/transactions` lists for `query`, oldest first.
+async fn listed(app: &App, query: &str) -> Vec<i64> {
+    let uri = format!("/api/v1/transactions?{query}");
+    let (status, body) = call(app, "GET", &uri, &Value::Null).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let mut ids: Vec<i64> = body["transactions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["id"].as_i64().unwrap())
+        .collect();
+    ids.sort_unstable();
+    ids
+}
+
+/// The Budget screen's spent amounts open these lists, so each holds the rows with a line in its
+/// figure and no others.
+#[tokio::test]
+async fn the_list_behind_a_spent_figure_has_the_rows_that_count_in_it() {
+    let app = stocked().await;
+    let gas = row(&app, "2026-10-01", Some(1), -100).await;
+    let food = row(&app, "2026-10-02", Some(2), -200).await;
+    let water = row(&app, "2026-10-03", Some(3), -300).await;
+    let split = row(&app, "2026-10-04", None, -90).await;
+    let water_and_game = row(&app, "2026-10-05", None, -70).await;
+    run(
+        &app,
+        "INSERT INTO transaction_splits (transaction_id, category_id, amount_minor) VALUES
+           (4, 2, -40), (4, 4, -50), (5, 3, -30), (5, 4, -40);",
+    )
+    .await;
+    let uncategorized = row(&app, "2026-10-06", None, -7).await;
+    let excluded = row(&app, "2026-10-07", Some(1), -1000).await;
+    let tracked = row(&app, "2026-10-08", Some(1), -1000).await;
+    let leg = row(&app, "2026-10-09", Some(1), -1000).await;
+    let partner = row(&app, "2026-10-09", None, 1000).await;
+    sqlx::query("UPDATE transactions SET exclude_from_budget = 1 WHERE id = ?")
+        .bind(excluded)
+        .execute(&app.pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE transactions SET account_id = 3 WHERE id = ?")
+        .bind(tracked)
+        .execute(&app.pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE transactions SET account_id = 2 WHERE id = ?")
+        .bind(partner)
+        .execute(&app.pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO transfers
+           (from_txn_id, to_txn_id, from_account_id, to_account_id, state, matched_by)
+         VALUES (?, ?, 1, 2, 'suggested', 'auto')",
+    )
+    .bind(leg)
+    .bind(partner)
+    .execute(&app.pool)
+    .await
+    .unwrap();
+
+    let october = "from=2026-10-01&to=2026-10-31&counted=true";
+    // Without `counted`, the category's list keeps what the budgets leave out.
+    assert_eq!(
+        listed(&app, "category=1").await,
+        [gas, excluded, tracked, leg]
+    );
+    assert_eq!(listed(&app, &format!("category=1&{october}")).await, [gas]);
+    assert_eq!(
+        listed(&app, &format!("group=1&{october}")).await,
+        [gas, food, water, split, water_and_game]
+    );
+    // Water left out, as under a monthly cap: a split row stays only for its other lines.
+    assert_eq!(
+        listed(&app, &format!("group=1&except=3&{october}")).await,
+        [gas, food, split]
+    );
+    assert_eq!(
+        listed(&app, &format!("group=2&{october}")).await,
+        [split, water_and_game]
+    );
+    assert_eq!(
+        listed(&app, &format!("category=uncategorized&{october}")).await,
+        [uncategorized]
+    );
+    assert_eq!(
+        listed(&app, "group=1&except=1,2,3").await,
+        Vec::<i64>::new()
+    );
+}
+
+#[tokio::test]
+async fn group_filters_that_cannot_be_read_are_refused() {
+    let app = stocked().await;
+    for query in [
+        "group=x",
+        "except=1",
+        "group=1&except=",
+        "group=1&except=1,x",
+        "counted=yes",
+    ] {
+        let uri = format!("/api/v1/transactions?{query}");
+        let (status, body) = call(&app, "GET", &uri, &Value::Null).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{query}: {body}");
+        assert_eq!(body["error"]["code"], "invalid_filter", "{query}");
+    }
+}

@@ -56,6 +56,14 @@ pub struct Filter {
     pub account_id: Option<i64>,
     pub payee_id: Option<i64>,
     pub category: Option<CategoryFilter>,
+    /// With a category of this group, on the row or a split line of it.
+    pub group_id: Option<i64>,
+    /// With `group_id`: the group's categories that don't match it.
+    pub except: Vec<i64>,
+    /// Only rows with a line that counts in budgets (`v_category_lines`): with `category` or
+    /// `group_id`, a line that matches them. Within a window's dates, those lines add up to what
+    /// the budgets say was spent.
+    pub counted: bool,
     /// On or after this day.
     pub from: Option<Date>,
     /// On or before this day.
@@ -277,6 +285,7 @@ pub(crate) async fn rows(
         filter.from.map(|d| d.to_string()),
         filter.to.map(|d| d.to_string()),
     );
+    let except = serde_json::Value::from(filter.except.clone()).to_string();
     let found = sqlx::query_as!(
         Found,
         r#"SELECT t.id AS "id!: i64", t.date, t.amount_minor, t.status, p.name AS "payee?",
@@ -318,6 +327,19 @@ pub(crate) async fn rows(
                AND t.id NOT IN (SELECT from_txn_id FROM transfers WHERE from_txn_id IS NOT NULL
                                 UNION ALL
                                 SELECT to_txn_id FROM transfers WHERE to_txn_id IS NOT NULL)))
+             AND (?19 IS NULL OR t.id IN (
+               SELECT m.id FROM (
+                 SELECT id, category_id FROM transactions
+                 UNION ALL
+                 SELECT transaction_id, category_id FROM transaction_splits) m
+               JOIN categories gc ON gc.id = m.category_id
+               WHERE gc.group_id = ?19 AND gc.id NOT IN (SELECT value FROM json_each(?20))))
+             AND (NOT ?21 OR t.id IN (
+               SELECT l.txn_id FROM v_category_lines l
+               WHERE (?8 IS NULL OR l.category_id = ?8)
+                 AND (NOT ?9 OR l.category_id IS NULL)
+                 AND (?19 IS NULL OR l.category_id IN (SELECT id FROM categories
+                   WHERE group_id = ?19 AND id NOT IN (SELECT value FROM json_each(?20))))))
              AND (?10 IS NULL OR t.date >= ?10)
              AND (?11 IS NULL OR t.date <= ?11)
              AND (?12 IS NULL
@@ -357,7 +379,10 @@ pub(crate) async fn rows(
         filter.needs_a_look,
         filter.auto_categorized,
         filter.imported_uncategorized,
-        filter.payee_id
+        filter.payee_id,
+        filter.group_id,
+        except,
+        filter.counted
     )
     .fetch_all(pool)
     .await?;
@@ -750,6 +775,9 @@ mod tests {
             account_id: Some(2),
             payee_id: Some(1),
             category: Some(CategoryFilter::Category(2)),
+            group_id: Some(1),
+            except: vec![1],
+            counted: true,
             from: day("2026-01-04"),
             to: day("2026-01-05"),
             tag_id: Some(2),
@@ -996,6 +1024,9 @@ mod tests {
                     account_id: Some(1),
                     payee_id: Some(1),
                     category: Some(CategoryFilter::Uncategorized),
+                    group_id: Some(1),
+                    except: vec![1],
+                    counted: true,
                     from: day("2021-06-01"),
                     to: day("2024-12-31"),
                     tag_id: Some(1),
