@@ -948,6 +948,7 @@ mod tests {
     /// of every filter, and of searches that match much, little and nothing, comes back in under
     /// 200 ms *(agent)*, even in a debug build.
     #[tokio::test]
+    #[allow(clippy::too_many_lines)] // One case per filter.
     async fn fifty_thousand_rows_search_and_filter_in_under_200_ms() {
         let (_dir, pool) = fifty_thousand_rows().await;
         let checks = [

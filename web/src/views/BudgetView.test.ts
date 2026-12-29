@@ -86,7 +86,11 @@ enableAutoUnmount(afterEach)
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-03-10T12:00:00Z') })
-  budgets = [budget(1), budget(2, { category_id: 7 })]
+  budgets = [
+    budget(1),
+    budget(2, { category_id: 7 }),
+    budget(3, { category_id: 8, period_months: 3 }),
+  ]
   answer = actuals
   asked = []
   failing = false
