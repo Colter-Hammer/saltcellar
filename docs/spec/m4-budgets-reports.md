@@ -30,6 +30,12 @@ A **budget** is a spending target for a category or a category group over a peri
 
 A form (sheet on phone, dialog on desktop), opened from the Budget screen or **Settings › Budgets**: what it's for (a group or a category), amount, period (monthly / every N months), first window's start month, repeating or one-time. Editing asks **From now on** or **This window only**. A side panel shows the group's cap against its category limits. The **Save for this** toggle (turns the budget into a sinking fund) appears in milestone 5.
 
+- Editing changes the amount only; what the budget is for, its period, start and repeating are shown, not edited. The window to change is picked from a year back to two ahead, opening on the month on screen's. Neither **From now on** nor **This window only** is preselected. A one-time budget has one window, so it isn't asked *(agent)*.
+- The start month is picked from two years back to three ahead; a period is 1, or 2 to 120 months *(agent)*.
+- The side panel judges the first month of the window being saved. The server's warning, which may name a later month, shows after saving *(agent)*.
+- Opened for a group or category that has an active budget, the form changes it; else it adds one *(agent)*.
+- **Settings › Budgets** lists active budgets in the categories' order. One with no window this month shows the target it starts with, or ended with. Hidden groups and categories aren't offered for a new budget *(agent)*.
+
 ### Budget screen
 
 Two views of the same screen, switchable, **nested bars by default**:

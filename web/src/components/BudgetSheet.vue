@@ -1,0 +1,112 @@
+<script setup lang="ts">
+// The budget setup form in a sheet on a phone and a dialog on a desktop
+// (docs/spec/m4-budgets-reports.md#budget-setup), for Settings › Budgets and the Budget screen. It's
+// open while `openFor` is set. A group or category with an active budget opens it for changing,
+// else for adding one *(agent)*. It saves, says so to its opener with the server's cap warning,
+// and closes.
+import {
+  DialogContent,
+  DialogDescription,
+  DialogOverlay,
+  DialogPortal,
+  DialogRoot,
+  DialogTitle,
+} from 'reka-ui'
+import { computed, ref, watch } from 'vue'
+import {
+  type BudgetChange,
+  type NewBudget,
+  type SavedBudget,
+  useBudgetEdits,
+  useBudgets,
+} from '@/api/budgets'
+import { useCategories } from '@/api/categories'
+import { ApiError } from '@/api/client'
+import { useHousehold } from '@/api/household'
+import BudgetForm from '@/components/BudgetForm.vue'
+import type { BudgetErrors, BudgetFor } from '@/lib/budgets'
+import { useFormatting } from '@/lib/format'
+import { todayIn } from '@/lib/manual'
+
+const props = defineProps<{
+  openFor?: BudgetFor | undefined
+  /** The month on screen, `YYYY-MM`; left out, the current one. */
+  month?: string | undefined
+}>()
+const emit = defineEmits<{ close: []; saved: [saved: SavedBudget] }>()
+
+const budgets = useBudgets()
+const categories = useCategories()
+const household = useHousehold()
+const formatting = useFormatting()
+const edits = useBudgetEdits()
+
+const month = computed(() => {
+  const zone = household.data.value?.timezone
+  return props.month ?? (zone === undefined ? undefined : todayIn(zone).slice(0, 7))
+})
+const loadFailure = computed(
+  () => (budgets.error.value ?? categories.error.value ?? household.error.value)?.message,
+)
+
+const failure = ref('')
+const refused = ref<BudgetErrors>()
+function clear() {
+  failure.value = ''
+  refused.value = undefined
+}
+watch(() => props.openFor, clear)
+
+async function save(request: () => Promise<SavedBudget>) {
+  clear()
+  let saved: SavedBudget
+  try {
+    saved = await request()
+  } catch (error) {
+    refused.value = error instanceof ApiError ? error.fields : undefined
+    failure.value = error instanceof Error ? error.message : String(error)
+    return
+  }
+  emit('saved', saved)
+  emit('close')
+}
+const add = (budget: NewBudget) => save(() => edits.add.mutateAsync(budget))
+const change = (id: number, body: BudgetChange) =>
+  save(() => edits.change.mutateAsync({ id, body }))
+
+function onOpen(open: boolean) {
+  if (!open) emit('close')
+}
+</script>
+
+<template>
+  <DialogRoot :open="openFor !== undefined" @update:open="onOpen">
+    <DialogPortal>
+      <DialogOverlay class="fixed inset-0 z-50 bg-black/40" />
+      <DialogContent
+        class="fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] flex-col gap-3 overflow-y-auto rounded-t-2xl border bg-background p-4 pb-[max(1rem,env(safe-area-inset-bottom))] lg:inset-auto lg:top-1/2 lg:left-1/2 lg:w-full lg:max-w-2xl lg:-translate-x-1/2 lg:-translate-y-1/2 lg:rounded-2xl"
+      >
+        <DialogTitle class="font-semibold">Budget</DialogTitle>
+        <DialogDescription class="sr-only">
+          A spending target for a group or a category.
+        </DialogDescription>
+        <p v-if="loadFailure" role="alert" class="text-destructive">{{ loadFailure }}</p>
+        <BudgetForm
+          v-else-if="openFor && month && budgets.data.value && categories.data.value"
+          :open-for="openFor"
+          :groups="categories.data.value.groups"
+          :budgets="budgets.data.value.budgets"
+          :month="month"
+          :formatting="formatting"
+          :saving="edits.add.isPending.value || edits.change.isPending.value"
+          :failure="failure"
+          :refused="refused"
+          @add="add"
+          @change="change"
+          @cancel="emit('close')"
+        />
+        <p v-else role="status" class="text-muted-foreground">Loading…</p>
+      </DialogContent>
+    </DialogPortal>
+  </DialogRoot>
+</template>
