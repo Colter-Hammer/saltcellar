@@ -1,0 +1,40 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT category_id AS \"category_id?: i64\", substr(date, 1, 7) AS \"month!: String\",\n                      -SUM(amount_minor) AS \"spent!: i64\"\n               FROM v_category_lines WHERE date BETWEEN ? AND ?\n               GROUP BY 1, 2",
+  "describe": {
+    "columns": [
+      {
+        "name": "category_id?: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "category_id"
+          }
+        }
+      },
+      {
+        "name": "month!: String",
+        "ordinal": 1,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "spent!: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "467202e1e308a5986364092031b4acf306c12f06ed2e8beb3b2ded4b02f64779"
+}

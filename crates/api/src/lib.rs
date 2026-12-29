@@ -6,6 +6,7 @@ mod auth;
 mod balances;
 mod bank;
 mod batches;
+mod budget_actuals;
 mod budgets;
 mod categories;
 mod connection_accounts;
@@ -155,7 +156,8 @@ pub use simplefin::{ClaimPolicy, SecretKey};
         budgets::list,
         budgets::create,
         budgets::change,
-        budgets::archive
+        budgets::archive,
+        budget_actuals::show
     ),
     components(schemas(error::ErrorEnvelope))
 )]
@@ -380,6 +382,7 @@ pub fn router(state: AppState) -> Router {
         .route("/tags", get(transactions::tags))
         .merge(payees::routes())
         .merge(rules::routes().merge(budgets::routes()))
+        .route("/budgets/actuals", get(budget_actuals::show))
         .merge(rule_suggestions::routes())
         .merge(history_recheck::routes())
         .route("/categorizer-accuracy", get(accuracy::get))

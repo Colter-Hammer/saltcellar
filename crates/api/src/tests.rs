@@ -1228,6 +1228,7 @@ mod accounts;
 mod accuracy;
 mod balances;
 mod bank;
+mod budget_actuals;
 mod budgets;
 #[path = "tests/categories.rs"]
 mod categories;

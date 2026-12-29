@@ -4,6 +4,7 @@ mod accounts;
 mod accuracy;
 mod auth;
 mod balances;
+mod budget_actuals;
 mod budgets;
 mod categories;
 mod categorize;
@@ -57,6 +58,7 @@ pub use balances::{
     RowChange, SuspectRow, accept_balance_adjustment, account_drift, record_bank_balance,
     undo_balance_adjustment,
 };
+pub use budget_actuals::{Actual, BudgetMonth, CategoryActual, GroupActual, budget_month};
 pub use budgets::{
     AppliesTo, Budget, BudgetError, BudgetSubject, CapWarning, NewBudget, archive_budget, budgets,
     budgets_in, cap_warnings, change_budget_target, create_budget, first_cap_warning,

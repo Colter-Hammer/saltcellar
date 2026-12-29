@@ -68,17 +68,24 @@ impl From<sqlx::Error> for CategoryError {
 /// # Errors
 /// If the database fails or holds a group kind the app doesn't know.
 pub async fn category_groups(pool: &SqlitePool) -> Result<Vec<Group>, Error> {
+    // One transaction, so no category is read without its group.
+    let mut tx = pool.begin().await?;
+    load_groups(&mut tx).await
+}
+
+/// [`category_groups`], as part of a wider read.
+pub(crate) async fn load_groups(conn: &mut SqliteConnection) -> Result<Vec<Group>, Error> {
     let groups = sqlx::query!(
         r#"SELECT id AS "id!: i64", name, kind, icon, hidden AS "hidden: bool"
            FROM category_groups ORDER BY sort_order, id"#
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
     let categories = sqlx::query!(
         r#"SELECT id AS "id!: i64", group_id, name, hidden AS "hidden: bool"
            FROM categories ORDER BY sort_order, id"#
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
     groups
         .into_iter()
