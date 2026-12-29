@@ -5,6 +5,7 @@
 import { ChevronLeft, ChevronRight } from '@lucide/vue'
 import { computed } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { useCategories } from '@/api/categories'
 import { useHousehold } from '@/api/household'
 import { useSpendingReport } from '@/api/reports'
 import GroupMark from '@/components/GroupMark.vue'
@@ -20,6 +21,7 @@ const route = useRoute()
 const router = useRouter()
 const household = useHousehold()
 const formatting = useFormatting()
+const categories = useCategories()
 
 const choice = computed(() => readPeriod(route.query))
 const days = computed(() => {
@@ -39,6 +41,13 @@ const unfinished = computed(() => {
 
 const groupId = computed(() => readGroup(route.query.group))
 const group = computed(() => data.value?.groups.find((g) => g.group_id === groupId.value))
+/** The open group's name, which the report only gives while the group has lines. */
+const groupName = computed(
+  () =>
+    group.value?.name ??
+    categories.data.value?.groups.find((g) => g.id === groupId.value)?.name ??
+    'This group',
+)
 const at = (query: Record<string, string>) => ({ path: route.path, query })
 const allGroups = computed(() => at(periodQuery(choice.value)))
 function show(chosen: PeriodChoice) {
@@ -90,8 +99,8 @@ const span = computed(() => {
 
       <section aria-label="Total" class="rounded-xl border p-3">
         <h2 class="flex items-center gap-2 font-semibold">
-          <GroupMark v-if="group" :group="group.group_id" />
-          {{ group ? group.name : 'Total spent' }}
+          <GroupMark v-if="groupId !== undefined" :group="groupId" />
+          {{ groupId === undefined ? 'Total spent' : groupName }}
         </h2>
         <p class="text-2xl"><Money :minor="total ?? 0" /></p>
         <p class="text-sm text-muted-foreground">{{ span }}</p>

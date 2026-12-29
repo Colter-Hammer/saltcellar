@@ -28,6 +28,7 @@ const report = {
 
 let asked: string[]
 let answer: unknown
+let groups: unknown[]
 
 enableAutoUnmount(afterEach)
 
@@ -36,6 +37,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-31T12:00:00Z') })
   asked = []
   answer = report
+  groups = []
   vi.stubGlobal(
     'fetch',
     vi.fn((request: Request) => {
@@ -48,7 +50,7 @@ beforeEach(() => {
         return Promise.resolve(Response.json({ currency: 'USD', timezone: 'Pacific/Auckland' }))
       }
       if (url.pathname === '/api/v1/categories') {
-        return Promise.resolve(Response.json({ groups: [] }))
+        return Promise.resolve(Response.json({ groups }))
       }
       return Promise.resolve(Response.json({ locale: 'en-US', week_start: null, palette: null }))
     }),
@@ -145,10 +147,32 @@ describe('the Spending report', () => {
     expect(asked).toEqual([])
   })
 
+  it('leaves a custom day as it is while its year is half typed', async () => {
+    const { router, wrapper } = await open(
+      '/reports/spending?period=custom&from=2026-12-01&to=2027-01-31',
+    )
+    const from = wrapper.get<HTMLInputElement>('input[type="date"]')
+    await from.setValue('0002-03-15')
+    await flushPromises()
+    expect(router.currentRoute.value.query.from).toBe('2026-12-01')
+    expect(from.element.value).toBe('0002-03-15')
+    await from.setValue('2025-03-15')
+    await flushPromises()
+    expect(router.currentRoute.value.query.from).toBe('2025-03-15')
+  })
+
+  it('keeps an open group’s name when the period has nothing in it', async () => {
+    groups = [{ id: 5, name: 'Pets', categories: [] }]
+    const { wrapper } = await open('/reports/spending?group=5')
+    expect(total(wrapper)).toContain('Pets')
+    expect(total(wrapper)).not.toContain('Total spent')
+  })
+
   it('says when there’s nothing, in the period or in the group', async () => {
     const gone = await open('/reports/spending?group=5')
     expect(gone.wrapper.text()).toContain('No spending in this group.')
     expect(total(gone.wrapper)).toContain('$0.00')
+    expect(total(gone.wrapper)).toContain('This group')
     answer = { groups: [], uncategorized_minor: null, total_minor: 0 }
     const empty = await open('/reports/spending')
     expect(empty.wrapper.text()).toContain('No spending in this period.')

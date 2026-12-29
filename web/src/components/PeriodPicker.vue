@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The period picker every report uses (docs/spec/m4-budgets-reports.md#reports): a named period,
 // or a custom first and last day. The report keeps the choice in its address.
-import { type DayRange, type PeriodChoice, PERIODS, type PeriodId } from '@/lib/period'
+import { type DayRange, isDay, type PeriodChoice, PERIODS, type PeriodId } from '@/lib/period'
 
 const props = defineProps<{
   choice: PeriodChoice
@@ -16,9 +16,10 @@ function pick(event: Event) {
 }
 
 function set(end: 'from' | 'to', event: Event) {
-  // A date input is empty while a day is half typed: the last whole one stays.
+  // A date input is empty while a day is half typed, and names years like 0002 while the year
+  // is: the last whole day stays, and the field is left as typed.
   const day = (event.target as HTMLInputElement).value
-  if (day) emit('change', { ...props.choice, [end]: day })
+  if (isDay(day)) emit('change', { ...props.choice, [end]: day })
 }
 </script>
 
@@ -39,6 +40,7 @@ function set(end: 'from' | 'to', event: Event) {
         From
         <input
           type="date"
+          max="9999-12-31"
           class="min-h-11 rounded-md border px-2 text-base text-foreground"
           :value="choice.from"
           @change="set('from', $event)"
@@ -48,6 +50,7 @@ function set(end: 'from' | 'to', event: Event) {
         To
         <input
           type="date"
+          max="9999-12-31"
           class="min-h-11 rounded-md border px-2 text-base text-foreground"
           :value="choice.to"
           @change="set('to', $event)"

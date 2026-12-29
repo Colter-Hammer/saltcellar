@@ -8,7 +8,7 @@ use super::budgets::call;
 use super::{App, set_up};
 
 /// Spending groups `Everyday` with `Gas` (1) and `Food` (2), `Fun` with `Games` (3), and `Quiet`
-/// with `Idle` (4); `Pay` (income) with `Salary` (5). Account 1 is budgeted, 2 is tracking.
+/// with `Idle` (4); `Pay` (income) with `Salary` (5). Accounts 1 and 3 are budgeted, 2 is tracking.
 async fn stocked() -> App {
     let app = set_up().await;
     sqlx::raw_sql(
@@ -19,7 +19,8 @@ async fn stocked() -> App {
            (1, 1, 'Gas', 0), (2, 1, 'Food', 1), (3, 2, 'Games', 0), (4, 3, 'Idle', 0),
            (5, 4, 'Salary', 0);
          INSERT INTO accounts (id, name, type, role) VALUES
-           (1, 'Checking', 'checking', 'budgeted'), (2, 'Rainy day', 'savings', 'tracking');",
+           (1, 'Checking', 'checking', 'budgeted'), (2, 'Rainy day', 'savings', 'tracking'),
+           (3, 'Card', 'credit_card', 'budgeted');",
     )
     .execute(&app.pool)
     .await
@@ -125,6 +126,19 @@ async fn split_lines_count_in_their_own_categories_and_excluded_rows_nowhere() {
         .execute(&app.pool)
         .await
         .unwrap();
+
+    // Neither leg of a transfer between budgeted accounts counts.
+    let out = row(&app, 1, "2026-10-05", None, -900).await;
+    let into = row(&app, 3, "2026-10-05", None, 900).await;
+    sqlx::query(
+        "INSERT INTO transfers (from_txn_id, to_txn_id, from_account_id, to_account_id, matched_by)
+         VALUES (?, ?, 1, 3, 'manual')",
+    )
+    .bind(out)
+    .bind(into)
+    .execute(&app.pool)
+    .await
+    .unwrap();
 
     let body = report(&app, "2026-10-01", "2026-10-31").await;
     assert_eq!(body["total_minor"], 100);
