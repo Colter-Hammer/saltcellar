@@ -166,6 +166,11 @@ describe('the note on what counts in budgets', () => {
     expect(countedNote({ counted: 'true', category: '7' }, groups)).toContain('in Groceries')
   })
 
+  it('speaks of split lines only while a category or group is picked', () => {
+    expect(countedNote({ counted: 'true' }, groups)).not.toContain('split')
+    expect(countedNote({ counted: 'true', group: '1' }, [])).toContain('in that category or group')
+  })
+
   it('says nothing of splits for uncategorized rows, which have none', () => {
     expect(countedNote({ counted: 'true', category: 'uncategorized' }, groups)).not.toContain(
       'split',

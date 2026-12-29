@@ -21,6 +21,7 @@ import {
   formatMonth,
   formatWindow,
   type MonthWindow,
+  periodText,
 } from '@/lib/budgets'
 import { budgetedGroups, leftOut, monthChoices, readMonth, spentLink } from '@/lib/budgetScreen'
 import { formatMoney, useFormatting } from '@/lib/format'
@@ -40,7 +41,9 @@ const current = computed(() => {
 const month = computed(() => readMonth(route.query.month) ?? current.value)
 const actuals = useBudgetActuals(month)
 const data = computed(() => actuals.data.value)
-const loadFailure = computed(() => (actuals.error.value ?? household.error.value)?.message)
+const loadFailure = computed(
+  () => (actuals.error.value ?? budgets.error.value ?? household.error.value)?.message,
+)
 
 function show(chosen: string) {
   const query = chosen === current.value ? {} : { month: chosen }
@@ -69,10 +72,15 @@ const anyBudget = computed(
 )
 
 /** `Every 3 months · Jan – Mar 2027`, for a budget over several months. */
-function windowLabel(budget: { period_months: number; progress: { window: MonthWindow } }) {
-  if (budget.period_months === 1) return ''
-  const window = formatWindow(budget.progress.window, locale.value)
-  return `Every ${String(budget.period_months)} months · ${window}`
+function windowLabel(of: {
+  budget_id: number
+  period_months: number
+  progress: { window: MonthWindow }
+}) {
+  if (of.period_months === 1) return ''
+  const budget = budgets.data.value?.budgets.find((b) => b.id === of.budget_id)
+  const window = formatWindow(of.progress.window, locale.value)
+  return budget ? `${periodText(budget)} · ${window}` : window
 }
 
 const groups = computed(() => {
@@ -159,7 +167,7 @@ const tag = 'rounded border px-1 text-xs whitespace-nowrap text-muted-foreground
         <ChevronRight class="size-4" aria-hidden="true" />
       </button>
       <button
-        v-if="groups.length > 0"
+        v-if="groups.length > 0 && budgets.data.value"
         type="button"
         class="ml-auto min-h-11 rounded-md border px-3 text-sm"
         @click="open({ kind: 'new' })"
@@ -171,9 +179,11 @@ const tag = 'rounded border px-1 text-xs whitespace-nowrap text-muted-foreground
     <p v-if="loadFailure" role="alert" class="text-sm text-destructive">{{ loadFailure }}</p>
     <!-- Always here, so a screen reader hears what arrives in it. -->
     <p role="status" class="text-sm" :class="{ 'sr-only': !said }">{{ said }}</p>
-    <p v-if="!data && !loadFailure" class="text-muted-foreground">Loading…</p>
+    <p v-if="!(data && budgets.data.value) && !loadFailure" class="text-muted-foreground">
+      Loading…
+    </p>
 
-    <template v-if="data">
+    <template v-if="data && budgets.data.value">
       <section v-if="data.total" aria-label="Month total" class="rounded-xl border p-3">
         <h2 class="font-semibold">Total for {{ monthName }}</h2>
         <BudgetBar name="Month total" :progress="data.total" :tick="onCurrent" />

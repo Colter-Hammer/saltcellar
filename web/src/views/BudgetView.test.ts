@@ -80,6 +80,7 @@ const budget = (id: number, extra: Partial<Budget> = {}): Budget => ({
 let budgets: Budget[]
 let answer: (month: string) => unknown
 let asked: string[]
+let failing: boolean
 
 enableAutoUnmount(afterEach)
 
@@ -88,6 +89,7 @@ beforeEach(() => {
   budgets = [budget(1), budget(2, { category_id: 7 })]
   answer = actuals
   asked = []
+  failing = false
   vi.stubGlobal(
     'fetch',
     vi.fn((request: Request) => {
@@ -104,6 +106,10 @@ beforeEach(() => {
               : pathname === '/api/v1/household'
                 ? { currency: 'USD', timezone: 'UTC' }
                 : { display_locale: 'en-US', week_start: null }
+      if (failing && pathname === '/api/v1/budgets') {
+        const error = { code: 'internal', message: 'Something went wrong.' }
+        return Promise.resolve(Response.json({ error }, { status: 500 }))
+      }
       return Promise.resolve(Response.json(body))
     }),
   )
@@ -211,6 +217,20 @@ describe('the Budget screen', () => {
     await first?.trigger('click')
     await flushPromises()
     expect(new DOMWrapper(document.body).find('[role="dialog"]').exists()).toBe(true)
+  })
+
+  it('says a one-time budget over several months is one', async () => {
+    budgets = [budget(1), budget(3, { category_id: 8, period_months: 3, repeats: false })]
+    const { view } = await show()
+    expect(view.text()).toContain('3 months, once · Feb')
+  })
+
+  it('claims nothing about budgets it couldn’t load', async () => {
+    failing = true
+    answer = (month) => ({ ...actuals(month), groups: [], total: null })
+    const { view } = await show()
+    expect(view.get('[role="alert"]').text()).not.toBe('')
+    expect(view.text()).not.toContain('No budgets yet.')
   })
 
   it('says a past month without budgets has none', async () => {

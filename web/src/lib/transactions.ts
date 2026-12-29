@@ -134,17 +134,19 @@ export function countedNote(
   if (filter.counted !== 'true') return null
   const categories = groups.flatMap((group) => group.categories)
   const named = (id: string) => categories.find((c) => String(c.id) === id)?.name
-  const within =
-    filter.group === undefined
-      ? named(filter.category ?? '')
-      : groups.find((g) => String(g.id) === filter.group)?.name
   const note = [
-    'Only what counts in budgets: not excluded rows, transfers or tracking accounts.',
+    'Only what counts in budgets. Excluded rows, transfers and tracking accounts are left out.',
     'Money in, such as a refund, counts against spending.',
   ]
-  if (filter.category !== 'uncategorized') {
+  // With neither picked, all of a split row's lines count; uncategorized rows aren't split.
+  const picked = filter.group ?? filter.category
+  if (picked !== undefined && filter.category !== 'uncategorized') {
+    const within =
+      filter.group === undefined
+        ? named(picked)
+        : groups.find((g) => String(g.id) === filter.group)?.name
     note.push(
-      `A split transaction shows its whole amount, but only its lines in ${within ?? 'what you filtered by'} count.`,
+      `A split transaction shows its whole amount, but only its lines in ${within ?? 'that category or group'} count.`,
     )
   }
   const left = (filter.except ?? '').split(',').flatMap((id) => named(id) ?? [])

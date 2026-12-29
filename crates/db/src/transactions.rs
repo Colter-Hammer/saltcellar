@@ -334,9 +334,10 @@ pub(crate) async fn rows(
                  SELECT transaction_id, category_id FROM transaction_splits) m
                JOIN categories gc ON gc.id = m.category_id
                WHERE gc.group_id = ?19 AND gc.id NOT IN (SELECT value FROM json_each(?20))))
-             AND (NOT ?21 OR t.id IN (
-               SELECT l.txn_id FROM v_category_lines l
-               WHERE (?8 IS NULL OR l.category_id = ?8)
+             AND (NOT ?21 OR EXISTS (
+               SELECT 1 FROM v_category_lines l
+               WHERE l.txn_id = t.id
+                 AND (?8 IS NULL OR l.category_id = ?8)
                  AND (NOT ?9 OR l.category_id IS NULL)
                  AND (?19 IS NULL OR l.category_id IN (SELECT id FROM categories
                    WHERE group_id = ?19 AND id NOT IN (SELECT value FROM json_each(?20))))))
@@ -1007,6 +1008,41 @@ mod tests {
                 "tag",
                 Filter {
                     tag_id: Some(2),
+                    ..Filter::default()
+                },
+            ),
+            (
+                "counted",
+                Filter {
+                    counted: true,
+                    ..Filter::default()
+                },
+            ),
+            (
+                "group",
+                Filter {
+                    group_id: Some(1),
+                    ..Filter::default()
+                },
+            ),
+            (
+                "a group's month of what counts",
+                Filter {
+                    group_id: Some(1),
+                    except: vec![2],
+                    counted: true,
+                    from: day("2023-06-01"),
+                    to: day("2023-06-30"),
+                    ..Filter::default()
+                },
+            ),
+            (
+                "uncategorized in a month of what counts",
+                Filter {
+                    category: Some(CategoryFilter::Uncategorized),
+                    counted: true,
+                    from: day("2023-06-01"),
+                    to: day("2023-06-30"),
                     ..Filter::default()
                 },
             ),
