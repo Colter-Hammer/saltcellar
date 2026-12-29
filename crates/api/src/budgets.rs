@@ -14,11 +14,12 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
 use crate::error::{Body, ErrorEnvelope, Id};
-use crate::{ApiError, AppState};
+use crate::{ApiError, AppState, budget_actuals};
 
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/budgets", get(list).post(create))
+        .route("/budgets/actuals", get(budget_actuals::show))
         .route("/budgets/{id}", put(change).delete(archive))
 }
 
