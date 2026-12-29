@@ -37,6 +37,12 @@ export function addMonths(month: string, count: number): string {
   return `${year}-${String((total % 12) + 1).padStart(2, '0')}`
 }
 
+/** The last day of `month`, `YYYY-MM-DD`. */
+export function lastDay(month: string): string {
+  const day = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0))
+  return `${month}-${String(day.getUTCDate())}`
+}
+
 /** How many months `to` is after `from`. */
 export function monthsBetween(from: string, to: string): number {
   return ordinal(to) - ordinal(from)

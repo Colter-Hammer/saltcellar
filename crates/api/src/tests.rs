@@ -1247,6 +1247,7 @@ mod retrain;
 mod review;
 mod rules;
 mod schedule;
+mod spending;
 mod sync;
 mod sync_flags;
 mod sync_health;

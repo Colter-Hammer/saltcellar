@@ -29,6 +29,7 @@ mod rules;
 mod schedule;
 mod session;
 mod setup;
+mod spending;
 mod sync;
 mod sync_flags;
 mod sync_health;
@@ -157,7 +158,8 @@ pub use simplefin::{ClaimPolicy, SecretKey};
         budgets::create,
         budgets::change,
         budgets::archive,
-        budget_actuals::show
+        budget_actuals::show,
+        spending::show
     ),
     components(schemas(error::ErrorEnvelope))
 )]
@@ -382,7 +384,7 @@ pub fn router(state: AppState) -> Router {
         .route("/tags", get(transactions::tags))
         .merge(payees::routes())
         .merge(rules::routes().merge(budgets::routes()))
-        .merge(rule_suggestions::routes())
+        .merge(rule_suggestions::routes().merge(spending::routes()))
         .merge(history_recheck::routes())
         .route("/categorizer-accuracy", get(accuracy::get))
         .route(

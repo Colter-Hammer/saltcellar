@@ -3441,6 +3441,67 @@
         }
       }
     },
+    "/api/v1/reports/spending": {
+      "get": {
+        "tags": [
+          "spending"
+        ],
+        "summary": "`GET /api/v1/reports/spending`: what was spent over a range of days, by group and category.",
+        "operationId": "getSpendingReport",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "The first day, `YYYY-MM-DD`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "The last day, `YYYY-MM-DD`, not before `from`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The range's spending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpendingReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_filter`: `from` or `to` isn't a date, or they're the wrong way round.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`login_required`: no live session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/review": {
       "get": {
         "tags": [
@@ -7397,6 +7458,27 @@
           }
         }
       },
+      "CategorySpending": {
+        "type": "object",
+        "required": [
+          "category_id",
+          "name",
+          "spent_minor"
+        ],
+        "properties": {
+          "category_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "spent_minor": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "ChangePalette": {
         "type": "object",
         "properties": {
@@ -8351,6 +8433,35 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "GroupSpending": {
+        "type": "object",
+        "required": [
+          "group_id",
+          "name",
+          "spent_minor",
+          "categories"
+        ],
+        "properties": {
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CategorySpending"
+            },
+            "description": "The categories with a line in the range, in the categories' order."
+          },
+          "group_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "spent_minor": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -9891,6 +10002,35 @@
           "setup_token": {
             "type": "string",
             "description": "The token from SimpleFIN Bridge: base64 of a claim URL, or the claim URL itself."
+          }
+        }
+      },
+      "SpendingReport": {
+        "type": "object",
+        "description": "Spending over a range of days. It's positive; refunds and money in can make it negative.\nThe groups' and `uncategorized_minor` add up to `total_minor`.",
+        "required": [
+          "groups",
+          "total_minor"
+        ],
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupSpending"
+            },
+            "description": "The spending groups with a line in the range, in the categories' order."
+          },
+          "total_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "uncategorized_minor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Null if no line in the range is without a category."
           }
         }
       },

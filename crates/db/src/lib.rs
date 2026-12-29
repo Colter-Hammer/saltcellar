@@ -28,6 +28,7 @@ mod review;
 mod review_undo;
 mod rule_suggestions;
 mod rules;
+mod spending;
 mod sync;
 mod sync_flags;
 mod sync_health;
@@ -119,6 +120,7 @@ pub use rule_suggestions::{
 pub use rules::{
     NewRule, RuleError, StoredRule, create_rule, delete_rule, rules, set_rule_enabled, update_rule,
 };
+pub use spending::{CategorySpending, GroupSpending, SpendingReport, spending};
 pub use sqlx::SqlitePool;
 pub use sync::{
     AccountResult, FeedLink, RunEnd, SyncRun, SyncTrigger, finish_sync_run, latest_sync_run,

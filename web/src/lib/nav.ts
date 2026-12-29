@@ -3,6 +3,7 @@ import {
   ArrowLeftRight,
   ArrowDownToLine,
   ChartLine,
+  ChartPie,
   FileUp,
   FolderTree,
   History,
@@ -33,7 +34,12 @@ export const tabs: readonly (NavItem & { tab: Tab })[] = [
   { tab: 'more', to: '/more', label: 'More', icon: Menu },
 ]
 
-/** What More lists on phones; the desktop sidebar shows them directly. */
+/** The reports, under their own heading in the sidebar and in More. */
+export const reportItems: readonly NavItem[] = [
+  { to: '/reports/spending', label: 'Spending', icon: ChartPie },
+]
+
+/** What More lists on phones below the reports; the desktop sidebar shows them directly. */
 export function moreItems(undecided: boolean): readonly NavItem[] {
   return [
     { to: '/transfers', label: 'Transfers', icon: ArrowLeftRight },
@@ -48,6 +54,11 @@ export function moreItems(undecided: boolean): readonly NavItem[] {
   ]
 }
 
-export function sidebarItems(undecided: boolean): readonly NavItem[] {
-  return [...tabs.filter(({ tab }) => tab !== 'more'), ...moreItems(undecided)]
+/** The sidebar's sections, in order; the reports' has a heading. */
+export function sidebarSections(undecided: boolean) {
+  return [
+    { heading: undefined, items: tabs.filter(({ tab }) => tab !== 'more') },
+    { heading: 'Reports', items: reportItems },
+    { heading: undefined, items: moreItems(undecided) },
+  ]
 }

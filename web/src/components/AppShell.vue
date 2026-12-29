@@ -10,7 +10,7 @@ import LogOutButton from '@/components/LogOutButton.vue'
 import PausedBanner from '@/components/PausedBanner.vue'
 import ServerBanner from '@/components/ServerBanner.vue'
 import SyncStatus from '@/components/SyncStatus.vue'
-import { sidebarItems, tabs } from '@/lib/nav'
+import { sidebarSections, tabs } from '@/lib/nav'
 import { cn } from '@/lib/utils'
 import { useAppearance } from '@/theme/appearance'
 
@@ -20,7 +20,7 @@ const undecided = useUndecided()
 const waiting = useReviewCount()
 // The login's palette and mode, once its profile loads.
 useAppearance()
-const sidebar = computed(() => sidebarItems((undecided.data.value?.length ?? 0) > 0))
+const sidebar = computed(() => sidebarSections((undecided.data.value?.length ?? 0) > 0))
 </script>
 
 <template>
@@ -30,33 +30,52 @@ const sidebar = computed(() => sidebarItems((undecided.data.value?.length ?? 0) 
       class="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col gap-1 border-r bg-muted/40 p-3 lg:flex"
     >
       <AppLogo class="px-2 py-3 text-lg" />
-      <RouterLink
-        v-for="item in sidebar"
-        :key="item.to"
-        v-slot="{ href, navigate, isActive }"
-        :to="item.to"
-        custom
-      >
-        <a
-          :href="href"
-          :aria-current="isActive ? 'page' : undefined"
-          :class="
-            cn(
-              'flex items-center gap-2 rounded-md px-2 py-1.5  hover:bg-accent',
-              isActive && 'bg-accent font-medium',
-            )
-          "
-          @click="navigate"
+      <!-- Scrolls when a short window can't hold every screen. -->
+      <div class="flex min-h-0 flex-col gap-1 overflow-y-auto">
+        <div
+          v-for="(section, index) in sidebar"
+          :key="index"
+          :role="section.heading ? 'group' : undefined"
+          :aria-label="section.heading"
+          class="flex flex-col gap-1"
+          :class="index > 0 && 'border-t pt-1'"
         >
-          <component :is="item.icon" class="size-4" aria-hidden="true" />
-          {{ item.label }}
-          <CountBadge
-            v-if="item.to === '/review'"
-            :count="waiting.data.value ?? 0"
-            class="ml-auto"
-          />
-        </a>
-      </RouterLink>
+          <p
+            v-if="section.heading"
+            aria-hidden="true"
+            class="px-2 pt-1 text-xs font-medium text-muted-foreground"
+          >
+            {{ section.heading }}
+          </p>
+          <RouterLink
+            v-for="item in section.items"
+            :key="item.to"
+            v-slot="{ href, navigate, isActive }"
+            :to="item.to"
+            custom
+          >
+            <a
+              :href="href"
+              :aria-current="isActive ? 'page' : undefined"
+              :class="
+                cn(
+                  'flex shrink-0 items-center gap-2 rounded-md px-2 py-1.5  hover:bg-accent',
+                  isActive && 'bg-accent font-medium',
+                )
+              "
+              @click="navigate"
+            >
+              <component :is="item.icon" class="size-4" aria-hidden="true" />
+              {{ item.label }}
+              <CountBadge
+                v-if="item.to === '/review'"
+                :count="waiting.data.value ?? 0"
+                class="ml-auto"
+              />
+            </a>
+          </RouterLink>
+        </div>
+      </div>
       <!-- The sync status sits above Log out, which sits at the foot: the sidebar has no More *(agent)*. -->
       <SyncStatus variant="button" class="mt-auto hover:bg-accent" />
       <LogOutButton class="rounded-md px-2 py-1.5 hover:bg-accent" />
