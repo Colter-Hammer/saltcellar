@@ -1000,6 +1000,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reports/spending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /api/v1/reports/spending`: what was spent over a range of days, by group and category. */
+        get: operations["getSpendingReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/review": {
         parameters: {
             query?: never;
@@ -2301,6 +2318,13 @@ export interface components {
              */
             groups: components["schemas"]["CategoryGroupPlace"][];
         };
+        CategorySpending: {
+            /** Format: int64 */
+            category_id: number;
+            name: string;
+            /** Format: int64 */
+            spent_minor: number;
+        };
         ChangePalette: {
             /** @description 1–32 of `a`–`z`, `0`–`9` and `-`, like `sage`; null = the default. */
             palette?: string | null;
@@ -2640,6 +2664,15 @@ export interface components {
              */
             month_spent_minor: number;
             name: string;
+        };
+        GroupSpending: {
+            /** @description The categories with a line in the range, in the categories' order. */
+            categories: components["schemas"]["CategorySpending"][];
+            /** Format: int64 */
+            group_id: number;
+            name: string;
+            /** Format: int64 */
+            spent_minor: number;
         };
         Health: {
             /**
@@ -3211,6 +3244,21 @@ export interface components {
         SetupToken: {
             /** @description The token from SimpleFIN Bridge: base64 of a claim URL, or the claim URL itself. */
             setup_token: string;
+        };
+        /**
+         * @description Spending over a range of days. It's positive; refunds and money in can make it negative.
+         *     The groups' and `uncategorized_minor` add up to `total_minor`.
+         */
+        SpendingReport: {
+            /** @description The spending groups with a line in the range, in the categories' order. */
+            groups: components["schemas"]["GroupSpending"][];
+            /** Format: int64 */
+            total_minor: number;
+            /**
+             * Format: int64
+             * @description Null if no line in the range is without a category.
+             */
+            uncategorized_minor?: number | null;
         };
         /** @description A split transaction's new lines. */
         SplitEntry: {
@@ -6450,6 +6498,49 @@ export interface operations {
             };
             /** @description `too_many_attempts`: too many wrong passwords for this login; wait. */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getSpendingReport: {
+        parameters: {
+            query: {
+                /** @description The first day, `YYYY-MM-DD`. */
+                from: string;
+                /** @description The last day, `YYYY-MM-DD`, not before `from`. */
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The range's spending. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpendingReport"];
+                };
+            };
+            /** @description `invalid_filter`: `from` or `to` isn't a date, or they're the wrong way round. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `login_required`: no live session. */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

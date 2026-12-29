@@ -715,6 +715,7 @@ describe('the app shell', () => {
       'Review',
       'Budget',
       'Accounts',
+      'Spending',
       'Transfers',
       'Categories',
       'Import from Actual',
@@ -744,6 +745,7 @@ describe('the app shell', () => {
         .findAll('a')
         .map((a) => a.text()),
     ).toEqual([
+      'Spending',
       'Transfers',
       'Categories',
       'Import from Actual',
@@ -2975,6 +2977,7 @@ describe('From Actual, undecided', () => {
   it('is listed under More and in the sidebar while rows wait, and not after', async () => {
     const { wrapper } = await open('/more')
     expect(labels(wrapper)).toEqual([
+      'Spending',
       'Transfers',
       'Categories',
       'Import from Actual',
@@ -2988,6 +2991,7 @@ describe('From Actual, undecided', () => {
     server.undecided = []
     const empty = await open('/more')
     expect(labels(empty.wrapper)).toEqual([
+      'Spending',
       'Transfers',
       'Categories',
       'Import from Actual',

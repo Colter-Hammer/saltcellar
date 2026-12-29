@@ -23,6 +23,7 @@ import RulesPayeesView from '@/views/RulesPayeesView.vue'
 import ReviewView from '@/views/ReviewView.vue'
 import SettingsView from '@/views/SettingsView.vue'
 import SetupView from '@/views/SetupView.vue'
+import SpendingView from '@/views/SpendingView.vue'
 import TransactionsView from '@/views/TransactionsView.vue'
 import TransfersView from '@/views/TransfersView.vue'
 import UndecidedView from '@/views/UndecidedView.vue'
@@ -56,6 +57,11 @@ export function createAppRouter(history: RouterHistory): Router {
         path: '/accounts/:id(\\d+)',
         component: AccountView,
         meta: { title: 'Account', tab: 'accounts' },
+      },
+      {
+        path: '/reports/spending',
+        component: SpendingView,
+        meta: { title: 'Spending', tab: 'more' },
       },
       { path: '/more', component: MoreView, meta: { title: 'More', tab: 'more' } },
       { path: '/transfers', component: TransfersView, meta: { title: 'Transfers', tab: 'more' } },

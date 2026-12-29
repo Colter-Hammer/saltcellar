@@ -2,7 +2,7 @@
 // words a bar says and where a spent amount goes. The figures, and the status and color they're
 // judged by, are the server's. Months are `YYYY-MM`. Nothing here talks to the server.
 import type { BudgetProgress, GroupActual } from '@/api/budgets'
-import { addMonths, type MonthWindow } from '@/lib/budgets'
+import { addMonths, lastDay, type MonthWindow } from '@/lib/budgets'
 import { type Formatting, formatMoney } from '@/lib/format'
 import type { TransactionFilter } from '@/lib/transactions'
 
@@ -30,17 +30,16 @@ export function leftOut(group: GroupActual): number[] {
   return group.categories.filter((c) => c.budget.period_months > 1).map((c) => c.category_id)
 }
 
-/** The last day of `month`, `YYYY-MM-DD`. */
-function lastDay(month: string): string {
-  const day = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0))
-  return `${month}-${String(day.getUTCDate())}`
-}
-
 /** What a spent amount is of. */
 export type Spending = { category: number | 'uncategorized' } | { group: number; except: number[] }
 
 /** Transactions narrowed to the rows that add up to what `spending` shows for `window`. */
 export function spentLink(spending: Spending, window: MonthWindow) {
+  return spentBetween(spending, { from: `${window.first}-01`, to: lastDay(window.last) })
+}
+
+/** As [`spentLink`], between two days, both included. */
+export function spentBetween(spending: Spending, dates: { from: string; to: string }) {
   const of: TransactionFilter =
     'category' in spending
       ? { category: String(spending.category) }
@@ -50,8 +49,8 @@ export function spentLink(spending: Spending, window: MonthWindow) {
         }
   const query: TransactionFilter = {
     ...of,
-    from: `${window.first}-01`,
-    to: lastDay(window.last),
+    from: dates.from,
+    to: dates.to,
     counted: 'true',
   }
   return { path: '/transactions', query }

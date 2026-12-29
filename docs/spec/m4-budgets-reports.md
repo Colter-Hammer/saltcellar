@@ -68,7 +68,12 @@ The landing screen from this milestone on. **Glance cards**, each linking to its
 
 Under Reports in the desktop sidebar; on phone under More. Each has a period picker (this month, last month, last 3/6/12 months, this year, custom) *(agent)*.
 
+The period is in the address, the report's default left out. A named period is whole months: **Last N months** is the current month and the N − 1 before it, and **This year** runs from January to the end of the current month. **Custom** starts from the days shown before it was picked. Spending opens on **This month** *(agent)*.
+
 - **Spending:** a donut plus a ranked list by group; tap a group → its categories → their transactions. Uncategorized shows as its own slice.
+  - The ranked list counts expense-group and uncategorized lines, so its rows add up to the total shown. A group's share is of what the rows that spent something add up to; a row with more money in than out shows **Net money in** instead of a share, and the others stay whole. A group's categories take shares of the group the same way *(agent)*.
+  - Groups and categories with no line in the period aren't listed; hidden ones with lines are *(agent)*.
+  - The open group is in the address with the period. A category, and Uncategorized, open Transactions for the period with **Counts in budgets** on *(agent)*.
 - **Budget vs. actual:** the Budget screen with its month picker (above).
 - **Trends:** pick groups; 12-month lines with each group's average as a dashed line; a table of each month against the average.
 - **Cash flow:** monthly bars for **Income**, **Spending** and **Saved**, with a **Left over** line, and a monthly breakdown table.
