@@ -6,6 +6,7 @@ mod auth;
 mod balances;
 mod budget_actuals;
 mod budgets;
+mod cash_flow;
 mod categories;
 mod categorize;
 mod classifier;
@@ -64,6 +65,7 @@ pub use budgets::{
     AppliesTo, Budget, BudgetError, BudgetSubject, CapWarning, NewBudget, archive_budget, budgets,
     budgets_in, cap_warnings, change_budget_target, create_budget, first_cap_warning,
 };
+pub use cash_flow::{CashFlowMonth, CashFlowReport, IncomeCategory, cash_flow};
 pub use categories::{
     Category, CategoryError, Group, add_category, add_group, category_groups, delete_category,
     delete_group, set_order, update_category, update_group, use_starter_categories,

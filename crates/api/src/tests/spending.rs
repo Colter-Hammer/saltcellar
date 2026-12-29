@@ -9,7 +9,7 @@ use super::{App, set_up};
 
 /// Spending groups `Everyday` with `Gas` (1) and `Food` (2), `Fun` with `Games` (3), and `Quiet`
 /// with `Idle` (4); `Pay` (income) with `Salary` (5). Accounts 1 and 3 are budgeted, 2 is tracking.
-async fn stocked() -> App {
+pub(super) async fn stocked() -> App {
     let app = set_up().await;
     sqlx::raw_sql(
         "INSERT INTO category_groups (id, name, kind, sort_order) VALUES
@@ -28,7 +28,13 @@ async fn stocked() -> App {
     app
 }
 
-async fn row(app: &App, account: i64, date: &str, category: Option<i64>, amount: i64) -> i64 {
+pub(super) async fn row(
+    app: &App,
+    account: i64,
+    date: &str,
+    category: Option<i64>,
+    amount: i64,
+) -> i64 {
     sqlx::query_scalar(
         "INSERT INTO transactions (account_id, date, amount_minor, category_id, raw_description,
                                    source, dedupe_key)
@@ -43,7 +49,7 @@ async fn row(app: &App, account: i64, date: &str, category: Option<i64>, amount:
     .unwrap()
 }
 
-async fn report(app: &App, from: &str, to: &str) -> Value {
+pub(super) async fn report(app: &App, from: &str, to: &str) -> Value {
     let uri = format!("/api/v1/reports/spending?from={from}&to={to}");
     let (status, body) = call(app, "GET", &uri, &Value::Null).await;
     assert_eq!(status, StatusCode::OK, "{body}");

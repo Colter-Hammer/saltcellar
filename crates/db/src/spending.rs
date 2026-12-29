@@ -4,7 +4,8 @@
 use std::collections::BTreeMap;
 
 use domain::categories::GroupKind;
-use domain::{Date, Money};
+use domain::{Date, Money, YearMonth};
+use sqlx::SqliteConnection;
 
 use crate::categories::Group;
 use crate::{Error, SqlitePool};
@@ -37,6 +38,32 @@ pub struct CategorySpending {
     pub spent: Money,
 }
 
+/// Expense and income lines by category and month, over `from` to `to`, both included. Amounts
+/// are positive for spending and negative for money in, as for [`SpendingReport`].
+pub(crate) async fn monthly_lines(
+    conn: &mut SqliteConnection,
+    from: Date,
+    to: Date,
+) -> Result<BTreeMap<(Option<i64>, YearMonth), Money>, Error> {
+    let (first, last) = (from.to_string(), to.to_string());
+    let rows = sqlx::query!(
+        r#"SELECT category_id AS "category_id?: i64", substr(date, 1, 7) AS "month!: String",
+                  -SUM(amount_minor) AS "spent!: i64"
+           FROM v_category_lines WHERE date BETWEEN ? AND ?
+           GROUP BY 1, 2"#,
+        first,
+        last
+    )
+    .fetch_all(conn)
+    .await?;
+    rows.into_iter()
+        .map(|row| {
+            let month = crate::budgets::month(&row.month)?;
+            Ok(((row.category_id, month), Money::from_minor(row.spent)))
+        })
+        .collect()
+}
+
 /// What was spent from `from` to `to`, both included.
 ///
 /// # Errors
@@ -45,19 +72,15 @@ pub async fn spending(pool: &SqlitePool, from: Date, to: Date) -> Result<Spendin
     // One transaction, so a line's category is among the groups read.
     let mut tx = pool.begin().await?;
     let groups = crate::categories::load_groups(&mut tx).await?;
-    let (first, last) = (from.to_string(), to.to_string());
-    let lines = sqlx::query!(
-        r#"SELECT category_id AS "category_id?: i64", -SUM(amount_minor) AS "spent!: i64"
-           FROM v_category_lines WHERE date BETWEEN ? AND ?
-           GROUP BY category_id"#,
-        first,
-        last
-    )
-    .fetch_all(&mut *tx)
-    .await?
-    .into_iter()
-    .map(|row| (row.category_id, Money::from_minor(row.spent)))
-    .collect();
+    let monthly = monthly_lines(&mut tx, from, to).await?;
+    let mut lines: BTreeMap<Option<i64>, Money> = BTreeMap::new();
+    for ((category, _), spent) in monthly {
+        let entry = lines.entry(category).or_insert(Money::ZERO);
+        *entry = entry.checked_add(spent).ok_or_else(|| Error::Unreadable {
+            what: "amounts too large to add up",
+            value: format!("{from} to {to}"),
+        })?;
+    }
     tally(&groups, &lines).ok_or_else(|| Error::Unreadable {
         what: "amounts too large to add up",
         value: format!("{from} to {to}"),
@@ -65,7 +88,10 @@ pub async fn spending(pool: &SqlitePool, from: Date, to: Date) -> Result<Spendin
 }
 
 /// `None` if the amounts overflow.
-fn tally(groups: &[Group], lines: &BTreeMap<Option<i64>, Money>) -> Option<SpendingReport> {
+pub(crate) fn tally(
+    groups: &[Group],
+    lines: &BTreeMap<Option<i64>, Money>,
+) -> Option<SpendingReport> {
     let uncategorized = lines.get(&None).copied();
     let mut total = uncategorized.unwrap_or(Money::ZERO);
     let mut shown = Vec::new();

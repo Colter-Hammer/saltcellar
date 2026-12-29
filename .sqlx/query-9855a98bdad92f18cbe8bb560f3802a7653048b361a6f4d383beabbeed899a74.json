@@ -1,0 +1,28 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT substr(date, 1, 7) AS \"month!: String\", saved_minor AS \"saved!: i64\"\n           FROM v_saved_lines WHERE date BETWEEN ? AND ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "month!: String",
+        "ordinal": 0,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "saved!: i64",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      null,
+      true
+    ]
+  },
+  "hash": "9855a98bdad92f18cbe8bb560f3802a7653048b361a6f4d383beabbeed899a74"
+}
