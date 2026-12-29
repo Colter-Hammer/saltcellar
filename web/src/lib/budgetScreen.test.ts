@@ -3,6 +3,7 @@ import type { BudgetProgress, GroupActual } from '@/api/budgets'
 import {
   barStatus,
   budgetedGroups,
+  byRisk,
   filled,
   leftOut,
   monthChoices,
@@ -110,5 +111,44 @@ describe('the groups listed', () => {
 
   it('leave out of their month the categories budgeted over several', () => {
     expect(leftOut(group({ categories: [category(7, 1), category(8, 3)] }))).toEqual([8])
+  })
+})
+
+describe('sorted by risk', () => {
+  const row = (name: string, status: string, spent: number, target: number, passed = 0.5) => ({
+    name,
+    progress: {
+      window: { first: '2027-03', last: '2027-03' },
+      spent_minor: spent,
+      target_minor: target,
+      elapsed_share: passed,
+      status: status as 'over' | 'ahead_of_pace' | 'on_track',
+      color: 'accent' as const,
+    },
+  })
+  const named = (rows: ReturnType<typeof row>[]) =>
+    byRisk(rows).map((s) => [s.label, ...s.rows.map((r) => r.name)])
+
+  it('puts the furthest over or ahead first in each section', () => {
+    expect(
+      named([
+        row('behind', 'on_track', 10, 100),
+        row('a little over', 'over', 110, 100),
+        row('ahead', 'ahead_of_pace', 70, 100),
+        row('near', 'on_track', 55, 100),
+        row('far over', 'over', 900, 500),
+        row('further ahead', 'ahead_of_pace', 60, 100, 0.1),
+        row('zero target', 'on_track', 0, 0),
+      ]),
+    ).toEqual([
+      ['Over', 'far over', 'a little over'],
+      ['Ahead of pace', 'further ahead', 'ahead'],
+      ['On track', 'near', 'behind', 'zero target'],
+    ])
+  })
+
+  it('leaves out empty sections', () => {
+    expect(named([row('one', 'on_track', 1, 100)])).toEqual([['On track', 'one']])
+    expect(named([])).toEqual([])
   })
 })

@@ -21,8 +21,8 @@ interface Progress {
 interface Actuals {
   groups: {
     name: string
-    budget: { progress: Progress } | null
-    categories: { name: string; budget: { progress: Progress } }[]
+    budget: { progress: Progress & { status: string } } | null
+    categories: { name: string; budget: { progress: Progress & { status: string } } }[]
   }[]
   total: Progress | null
 }
@@ -55,6 +55,28 @@ async function barsMatch(page: Page, month: string) {
       ),
     )
   }
+}
+
+/** Sorted by risk, every bar of `month` is in the strip of group bars or its status's section. */
+async function sectionsMatch(page: Page, month: string) {
+  const { groups } = await get<Actuals>(page, `budgets/actuals?month=${month}`)
+  const main = page.getByRole('main')
+  const inRegion = (region: string, name: string) =>
+    main
+      .getByRole('region', { name: region, exact: true })
+      .getByRole('meter', { name: `${name} budget`, exact: true })
+  const labels: Record<string, string> = {
+    over: 'Over',
+    ahead_of_pace: 'Ahead of pace',
+    on_track: 'On track',
+  }
+  for (const group of groups) {
+    if (group.budget) await expect(inRegion('Group budgets', group.name)).toBeVisible()
+    for (const { name, budget } of group.categories) {
+      await expect(inRegion(labels[budget.progress.status] ?? '', name)).toBeVisible()
+    }
+  }
+  await barsMatch(page, month)
 }
 
 const spent = (page: Page, name: string) =>
@@ -156,6 +178,22 @@ test('the bars, the month picker, the form and the way to Transactions', async (
     await expect(screen.getByLabel('Month', { exact: true })).toHaveValue(last)
     await screen.getByLabel('Month', { exact: true }).selectOption(month)
     await expect(screen).toHaveURL(/\/budget$/)
+
+    // Sorted by risk: chosen once, it lasts through a reload and the month picker.
+    const view = (label: string) => screen.getByRole('button', { name: label, exact: true })
+    await expect(view('Nested bars')).toHaveAttribute('aria-pressed', 'true')
+    await view('Sorted by risk').click()
+    await sectionsMatch(screen, month)
+    await screen.reload()
+    await expect(view('Sorted by risk')).toHaveAttribute('aria-pressed', 'true')
+    await screen.getByRole('button', { name: 'Previous month' }).click()
+    await expect(screen).toHaveURL(new RegExp(`/budget\\?month=${last}$`))
+    await sectionsMatch(screen, last)
+    await screen.getByLabel('Month', { exact: true }).selectOption(month)
+    await sectionsMatch(screen, month)
+    if (nav === 'Tabs') expect(await smallTargets(screen)).toEqual([])
+    await view('Nested bars').click()
+    await expect(screen.getByRole('list', { name: 'Budget groups' })).toBeVisible()
 
     // A row opens its edit form, from anywhere on it: the bar lies under the name's target.
     await screen.getByRole('meter', { name: `${first.name} budget` }).click({ force: true })
