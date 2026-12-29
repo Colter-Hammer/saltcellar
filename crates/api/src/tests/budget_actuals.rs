@@ -291,6 +291,10 @@ async fn a_multi_month_cap_takes_in_its_multi_month_categories() {
     row(&app, "2026-08-15", Some(6), -100).await;
     row(&app, "2026-10-15", Some(6), -20).await;
     row(&app, "2026-10-15", Some(7), -3).await;
+    // Another budget's longer window brings in nothing from outside the cap's.
+    add(&app, &budget("category_id", 5, 60, 12, "2026-01")).await;
+    row(&app, "2026-06-30", Some(6), -4000).await;
+    row(&app, "2026-10-15", Some(5), -500).await;
     let body = actuals(&app, "2026-10").await;
     let trips = &body["groups"][2];
     assert_eq!(
@@ -298,7 +302,9 @@ async fn a_multi_month_cap_takes_in_its_multi_month_categories() {
         json!([5000, 100 + 20 + 3])
     );
     assert_eq!(trips["month_spent_minor"], 3);
-    assert_eq!(body["multi_month_minor"], 23);
+    // Books has a yearly limit in a group without a cap: that's budgeted all the same.
+    assert_eq!(body["multi_month_minor"], 23 + 500);
+    assert_eq!(body["not_budgeted_minor"], 0);
     assert_eq!(body["total"], Value::Null);
 }
 
