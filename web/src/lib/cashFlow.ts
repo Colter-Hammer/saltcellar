@@ -6,6 +6,9 @@ import type { Formatting } from '@/lib/format'
 /** The minus sign amounts show, U+2212, never a hyphen. */
 const MINUS = '\u2212'
 
+/** Up to this many months, every axis label shows and only the first and January carry a year. */
+export const MONTH_LABEL_LIMIT = 6
+
 /** A minor-unit amount as a compact currency label, like `$1.2K` or `−¥123K`. */
 export function formatCompactMoney(
   minor: number,
@@ -28,15 +31,18 @@ export function formatCompactMoney(
 }
 
 /**
- * Short month names for a chart axis, with the year under the first month and each January.
+ * Short month names for a chart axis, with the year on a second line. Up to
+ * `MONTH_LABEL_LIMIT` months it is on the first month and each January; beyond that, every label
+ * carries its year so thinning never drops the only year.
  */
 export function axisMonthLabels(months: readonly string[], locale: string): string[] {
+  const everyYear = months.length > MONTH_LABEL_LIMIT
   return months.map((month, index) => {
     const instant = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1))
     const name = new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' }).format(
       instant,
     )
-    if (index !== 0 && !month.endsWith('-01')) return name
+    if (!everyYear && index !== 0 && !month.endsWith('-01')) return name
     const year = new Intl.DateTimeFormat(locale, { year: 'numeric', timeZone: 'UTC' }).format(
       instant,
     )

@@ -40,6 +40,9 @@ const monthName = (month: string) =>
     new Date(`${month}-01T00:00:00Z`),
   )
 
+const headingFor = (itemMonth: string, current: string) =>
+  itemMonth === current ? `${monthName(itemMonth)} so far` : monthName(itemMonth)
+
 test('cash flow from the nav, its rows against the API, parts and the period', async ({
   page,
   browser,
@@ -105,20 +108,18 @@ test('cash flow from the nav, its rows against the API, parts and the period', a
     })
   ).newPage()
 
+  const shown = async (count: number) => {
+    const current = (await get<{ month: string }>(page, 'budgets')).month
+    const report = await get<Report>(page, `reports/cash-flow?${reportRange(current, count)}`)
+    return { current, report }
+  }
+
   try {
     for (const [screen, isPhone] of [
       [page, false],
       [phone, true],
     ] as const) {
       if (!isPhone) await screen.setViewportSize({ width: 1024, height: 720 })
-      const current = (await get<{ month: string }>(page, 'budgets')).month
-      const report = await get<Report>(page, `reports/cash-flow?${reportRange(current, 6)}`)
-      const monthRow = report.months.find((item) => item.month === month)
-      if (monthRow === undefined) throw new Error(`no report month for ${month}`)
-      expect(monthRow.saved_minor).toBeLessThan(0)
-      const headingFor = (itemMonth: string) =>
-        itemMonth === current ? `${monthName(itemMonth)} so far` : monthName(itemMonth)
-
       await screen.goto('/transactions')
       if (isPhone) {
         await screen
@@ -137,7 +138,11 @@ test('cash flow from the nav, its rows against the API, parts and the period', a
       await expect(screen).toHaveURL(/\/reports\/cash-flow$/)
 
       const table = screen.getByRole('table', { name: 'Cash flow by month' })
-      const row = table.locator('tbody tr').filter({ hasText: headingFor(month) })
+      const initial = await shown(6)
+      const monthRow = initial.report.months.find((item) => item.month === month)
+      if (monthRow === undefined) throw new Error(`no report month for ${month}`)
+      expect(monthRow.saved_minor).toBeLessThan(0)
+      const row = table.locator('tbody tr').filter({ hasText: headingFor(month, initial.current) })
       await expect(row).toHaveCount(1)
       await expect(row.locator('td .tabular-nums')).toHaveText([
         money(monthRow.income_minor),
@@ -146,8 +151,12 @@ test('cash flow from the nav, its rows against the API, parts and the period', a
         money(monthRow.left_over_minor),
       ])
       await expect(row).toContainText('Taken out of savings')
+
+      const headingState = await shown(6)
       await expect(table.getByRole('rowheader')).toHaveText(
-        [...report.months].reverse().map((item) => headingFor(item.month)),
+        [...headingState.report.months]
+          .reverse()
+          .map((item) => headingFor(item.month, headingState.current)),
       )
 
       const widths = await screen.evaluate(() => ({
@@ -159,11 +168,16 @@ test('cash flow from the nav, its rows against the API, parts and the period', a
 
       await screen.getByLabel('Period').selectOption('last_3_months')
       await expect(screen).toHaveURL(/\/reports\/cash-flow\?period=last_3_months$/)
-      const recent = await get<Report>(page, `reports/cash-flow?${reportRange(current, 3)}`)
-      const recentHeadings = [...recent.months].reverse().map((item) => headingFor(item.month))
+      const recent = await shown(3)
+      const recentHeadings = [...recent.report.months]
+        .reverse()
+        .map((item) => headingFor(item.month, recent.current))
       await expect(table.getByRole('rowheader')).toHaveText(recentHeadings)
 
-      const toggle = row.getByRole('button')
+      const toggle = table
+        .locator('tbody tr')
+        .filter({ hasText: headingFor(month, recent.current) })
+        .getByRole('button')
       await expect(toggle).toHaveAttribute('aria-expanded', 'false')
       const controls = await toggle.getAttribute('aria-controls')
       if (controls === null) throw new Error('the month button has no aria-controls')

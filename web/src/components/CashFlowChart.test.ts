@@ -48,7 +48,11 @@ interface ChartOption {
     type: string
     data: string[]
     axisLine?: { onZero?: boolean }
-    axisLabel?: { interval?: number | string; showMaxLabel?: boolean }
+    axisLabel?: {
+      interval?: number | string
+      showMaxLabel?: boolean
+      hideOverlap?: boolean
+    }
   }
   yAxis: {
     show?: boolean
@@ -75,7 +79,11 @@ function tokenValue(token: string, dark: boolean, palette: string): string {
   }
   if (token === '--chart-out') return dark ? '0.90 0.40 0.30' : '0.70 0.20 0.10'
   if (token === '--foreground') return dark ? '0.90 0.92 0.95' : '0.06 0.09 0.13'
-  if (token === '--muted-foreground') return dark ? '0.62 0.65 0.70' : '0.33 0.37 0.43'
+  if (token === '--muted-foreground') {
+    return dark
+      ? `${(0.62 + shift).toFixed(2)} 0.65 0.70`
+      : `${(0.33 + shift).toFixed(2)} 0.37 0.43`
+  }
   if (token === '--border') return dark ? '0.20 0.22 0.25' : '0.85 0.87 0.91'
   return '0 0 0'
 }
@@ -284,10 +292,12 @@ describe('CashFlowChart', () => {
     expect(option(six.wrapper).xAxis.axisLabel).toMatchObject({
       interval: 0,
       showMaxLabel: true,
+      hideOverlap: true,
     })
     const seven = await mountChart({ months: [...sixMonths, month('2027-01')] })
     const longer = option(seven.wrapper).xAxis.axisLabel
     expect(longer?.showMaxLabel).toBe(true)
+    expect(longer?.hideOverlap).toBe(true)
     expect(longer).not.toHaveProperty('interval')
   })
 
@@ -370,17 +380,20 @@ describe('CashFlowChart', () => {
       'rgb(84, 94, 110)',
       'rgb(15, 23, 33)',
     ])
+    expect(option(wrapper).series[0]?.markLine?.lineStyle.color).toBe('rgb(84, 94, 110)')
     document.documentElement.dataset.palette = 'plum'
     await flushPromises()
     expect(seriesColors(wrapper)[0]).toBe('rgb(41, 128, 51)')
+    expect(option(wrapper).series[0]?.markLine?.lineStyle.color).toBe('rgb(99, 94, 110)')
     document.documentElement.classList.add('dark')
     await flushPromises()
     expect(seriesColors(wrapper)).toEqual([
       'rgb(92, 204, 102)',
       'rgb(230, 102, 77)',
-      'rgb(158, 166, 179)',
+      'rgb(173, 166, 179)',
       'rgb(230, 235, 242)',
     ])
+    expect(option(wrapper).series[0]?.markLine?.lineStyle.color).toBe('rgb(173, 166, 179)')
     expect(theme(wrapper).textStyle.color).toBe('rgb(230, 235, 242)')
     const calls = computedCalls
     unmount()

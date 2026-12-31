@@ -42,6 +42,27 @@ describe('the month axis labels', () => {
     expect(axisMonthLabels(['2026-12'], 'en-US')).toEqual(['Dec\n2026'])
     expect(axisMonthLabels([], 'en-US')).toEqual([])
   })
+
+  it('puts every month’s year beyond six months, across a new year', () => {
+    const six = ['2025-10', '2025-11', '2025-12', '2026-01', '2026-02', '2026-03']
+    expect(axisMonthLabels(six, 'en-US')).toEqual([
+      'Oct\n2025',
+      'Nov',
+      'Dec',
+      'Jan\n2026',
+      'Feb',
+      'Mar',
+    ])
+    expect(axisMonthLabels([...six, '2026-04'], 'en-US')).toEqual([
+      'Oct\n2025',
+      'Nov\n2025',
+      'Dec\n2025',
+      'Jan\n2026',
+      'Feb\n2026',
+      'Mar\n2026',
+      'Apr\n2026',
+    ])
+  })
 })
 
 describe('what a month and a report have to show', () => {

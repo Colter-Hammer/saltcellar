@@ -9,7 +9,7 @@ import { CanvasRenderer } from 'echarts/renderers'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import VChart from 'vue-echarts'
 import type { CashFlowMonth } from '@/api/reports'
-import { axisMonthLabels, formatCompactMoney } from '@/lib/cashFlow'
+import { axisMonthLabels, formatCompactMoney, MONTH_LABEL_LIMIT } from '@/lib/cashFlow'
 import { useFormatting } from '@/lib/format'
 import { useEchartsTheme } from '@/theme/echarts'
 
@@ -71,8 +71,9 @@ const option = computed(() => {
       data: labels.value,
       axisLine: { onZero: false },
       axisLabel: {
-        ...(props.months.length <= 6 ? { interval: 0 } : {}),
+        ...(props.months.length <= MONTH_LABEL_LIMIT ? { interval: 0 } : {}),
         showMaxLabel: true,
+        hideOverlap: true,
       },
     },
     yAxis: props.compact
