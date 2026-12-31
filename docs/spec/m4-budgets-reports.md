@@ -83,6 +83,13 @@ The period is in the address, the report's default left out; changing it adds no
 - **Budget vs. actual:** the Budget screen with its month picker (above).
 - **Trends:** pick groups; 12-month lines with each group's average as a dashed line; a table of each month against the average.
 - **Cash flow:** monthly bars for **Income**, **Spending** and **Saved**, with a **Left over** line, and a monthly breakdown table.
+  - The period picker opens on **Last 6 months** *(agent)*.
+  - The table is newest first, and a month opens to its parts: Income by category, Spending by group plus Uncategorized *(agent)*.
+  - Under a negative Saved it says `Taken out of savings`; under a negative Left over, `More out than in` *(agent)*.
+  - The household's current month reads `Dec 2026 so far`; other months only the month *(agent)*.
+  - The chart has no tooltip: the table has the numbers *(agent)*.
+  - Saved is the muted text color and Left over the text color *(agent)*.
+  - Chart month labels carry the year on a second line: on the first month and each January up to 6 months, and on every label beyond that *(agent)*.
 
 **Cash flow definitions** (budgeted accounts only):
 

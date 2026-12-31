@@ -716,6 +716,7 @@ describe('the app shell', () => {
       'Budget',
       'Accounts',
       'Spending',
+      'Cash flow',
       'Transfers',
       'Categories',
       'Import from Actual',
@@ -746,6 +747,7 @@ describe('the app shell', () => {
         .map((a) => a.text()),
     ).toEqual([
       'Spending',
+      'Cash flow',
       'Transfers',
       'Categories',
       'Import from Actual',
@@ -2978,6 +2980,7 @@ describe('From Actual, undecided', () => {
     const { wrapper } = await open('/more')
     expect(labels(wrapper)).toEqual([
       'Spending',
+      'Cash flow',
       'Transfers',
       'Categories',
       'Import from Actual',
@@ -2992,6 +2995,7 @@ describe('From Actual, undecided', () => {
     const empty = await open('/more')
     expect(labels(empty.wrapper)).toEqual([
       'Spending',
+      'Cash flow',
       'Transfers',
       'Categories',
       'Import from Actual',

@@ -9,6 +9,7 @@ import AccountView from '@/views/AccountView.vue'
 import BankConnectionView from '@/views/BankConnectionView.vue'
 import BudgetView from '@/views/BudgetView.vue'
 import BudgetsView from '@/views/BudgetsView.vue'
+import CashFlowView from '@/views/CashFlowView.vue'
 import CategoriesView from '@/views/CategoriesView.vue'
 import FileImportView from '@/views/FileImportView.vue'
 import HistoryRecheckView from '@/views/HistoryRecheckView.vue'
@@ -62,6 +63,11 @@ export function createAppRouter(history: RouterHistory): Router {
         path: '/reports/spending',
         component: SpendingView,
         meta: { title: 'Spending', tab: 'more' },
+      },
+      {
+        path: '/reports/cash-flow',
+        component: CashFlowView,
+        meta: { title: 'Cash flow', tab: 'more' },
       },
       { path: '/more', component: MoreView, meta: { title: 'More', tab: 'more' } },
       { path: '/transfers', component: TransfersView, meta: { title: 'Transfers', tab: 'more' } },
