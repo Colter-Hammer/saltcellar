@@ -168,6 +168,14 @@ function rowFor(wrapper: Wrapper, heading: string): Row {
 }
 
 const amounts = (row: Row) => row.findAll('td').map((td) => td.get('.tabular-nums').text())
+const labelledCells = (row: Row) =>
+  row.findAll('td').map((td) => [
+    td
+      .findAll('span')
+      .find((span) => span.classes().includes('lg:hidden'))
+      ?.text(),
+    td.get('.tabular-nums').text(),
+  ])
 const rowsOf = (element: DOMWrapper<Element>) =>
   element.findAll('li').map((li) => [flat(li.get('span').text()), li.get('.tabular-nums').text()])
 
@@ -205,11 +213,30 @@ describe('the Cash flow report', () => {
     expect(push).not.toHaveBeenCalled()
     expect(router.currentRoute.value.fullPath).toBe('/reports/cash-flow?period=this_month')
     expect(asked.at(-1)).toBe('?from=2027-01-01&to=2027-01-31')
+
+    await wrapper.get('select').setValue('last_6_months')
+    await flushPromises()
+    expect(replace).toHaveBeenCalledTimes(2)
+    expect(replace).toHaveBeenLastCalledWith({ path: '/reports/cash-flow', query: {} })
+    expect(push).not.toHaveBeenCalled()
+    expect(router.currentRoute.value.fullPath).toBe('/reports/cash-flow')
+    expect(asked.at(-1)).toBe('?from=2026-08-01&to=2027-01-31')
   })
 
   it('shows loading while the report is pending', async () => {
     reportMode = 'pending'
     const { wrapper } = await open('/reports/cash-flow')
+    expect(wrapper.text()).toContain('Loading…')
+    expect(wrapper.find('table').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="cash-flow-chart-slot"]').exists()).toBe(false)
+  })
+
+  it('replaces the old table with Loading while a new period is pending', async () => {
+    const { wrapper } = await open('/reports/cash-flow')
+    expect(wrapper.find('table').exists()).toBe(true)
+    reportMode = 'pending'
+    await wrapper.get('select').setValue('this_month')
+    await flushPromises()
     expect(wrapper.text()).toContain('Loading…')
     expect(wrapper.find('table').exists()).toBe(false)
     expect(wrapper.find('[data-testid="cash-flow-chart-slot"]').exists()).toBe(false)
@@ -252,6 +279,12 @@ describe('the Cash flow report', () => {
     ])
     const january = rowFor(wrapper, 'Jan 2027 so far')
     expect(amounts(january)).toEqual(['$1,000.00', '$3,000.00', '\u2212$500.00', '\u2212$1,500.00'])
+    expect(labelledCells(january)).toEqual([
+      ['Income', '$1,000.00'],
+      ['Spending', '$3,000.00'],
+      ['Saved', '\u2212$500.00'],
+      ['Left over', '\u2212$1,500.00'],
+    ])
     expect(january.text()).toContain('Taken out of savings')
     expect(january.text()).toContain('More out than in')
     const december = rowFor(wrapper, 'Dec 2026')
@@ -262,6 +295,26 @@ describe('the Cash flow report', () => {
     expect(amounts(zero)).toEqual(['$0.00', '$0.00', '$0.00', '$0.00'])
     expect(zero.text()).not.toContain('Taken out of savings')
     expect(zero.text()).not.toContain('More out than in')
+  })
+
+  it('keeps labels and notes on one line and leaves a gap above an open panel', async () => {
+    const { wrapper } = await open('/reports/cash-flow')
+    expect(wrapper.findComponent(CashFlowView).classes()).toContain('lg:max-w-3xl')
+    const january = rowFor(wrapper, 'Jan 2027 so far')
+    const title = january.findAll('span').find((span) => span.text() === 'Jan 2027 so far')
+    expect(title?.classes()).toContain('whitespace-nowrap')
+    const zero = rowFor(wrapper, 'Aug 2026')
+    expect(zero.get('span.whitespace-nowrap').text()).toBe('Aug 2026')
+    const notes = january
+      .findAll('span')
+      .filter((span) => ['Taken out of savings', 'More out than in'].includes(span.text()))
+    expect(notes.map((note) => note.text())).toEqual(['Taken out of savings', 'More out than in'])
+    for (const note of notes) expect(note.classes()).toContain('whitespace-nowrap')
+    const button = january.get('button')
+    const controls = button.attributes('aria-controls')
+    if (controls === undefined) throw new Error('the month button has no aria-controls')
+    await button.trigger('click')
+    expect(wrapper.get(`#${controls}`).get('td').classes()).toContain('pt-2')
   })
 
   it('opens and closes a month’s parts with aria-expanded, and several may be open together', async () => {

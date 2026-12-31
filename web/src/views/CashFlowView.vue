@@ -83,7 +83,7 @@ function show(chosen: PeriodChoice) {
 </script>
 
 <template>
-  <div class="flex flex-col gap-3 p-4 lg:max-w-2xl lg:px-6">
+  <div class="flex max-w-full flex-col gap-3 p-4 lg:max-w-3xl lg:px-6">
     <PeriodPicker :choice="choice" :days="days" @change="show" />
 
     <p v-if="loadFailure" role="alert" class="text-sm text-destructive">{{ loadFailure }}</p>
@@ -137,14 +137,14 @@ function show(chosen: PeriodChoice) {
                       class="flex min-h-11 w-full items-center gap-1 text-left lg:min-h-0"
                       @click="toggle(month.month)"
                     >
-                      {{ monthTitle(month.month) }}
+                      <span class="whitespace-nowrap">{{ monthTitle(month.month) }}</span>
                       <ChevronDown
                         class="size-4 shrink-0 text-muted-foreground"
                         :class="openMonths.has(month.month) && 'rotate-180'"
                         aria-hidden="true"
                       />
                     </button>
-                    <span v-else>{{ monthTitle(month.month) }}</span>
+                    <span v-else class="whitespace-nowrap">{{ monthTitle(month.month) }}</span>
                   </h2>
                 </th>
                 <td
@@ -168,7 +168,10 @@ function show(chosen: PeriodChoice) {
                   <span class="text-muted-foreground lg:hidden">Saved</span>
                   <span class="flex flex-col items-end">
                     <Money :minor="month.saved_minor" />
-                    <span v-if="month.saved_minor < 0" class="text-sm text-muted-foreground">
+                    <span
+                      v-if="month.saved_minor < 0"
+                      class="whitespace-nowrap text-sm text-muted-foreground"
+                    >
                       Taken out of savings
                     </span>
                   </span>
@@ -180,7 +183,10 @@ function show(chosen: PeriodChoice) {
                   <span class="text-muted-foreground lg:hidden">Left over</span>
                   <span class="flex flex-col items-end">
                     <Money :minor="month.left_over_minor" />
-                    <span v-if="month.left_over_minor < 0" class="text-sm text-muted-foreground">
+                    <span
+                      v-if="month.left_over_minor < 0"
+                      class="whitespace-nowrap text-sm text-muted-foreground"
+                    >
                       More out than in
                     </span>
                   </span>
@@ -192,7 +198,7 @@ function show(chosen: PeriodChoice) {
                 role="row"
                 class="max-lg:block"
               >
-                <td role="cell" colspan="5" class="pb-3 max-lg:block max-lg:pb-4">
+                <td role="cell" colspan="5" class="pt-2 pb-3 max-lg:block max-lg:pb-4">
                   <div class="flex flex-col gap-3 rounded-xl border p-3">
                     <section v-if="month.income_categories.length > 0" class="flex flex-col gap-1">
                       <h3 class="font-medium">Income</h3>

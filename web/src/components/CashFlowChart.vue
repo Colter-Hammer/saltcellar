@@ -3,7 +3,7 @@
 // and Saved bars with a Left over line. Decorative; the breakdown table beside it is the
 // accessible version.
 import { BarChart, LineChart } from 'echarts/charts'
-import { GridComponent } from 'echarts/components'
+import { GridComponent, MarkLineComponent } from 'echarts/components'
 import { use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
@@ -13,7 +13,7 @@ import { axisMonthLabels, formatCompactMoney } from '@/lib/cashFlow'
 import { useFormatting } from '@/lib/format'
 import { useEchartsTheme } from '@/theme/echarts'
 
-use([BarChart, LineChart, GridComponent, CanvasRenderer])
+use([BarChart, LineChart, GridComponent, MarkLineComponent, CanvasRenderer])
 
 const props = withDefaults(
   defineProps<{
@@ -48,29 +48,32 @@ const labels = computed(() =>
 )
 
 const legend = [
-  { name: 'Income', swatch: 'size-2.5 rounded-sm bg-chart-in' },
-  { name: 'Spending', swatch: 'size-2.5 rounded-sm bg-chart-out' },
-  { name: 'Saved', swatch: 'size-2.5 rounded-sm bg-muted-foreground' },
+  { name: 'Income', swatch: 'size-2.5 rounded-[2px] bg-chart-in' },
+  { name: 'Spending', swatch: 'size-2.5 rounded-[2px] bg-chart-out' },
+  { name: 'Saved', swatch: 'size-2.5 rounded-[2px] bg-muted-foreground' },
   { name: 'Left over', swatch: 'h-0.5 w-3 rounded-full bg-foreground' },
 ]
 
 const option = computed(() => {
   const income = color('var(--chart-in)')
   const spending = color('var(--chart-out)')
-  const saved = color('var(--muted-foreground)')
+  const muted = color('var(--muted-foreground)')
   const leftOver = color('var(--foreground)')
   const values = (pick: (month: CashFlowMonth) => number) =>
     props.months.map((month) => pick(month))
   return {
     animation: !reducedMotion.value,
     grid: props.compact
-      ? { left: 0, right: 0, top: 2, bottom: 0, containLabel: true }
-      : { left: 0, right: 8, top: 8, bottom: 0, containLabel: true },
+      ? { left: 0, right: 0, top: 2, bottom: 0 }
+      : { left: 0, right: 8, top: 8, bottom: 0 },
     xAxis: {
       type: 'category' as const,
       data: labels.value,
       axisLine: { onZero: false },
-      axisTick: { onZero: false },
+      axisLabel: {
+        ...(props.months.length <= 6 ? { interval: 0 } : {}),
+        showMaxLabel: true,
+      },
     },
     yAxis: props.compact
       ? { type: 'value' as const, show: false }
@@ -84,24 +87,36 @@ const option = computed(() => {
       {
         name: 'Income',
         type: 'bar' as const,
+        silent: true,
         data: values((month) => month.income_minor),
         itemStyle: { color: income },
+        markLine: {
+          silent: true,
+          animation: false,
+          symbol: ['none', 'none'],
+          label: { show: false },
+          lineStyle: { color: muted, width: 1, type: 'solid' as const },
+          data: [{ yAxis: 0 }],
+        },
       },
       {
         name: 'Spending',
         type: 'bar' as const,
+        silent: true,
         data: values((month) => month.spending_minor),
         itemStyle: { color: spending },
       },
       {
         name: 'Saved',
         type: 'bar' as const,
+        silent: true,
         data: values((month) => month.saved_minor),
-        itemStyle: { color: saved },
+        itemStyle: { color: muted },
       },
       {
         name: 'Left over',
         type: 'line' as const,
+        silent: true,
         data: values((month) => month.left_over_minor),
         showSymbol: true,
         symbol: 'circle',

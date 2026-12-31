@@ -45,10 +45,12 @@ test('cash flow from the nav, its rows against the API, parts and the period', a
   browser,
 }) => {
   const { month } = await get<{ month: string }>(page, 'budgets')
-  const [year, number] = [Number(month.slice(0, 4)), Number(month.slice(5))]
-  const monthsFrom = (offset: number) =>
-    new Date(Date.UTC(year, number - 1 + offset, 1)).toISOString().slice(0, 7)
-  const end = new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10)
+  const reportRange = (current: string, count: number) => {
+    const [year, number] = [Number(current.slice(0, 4)), Number(current.slice(5))]
+    const first = new Date(Date.UTC(year, number - count, 1)).toISOString().slice(0, 7)
+    const end = new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10)
+    return `from=${first}-01&to=${end}`
+  }
 
   const create = async (path: string, data: object) => {
     const response = await page.request.post(`/api/v1/${path}`, { data })
@@ -94,14 +96,10 @@ test('cash flow from the nav, its rows against the API, parts and the period', a
   )
   expect(categorised.ok(), 'spend category').toBe(true)
 
-  const report = await get<Report>(page, `reports/cash-flow?from=${monthsFrom(-5)}-01&to=${end}`)
-  const monthRow = report.months.find((item) => item.month === month)
-  if (monthRow === undefined) throw new Error(`no report month for ${month}`)
-  expect(monthRow.saved_minor).toBeLessThan(0)
-
   const phone = await (
     await browser.newContext({
       ...devices['Pixel 7'],
+      viewport: { width: 360, height: 800 },
       locale: 'en-US',
       storageState: STORAGE_STATE,
     })
@@ -112,6 +110,15 @@ test('cash flow from the nav, its rows against the API, parts and the period', a
       [page, false],
       [phone, true],
     ] as const) {
+      if (!isPhone) await screen.setViewportSize({ width: 1024, height: 720 })
+      const current = (await get<{ month: string }>(page, 'budgets')).month
+      const report = await get<Report>(page, `reports/cash-flow?${reportRange(current, 6)}`)
+      const monthRow = report.months.find((item) => item.month === month)
+      if (monthRow === undefined) throw new Error(`no report month for ${month}`)
+      expect(monthRow.saved_minor).toBeLessThan(0)
+      const headingFor = (itemMonth: string) =>
+        itemMonth === current ? `${monthName(itemMonth)} so far` : monthName(itemMonth)
+
       await screen.goto('/transactions')
       if (isPhone) {
         await screen
@@ -130,8 +137,7 @@ test('cash flow from the nav, its rows against the API, parts and the period', a
       await expect(screen).toHaveURL(/\/reports\/cash-flow$/)
 
       const table = screen.getByRole('table', { name: 'Cash flow by month' })
-      const currentHeading = `${monthName(month)} so far`
-      const row = table.locator('tbody tr').filter({ hasText: currentHeading })
+      const row = table.locator('tbody tr').filter({ hasText: headingFor(month) })
       await expect(row).toHaveCount(1)
       await expect(row.locator('td .tabular-nums')).toHaveText([
         money(monthRow.income_minor),
@@ -140,27 +146,21 @@ test('cash flow from the nav, its rows against the API, parts and the period', a
         money(monthRow.left_over_minor),
       ])
       await expect(row).toContainText('Taken out of savings')
+      await expect(table.getByRole('rowheader')).toHaveText(
+        [...report.months].reverse().map((item) => headingFor(item.month)),
+      )
 
-      if (isPhone) {
-        const widths = await screen.evaluate(() => ({
-          scrollWidth: document.documentElement.scrollWidth,
-          clientWidth: document.documentElement.clientWidth,
-        }))
-        expect(widths.scrollWidth).toBeLessThanOrEqual(widths.clientWidth)
-        expect(await smallTargets(screen)).toEqual([])
-      }
+      const widths = await screen.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }))
+      expect(widths.scrollWidth).toBeLessThanOrEqual(widths.clientWidth)
+      if (isPhone) expect(await smallTargets(screen)).toEqual([])
 
       await screen.getByLabel('Period').selectOption('last_3_months')
       await expect(screen).toHaveURL(/\/reports\/cash-flow\?period=last_3_months$/)
-      const recent = await get<Report>(
-        page,
-        `reports/cash-flow?from=${monthsFrom(-2)}-01&to=${end}`,
-      )
-      const recentHeadings = [...recent.months]
-        .reverse()
-        .map((item) =>
-          item.month === month ? `${monthName(item.month)} so far` : monthName(item.month),
-        )
+      const recent = await get<Report>(page, `reports/cash-flow?${reportRange(current, 3)}`)
+      const recentHeadings = [...recent.months].reverse().map((item) => headingFor(item.month))
       await expect(table.getByRole('rowheader')).toHaveText(recentHeadings)
 
       const toggle = row.getByRole('button')
@@ -175,14 +175,12 @@ test('cash flow from the nav, its rows against the API, parts and the period', a
       await expect(parts).toContainText('Fake cash flow group')
       await expect(parts).toContainText(money(1200))
 
-      if (isPhone) {
-        const widths = await screen.evaluate(() => ({
-          scrollWidth: document.documentElement.scrollWidth,
-          clientWidth: document.documentElement.clientWidth,
-        }))
-        expect(widths.scrollWidth).toBeLessThanOrEqual(widths.clientWidth)
-        expect(await smallTargets(screen)).toEqual([])
-      }
+      const afterOpen = await screen.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }))
+      expect(afterOpen.scrollWidth).toBeLessThanOrEqual(afterOpen.clientWidth)
+      if (isPhone) expect(await smallTargets(screen)).toEqual([])
     }
   } finally {
     await phone.context().close()

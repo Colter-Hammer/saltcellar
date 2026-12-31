@@ -27,14 +27,20 @@ export function formatCompactMoney(
     .join('')
 }
 
-/** Short month names for a chart axis, with the year on the first month and each January. */
+/**
+ * Short month names for a chart axis, with the year under the first month and each January.
+ */
 export function axisMonthLabels(months: readonly string[], locale: string): string[] {
   return months.map((month, index) => {
-    const options: Intl.DateTimeFormatOptions = { month: 'short', timeZone: 'UTC' }
-    if (index === 0 || month.endsWith('-01')) options.year = 'numeric'
-    return new Intl.DateTimeFormat(locale, options).format(
-      new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1)),
+    const instant = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1))
+    const name = new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' }).format(
+      instant,
     )
+    if (index !== 0 && !month.endsWith('-01')) return name
+    const year = new Intl.DateTimeFormat(locale, { year: 'numeric', timeZone: 'UTC' }).format(
+      instant,
+    )
+    return `${name}\n${year}`
   })
 }
 

@@ -20,14 +20,25 @@ vi.mock('vue-echarts', async () => {
   }
 })
 
+interface MarkLine {
+  silent: boolean
+  animation: boolean
+  symbol: string[]
+  label: { show: boolean }
+  lineStyle: { color: string; width: number; type: string }
+  data: { yAxis: number }[]
+}
+
 interface ChartSeries {
   name: string
   type: string
+  silent?: boolean
   data: number[]
   itemStyle?: { color: string }
   lineStyle?: { color: string }
   showSymbol?: boolean
   symbol?: string
+  markLine?: MarkLine
 }
 
 interface ChartOption {
@@ -37,7 +48,7 @@ interface ChartOption {
     type: string
     data: string[]
     axisLine?: { onZero?: boolean }
-    axisTick?: { onZero?: boolean }
+    axisLabel?: { interval?: number | string; showMaxLabel?: boolean }
   }
   yAxis: {
     show?: boolean
@@ -228,6 +239,7 @@ describe('CashFlowChart', () => {
       ['Saved', 'bar'],
       ['Left over', 'line'],
     ])
+    expect(drawn.series.map((series) => series.silent)).toEqual([true, true, true, true])
     expect(drawn.series.map((series) => series.data)).toEqual([
       [300000, 0, 100],
       [120000, 1200, 300],
@@ -244,9 +256,8 @@ describe('CashFlowChart', () => {
     expect(drawn.series[3]).toMatchObject({ showSymbol: true, symbol: 'circle' })
     expect(drawn.xAxis).toMatchObject({
       type: 'category',
-      data: ['Nov 2026', 'Dec', 'Jan 2027'],
+      data: ['Nov\n2026', 'Dec', 'Jan\n2027'],
       axisLine: { onZero: false },
-      axisTick: { onZero: false },
     })
     expect(drawn).not.toHaveProperty('tooltip')
     expect(drawn).not.toHaveProperty('legend')
@@ -259,9 +270,43 @@ describe('CashFlowChart', () => {
       months: [month('2026-12', { left_over_minor: -200 })],
     })
     const drawn = option(wrapper)
-    expect(drawn.xAxis.data).toEqual(['Dec 2026'])
+    expect(drawn.xAxis.data).toEqual(['Dec\n2026'])
     expect(drawn.series[3]?.data).toEqual([-200])
     expect(drawn.series[3]).toMatchObject({ type: 'line', showSymbol: true })
+  })
+
+  it('shows every month label for up to 6 months and leaves longer ranges to ECharts', async () => {
+    const sixMonths = Array.from({ length: 6 }, (_, index) =>
+      month(`2026-${String(index + 7).padStart(2, '0')}`),
+    )
+    const six = await mountChart({ months: sixMonths })
+    expect(option(six.wrapper).xAxis.data[0]).toBe('Jul\n2026')
+    expect(option(six.wrapper).xAxis.axisLabel).toMatchObject({
+      interval: 0,
+      showMaxLabel: true,
+    })
+    const seven = await mountChart({ months: [...sixMonths, month('2027-01')] })
+    const longer = option(seven.wrapper).xAxis.axisLabel
+    expect(longer?.showMaxLabel).toBe(true)
+    expect(longer).not.toHaveProperty('interval')
+  })
+
+  it('marks zero with a thin muted solid line on the first series in both modes', async () => {
+    const full = await mountChart()
+    const compact = await mountChart({ compact: true })
+    const expected = {
+      silent: true,
+      animation: false,
+      symbol: ['none', 'none'],
+      label: { show: false },
+      lineStyle: { color: 'rgb(84, 94, 110)', width: 1, type: 'solid' },
+      data: [{ yAxis: 0 }],
+    }
+    for (const mounted of [full, compact]) {
+      const drawn = option(mounted.wrapper)
+      expect(drawn.series[0]?.markLine).toEqual(expected)
+      expect(drawn.series.slice(1).every((series) => series.markLine === undefined)).toBe(true)
+    }
   })
 
   it('drops the value labels, split lines and legend when compact', async () => {
@@ -279,9 +324,8 @@ describe('CashFlowChart', () => {
       right: 0,
       top: 2,
       bottom: 0,
-      containLabel: true,
     })
-    expect(fullOption.grid).not.toEqual(compactOption.grid)
+    expect(fullOption.grid).toEqual({ left: 0, right: 8, top: 8, bottom: 0 })
     expect(compactOption.series.map((series) => series.name)).toEqual(
       fullOption.series.map((series) => series.name),
     )
@@ -306,14 +350,15 @@ describe('CashFlowChart', () => {
     ])
     const swatches = legend.findAll('li span')
     expect(swatches.map((swatch) => swatch.classes())).toEqual([
-      expect.arrayContaining(['size-2.5', 'rounded-sm', 'bg-chart-in']),
-      expect.arrayContaining(['size-2.5', 'rounded-sm', 'bg-chart-out']),
-      expect.arrayContaining(['size-2.5', 'rounded-sm', 'bg-muted-foreground']),
+      expect.arrayContaining(['size-2.5', 'rounded-[2px]', 'bg-chart-in']),
+      expect.arrayContaining(['size-2.5', 'rounded-[2px]', 'bg-chart-out']),
+      expect.arrayContaining(['size-2.5', 'rounded-[2px]', 'bg-muted-foreground']),
       expect.arrayContaining(['h-0.5', 'w-3', 'rounded-full', 'bg-foreground']),
     ])
-    expect(swatches.map((swatch) => swatch.classes())).not.toContainEqual(
-      expect.arrayContaining(['w-3', 'h-0.5', 'bg-chart-in']),
-    )
+    for (const swatch of swatches.slice(0, 3)) {
+      expect(swatch.classes()).not.toContain('rounded-sm')
+      expect(swatch.classes()).not.toContain('rounded-full')
+    }
   })
 
   it('recomputes the theme and colors on a palette or dark change, and stops after unmount', async () => {

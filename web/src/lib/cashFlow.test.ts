@@ -32,14 +32,14 @@ describe('the compact money labels', () => {
 })
 
 describe('the month axis labels', () => {
-  it('adds the year on the first month and every January', () => {
+  it('puts the year under the first month and every January', () => {
     expect(axisMonthLabels(['2026-11', '2026-12', '2027-01', '2027-02'], 'en-US')).toEqual([
-      'Nov 2026',
+      'Nov\n2026',
       'Dec',
-      'Jan 2027',
+      'Jan\n2027',
       'Feb',
     ])
-    expect(axisMonthLabels(['2026-12'], 'en-US')).toEqual(['Dec 2026'])
+    expect(axisMonthLabels(['2026-12'], 'en-US')).toEqual(['Dec\n2026'])
     expect(axisMonthLabels([], 'en-US')).toEqual([])
   })
 })
