@@ -31,6 +31,10 @@ demo *script:
     cargo build --quiet --locked --bin budget
     node web/scripts/demo.ts {{script}}
 
+# List the build output of worktrees whose PR is merged, about 5 GB each; with `--delete`, remove it. Branch names narrow it.
+clean-worktrees *args:
+    python3 scripts/clean-worktrees.py {{args}}
+
 # Every check CI runs.
 check: leak-guard file-rule gitleaks fmt clippy deny layering check-quiet-test test coverage sqlx-offline migrations api-contract web-typecheck web-lint web-format web-knip web-test web-coverage web-build e2e
 
