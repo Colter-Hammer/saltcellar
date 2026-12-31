@@ -2,6 +2,7 @@
 import {
   ArrowLeftRight,
   ArrowDownToLine,
+  ChartColumn,
   ChartLine,
   ChartPie,
   FileUp,
@@ -37,6 +38,7 @@ export const tabs: readonly (NavItem & { tab: Tab })[] = [
 /** The reports, under their own heading in the sidebar and in More. */
 export const reportItems: readonly NavItem[] = [
   { to: '/reports/spending', label: 'Spending', icon: ChartPie },
+  { to: '/reports/cash-flow', label: 'Cash flow', icon: ChartColumn },
 ]
 
 /** What More lists on phones below the reports; the desktop sidebar shows them directly. */
