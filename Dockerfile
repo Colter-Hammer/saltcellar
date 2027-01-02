@@ -11,7 +11,7 @@ COPY web/ ./
 RUN npm run build
 
 # --- The Rust build, with the dependencies in their own layer (cargo-chef) ---
-FROM rust:1.100.1-slim-trixie AS chef
+FROM rust:1.101.0-slim-trixie AS chef
 WORKDIR /src
 # rustup reads rust-toolchain.toml, so the image builds with the one pinned toolchain.
 COPY rust-toolchain.toml ./
